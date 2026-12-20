@@ -262,7 +262,7 @@ Ordered by priority. Pick from the top unless the user says otherwise.
   that rule, 2026-12-20, with a reference): it marks waiting (pulsing dot in the logo's place, hand, amber words,
   approval borders, title and dock badge), the Outline's turn markers,
   the second commit graph lane and the favourite stars (`--tg-star`, their old amber-400). In the sidebar a session's state takes its logo's place (plain teal
-  spinner, not the logo spinner, pulsing amber dot, teal "finished, unread" dot, red "failed" dot); idle shows nothing there; the agent is a 12 px logo in its own colours at the start of the status line (user chose it over a grey logo, the name or a tag). The reply preview is gone from the rows. The open
+  spinner; the logo spinner, in amber and teal, is only on the chat's "Thinking…" and "Opening…" lines; pulsing amber dot, teal "finished, unread" dot, red "failed" dot); idle shows nothing there; the agent is a 12 px logo in its own colours at the start of the status line (user chose it over a grey logo, the name or a tag). The reply preview is gone from the rows. The open
   session's metadata line is in accent text. A token that fails 4.5:1 for body text or button
   labels is changed in the token file, not in a component. Brand colours of the logo
   (`--tg-brand-*`) are separate from the accent. They are the kit's values (#F2A541, #1FA9B4), not

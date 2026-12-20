@@ -358,6 +358,26 @@ export function App() {
     setTabsState(keep ? openKeptTab(tabs, diffTab(diff)) : previewTab(tabs, diffTab(diff)))
   const openFile = (path: string, keep: boolean) =>
     setTabsState(keep ? openKeptTab(tabs, fileTab(path)) : previewTab(tabs, fileTab(path)))
+  // A file made in the Files panel opens in a tab. The tabs of files trashed close; those of files
+  // moved or renamed show the file at its new path.
+  useEffect(() =>
+    agent.onPathOp((result) => {
+      if (result.error) return
+      if (result.op === "create") {
+        if (!result.dir) openFile(result.path, true)
+        return
+      }
+      const under = (file: string) => file === result.path || file.startsWith(result.path + "/")
+      const affected = tabs.tabs.filter((t) => t.kind === "file" && t.path && under(t.path))
+      if (affected.length === 0) return
+      let next = affected.reduce((state, t) => closeTab(state, t.id, "neighbor"), tabs)
+      const to = result.to
+      if (to) {
+        for (const t of affected) next = openKeptTab(next, fileTab(to + (t.path as string).slice(result.path.length)))
+      }
+      setTabsState(next)
+    })
+  )
   // The repository of the Git view's changes: a changed file's diff tab asks for its diff there.
   const changesRoot = agent.changesRepo ?? agent.selectedRepo ?? agent.repos[0]?.root ?? null
   // What the next commit takes. Kept here, so the Git view and a changed file's diff tab tick the
@@ -1290,6 +1310,12 @@ export function App() {
                       onOpen={openFile}
                       shown={shownFile}
                       onMention={(text) => setPromptInsert((prev) => ({ text, count: (prev?.count ?? 0) + 1 }))}
+                      onCreate={agent.createPath}
+                      onMove={agent.movePath}
+                      onRename={agent.renamePath}
+                      onPoll={agent.pollChanges}
+                      onTrash={agent.trashPath}
+                      opError={agent.pathOp?.error ? { n: agent.pathOp.n, message: agent.pathOp.error } : null}
                     />
                 )}
             {sideView === "outline" && <OutlinePanel nav={nav} />}

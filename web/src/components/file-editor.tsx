@@ -233,6 +233,11 @@ export function FileEditor({
     handledContent.current = content
     const editor = view.current
     if (!editor) return
+    // What the disk had when we last read or saved it: nothing changed there, or this text is older.
+    if (content.text === base.current.text || (content.mtime !== null && base.current.mtime !== null && content.mtime < base.current.mtime)) {
+      if (content.text === base.current.text && content.mtime !== null) base.current = { text: base.current.text, mtime: content.mtime }
+      return
+    }
     const doc = editor.state.doc.toString()
     if (content.text === doc || content.text === inFlight.current) {
       // Our own save, or the same text written by someone else.

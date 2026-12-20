@@ -15,7 +15,9 @@ import {
 import { autoApproveOption, NO_AUTO_APPROVE, parseAutoApprove } from "./auto-approve.js"
 import { publicConnector, type Connector } from "./connectors.js"
 import { DirectoryError, resolveDirectory } from "./dirs.js"
+import { createEntry, FileOpError, moveEntry, removeEntry, renameEntry, trashEntry } from "./file-ops.js"
 import { layoutGraph } from "./graph.js"
+import { watchProject, type ProjectEvent, type ProjectWatch } from "./project-watch.js"
 import { watchAll, type WriteWatch } from "./write-watch.js"
 import { titleFromReply } from "./reply-title.js"
 import { previewFromReply } from "./reply-preview.js"
@@ -43,6 +45,7 @@ import {
   gitStashList,
   gitStashPush,
   gitStatus,
+  gitTrackedAndClean,
   gitSwitch,
   type CommitPart,
   type RepoSummary,
@@ -99,10 +102,21 @@ import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type Proje
  *                                              (the one of the "file_content" the editor started from, or of
  *                                              the last "file_saved"), unless `force`; the answer is
  *                                              "file_saved" (at once)
+ *   { type: "create_path", path, name, dir? }   a new empty file (a folder with `dir`) called `name` in the
+ *                                              folder `path` of the project's folders; never replaces anything
+ *   { type: "move_path", path, to }            moves a file or folder of the project into its folder `to`
+ *                                              (same name); never replaces anything
+ *   { type: "rename_path", path, name }        gives a file or folder of the project a new name in its folder;
+ *                                              never replaces anything
+ *   { type: "trash_path", path }               deletes a file or folder of the project: for good when git has
+ *                                              all of it as it is (git brings it back), else to the Trash
+ *                                              (a project folder itself is not moved or trashed); the answer
+ *                                              to these three is "path_op" (at once), and the folders
+ *                                              concerned follow as "dir_listing"
  *   { type: "list_dir", path }                 a folder of the project's folders (the working one
  *                                              and the linked ones, also by real path): the answer
  *                                              is "dir_listing" (at once)
- *   { type: "refresh_changes" }                send "changes" again (at once)
+ *   { type: "refresh_changes", quiet? }        send "changes" again (at once); with `quiet` only when they differ
  *   { type: "select_repo", root }              point the Git panel (changes, diffs, history,
  *                                              stash, branch, commit, ...) at this repository of
  *                                              "repos"; the answer is "git", "changes", "repos".
@@ -304,6 +318,10 @@ import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type Proje
  *   { type: "file_content", path, text, binary, truncated, mtime }   answer to get_file (mtime: modified
  *                                              time in ms); or { path, error }
  *   { type: "file_saved", path, mtime }        answer to write_file; or { path, error, conflict? }
+ *   { type: "path_op", op: "create" | "move" | "rename" | "trash", path, dir, to?, error? }   answer to
+ *                                              create_path (path: the new one), move_path and rename_path
+ *                                              (path: the old one, to: the new one) and trash_path; or
+ *                                              { path, error }
  *   { type: "dir_listing", path, entries: [{ name, dir, link? }], truncated }   answer to list_dir,
  *                                              folders first; .git and .DS_Store left out; or
  *                                              { path, error }
@@ -385,8 +403,12 @@ export type ClientMessage =
   | { type: "get_diff"; path: string; repo?: string }
   | { type: "get_file"; path: string }
   | { type: "write_file"; path: string; text: string; baseMtime: number | null; force?: boolean }
+  | { type: "create_path"; path: string; name: string; dir?: boolean }
+  | { type: "move_path"; path: string; to: string }
+  | { type: "rename_path"; path: string; name: string }
+  | { type: "trash_path"; path: string }
   | { type: "list_dir"; path: string }
-  | { type: "refresh_changes" }
+  | { type: "refresh_changes"; quiet?: boolean }
   | { type: "select_repo"; root: string }
   | { type: "refresh_repos" }
   | { type: "refresh_lists"; connectorId: string }
@@ -547,6 +569,8 @@ const CHANGES_POLL_MS = 1500
 const LISTS_TIMEOUT_MS = 60_000
 /** A finished tool call is followed by a lookup after this pause (several often come at once). */
 const CHANGES_DEBOUNCE_MS = 300
+/** Git is looked at again at most this often after events in the project's folders. */
+const STATUS_THROTTLE_MS = 500
 
 /** A live agent session of a connection (see `view` and `background` in handleAgentSocket). */
 interface Slot {
@@ -978,6 +1002,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       )
       entries.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
       send({ ...base, entries, truncated: shown.length > MAX_DIR_ENTRIES })
+      // The UI holds this folder's entries now: the watcher sends them again when they change.
+      listedDirs.set(await realpath(dir).catch(() => dir), dir)
     } catch (error) {
       const missing = (error as NodeJS.ErrnoException)?.code === "ENOENT"
       send({ ...base, error: missing ? "The folder no longer exists." : error instanceof Error ? error.message : String(error) })
@@ -994,6 +1020,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       const handle = await open(file, "r")
       try {
         const { mtimeMs: mtime } = await handle.stat()
+        // The UI holds this file's text now: the watcher sends it again when the file changes.
+        openFiles.set(await realpath(file).catch(() => file), file)
         const buffer = Buffer.alloc(MAX_FILE_BYTES + 1)
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
         const bytes = buffer.subarray(0, Math.min(bytesRead, MAX_FILE_BYTES))
@@ -1026,9 +1054,61 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       }
       await writeFile(file, text, "utf8")
       send({ ...base, mtime: (await stat(file)).mtimeMs })
+      // The marks of the Files tree and the Git panel: git is looked at again (no reply is running, so nothing else would).
+      scheduleChanges()
     } catch (error) {
       const missing = (error as NodeJS.ErrnoException)?.code === "ENOENT"
       send({ ...base, error: missing ? "The file no longer exists." : error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  /** A project's own folder or a linked one: they are not moved or trashed themselves. */
+  async function isProjectFolder(file: string) {
+    const roots = await Promise.all([cwd, ...(await projectFolders(cwd))].map((r) => realpath(r).catch(() => r)))
+    return roots.includes(await realpath(file).catch(() => file))
+  }
+
+  /**
+   * create_path, move_path, trash_path from the Files panel (the paths come from the UI): only
+   * inside the project's folders. Answers "path_op", then sends the folders concerned again and
+   * looks at git again (no reply is running, so nothing else would).
+   */
+  async function sendPathOp(op: "create" | "move" | "rename" | "trash", request: { path: unknown; to?: unknown; name?: unknown; dir?: unknown }) {
+    const base = { type: "path_op", op, path: request.path, dir: request.dir === true }
+    try {
+      if (typeof request.path !== "string" || !(await shownInProject(request.path))) throw new FileOpError("Not a file or folder of this project.")
+      const refresh: string[] = []
+      if (op === "create") {
+        if (!(await stat(request.path)).isDirectory()) throw new FileOpError("Not a folder.")
+        const created = await createEntry(request.path, typeof request.name === "string" ? request.name : "", request.dir === true)
+        send({ ...base, path: created })
+        refresh.push(request.path)
+      } else if (op === "move") {
+        if (typeof request.to !== "string" || !(await shownInProject(request.to)) || !(await stat(request.to)).isDirectory()) {
+          throw new FileOpError("Not a folder of this project.")
+        }
+        if (await isProjectFolder(request.path)) throw new FileOpError("A project folder cannot be moved.")
+        const moved = await moveEntry(request.path, request.to)
+        send({ ...base, to: moved })
+        refresh.push(path.dirname(request.path), request.to)
+      } else if (op === "rename") {
+        if (await isProjectFolder(request.path)) throw new FileOpError("A project folder cannot be renamed here.")
+        const renamed = await renameEntry(request.path, typeof request.name === "string" ? request.name : "")
+        send({ ...base, to: renamed })
+        refresh.push(path.dirname(request.path))
+      } else {
+        if (await isProjectFolder(request.path)) throw new FileOpError("A project folder cannot be moved to the Trash.")
+        // What git has as it is can be brought back by git; the rest goes to the Trash.
+        if (await gitTrackedAndClean(request.path)) await removeEntry(request.path)
+        else await trashEntry(request.path)
+        send(base)
+        refresh.push(path.dirname(request.path))
+      }
+      for (const dir of new Set(refresh)) void sendDirListing(dir)
+      scheduleChanges()
+    } catch (error) {
+      const missing = (error as NodeJS.ErrnoException)?.code === "ENOENT"
+      send({ ...base, error: error instanceof FileOpError ? error.message : missing ? "It no longer exists." : error instanceof Error ? error.message : String(error) })
     }
   }
 
@@ -1104,6 +1184,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     try {
       do {
         changesAgain = false
+        // The repositories (the Files tree's marks) are looked up side by side with the panel's one.
+        void sendRepos()
         const folder = cwd
         const picked = selectedRepo
         const dir = await repoDir()
@@ -1124,9 +1206,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     } finally {
       changesBusy = false
     }
-    // The Review tab shows every repository, the Files panel the files' sizes: both follow the
-    // same lookups.
-    void sendRepos()
+    // The Files panel's sizes follow the same lookups.
     void sendFiles()
   }
 
@@ -1291,6 +1371,58 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   /** Sends the projects. */
   async function sendProjects() {
     send({ type: "projects", projects: await projectStore.list() })
+    void syncProjectWatch()
+  }
+
+  /** The folders whose entries the UI holds (by real path, as the watcher reports them), as it named them. */
+  const listedDirs = new Map<string, string>()
+  /** The files whose text the UI holds (get_file), by real path, as it named them. */
+  const openFiles = new Map<string, string>()
+  let projectWatch: ProjectWatch | null = null
+  let watchedKey = ""
+  let statusTimer: NodeJS.Timeout | undefined
+  let lastStatus = 0
+
+  /**
+   * Something was created, changed or deleted in the project's folders (also by git or a program
+   * of the user's). The watcher delivers what happened together, a moment after it did, so there
+   * is no wait of our own: the folders the UI shows are sent again where entries came or went, the
+   * files it holds where they changed, and git is looked at again, at once if it was not just
+   * now, else when STATUS_THROTTLE_MS have passed.
+   */
+  function onProjectEvents(events: ProjectEvent[]) {
+    const dirs = new Set<string>()
+    const files = new Set<string>()
+    for (const event of events) {
+      const opened = openFiles.get(event.path)
+      if (opened) files.add(opened)
+      if (event.type === "update") continue
+      const listed = listedDirs.get(path.dirname(event.path))
+      if (listed) dirs.add(listed)
+    }
+    for (const dir of dirs) void sendDirListing(dir)
+    for (const file of files) void sendFileContent(file)
+    if (!statusTimer) {
+      statusTimer = setTimeout(() => {
+        statusTimer = undefined
+        lastStatus = Date.now()
+        void sendChanges()
+      }, Math.max(0, lastStatus + STATUS_THROTTLE_MS - Date.now()))
+    }
+  }
+
+  /** Watches the working folder and the project's linked ones; looks again when they changed. */
+  async function syncProjectWatch() {
+    const folders = [cwd, ...(await projectFolders(cwd))]
+    const key = folders.join("\n")
+    if (closed || key === watchedKey) return
+    watchedKey = key
+    const previous = projectWatch
+    projectWatch = null
+    await previous?.close()
+    const next = await watchProject(folders, onProjectEvents)
+    if (closed || watchedKey !== key) await next.close()
+    else projectWatch = next
   }
 
   /** The extra folders of the project that starts in this folder, those that still exist. */
@@ -1815,6 +1947,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         if (error instanceof DirectoryError) throw new UserError(error.message)
         throw error
       }
+      void syncProjectWatch()
       selectedRepo = null
       const previous = session
       const resume = interruptedStart
@@ -2064,6 +2197,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         void sendFiles(true)
         if (live.session.cwd !== cwd) {
           cwd = live.session.cwd
+          void syncProjectWatch()
           send({ type: "cwd", path: cwd })
         }
         void sendGit()
@@ -2090,6 +2224,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       }
       if (target !== cwd) {
         cwd = target
+        void syncProjectWatch()
         selectedRepo = null
         send({ type: "cwd", path: cwd })
         void sendGit()
@@ -2277,6 +2412,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   // The settings come with hello: the UI applies them before it chooses an agent.
   void settingsStore.get().then((settings) => {
     send({ type: "hello", connectors: connectors.map(publicConnector), cwd, settings })
+    void syncProjectWatch()
     void sendGit()
     void sendChanges()
     void sendSessions().then(sendProjects)
@@ -2307,6 +2443,22 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     }
     if (message?.type === "write_file") {
       void sendFileSaved(message.path, message.text, message.baseMtime, message.force)
+      return
+    }
+    if (message?.type === "create_path") {
+      void sendPathOp("create", { path: message.path, name: message.name, dir: message.dir })
+      return
+    }
+    if (message?.type === "move_path") {
+      void sendPathOp("move", { path: message.path, to: message.to })
+      return
+    }
+    if (message?.type === "rename_path") {
+      void sendPathOp("rename", { path: message.path, name: message.name })
+      return
+    }
+    if (message?.type === "trash_path") {
+      void sendPathOp("trash", { path: message.path })
       return
     }
     if (message?.type === "list_dir") {
@@ -2346,7 +2498,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       return
     }
     if (message?.type === "refresh_changes") {
-      void sendChanges(true)
+      // `quiet`: the Files panel looking again; only a difference is sent.
+      void sendChanges(message.quiet !== true)
       return
     }
     // Looks for repositories under the folder again (new clones), then sends "repos".
@@ -2465,6 +2618,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     stopSettings()
     clearInterval(changesPoll)
     clearTimeout(changesDebounce)
+    clearTimeout(statusTimer)
+    void projectWatch?.close()
     if (view) closeSlot(view)
     for (const slot of [...background]) closeSlot(slot)
   })

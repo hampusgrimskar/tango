@@ -288,6 +288,20 @@ export interface FileContentInfo {
   error?: string
 }
 
+/** The answer to creating, moving or trashing a file or folder of the project. */
+export interface PathOpResult {
+  /** New for each answer. */
+  n: number
+  op: "create" | "move" | "rename" | "trash"
+  /** The new path for "create", else the old one. */
+  path: string
+  /** "create": a folder was made. */
+  dir: boolean
+  /** "move" and "rename": the new path. */
+  to?: string
+  error?: string
+}
+
 /** The answer to a save of a file (write_file); `n` is new for each answer. */
 export interface FileSaveResult {
   n: number
@@ -478,6 +492,7 @@ type ServerMessage =
   | { type: "files"; files: WorkFile[] }
   | { type: "dir_listing"; path: string; entries?: DirEntry[]; truncated?: boolean; error?: string }
   | { type: "file_content"; path: string; text?: string; binary?: boolean; truncated?: boolean; mtime?: number; error?: string }
+  | { type: "path_op"; op: PathOpResult["op"]; path: string; dir?: boolean; to?: string; error?: string }
   | { type: "file_saved"; path: string; mtime?: number; error?: string; conflict?: boolean }
   | { type: "branch_result"; branch?: string; error?: string }
   | { type: "commit_result"; hash?: string; subject?: string; error?: string }
@@ -776,6 +791,10 @@ export function useAgent() {
   /** The last answer to a save, per file. */
   const [fileSaves, setFileSaves] = useState<Record<string, FileSaveResult>>({})
   const fileSaveCount = useRef(0)
+  /** The last answer to creating, moving or trashing in the Files panel, and who is told of each. */
+  const [pathOp, setPathOp] = useState<PathOpResult | null>(null)
+  const pathOpCount = useRef(0)
+  const pathOpHandler = useRef<((result: PathOpResult) => void) | null>(null)
   /** The text of each save sent and not answered yet, to keep fileContents in step when it succeeds. */
   const savesSent = useRef<Map<string, string>>(new Map())
   /** The files' mtimes in the last "files" message, to drop texts that are out of date. */
@@ -1071,29 +1090,48 @@ export function useAgent() {
           break
         }
         case "dir_listing":
-          setDirListings((prev) => ({
-            ...prev,
-            [message.path]: {
+          setDirListings((prev) => {
+            const listing = {
               path: message.path,
               entries: message.entries ?? [],
               truncated: message.truncated ?? false,
               error: message.error,
-            },
-          }))
+            }
+            // A folder is sent again after every change nearby and when the window gets the focus: an unchanged one changes nothing.
+            if (prev[message.path] && JSON.stringify(prev[message.path]) === JSON.stringify(listing)) return prev
+            return { ...prev, [message.path]: listing }
+          })
           break
         case "file_content":
-          setFileContents((prev) => ({
-            ...prev,
-            [message.path]: {
+          setFileContents((prev) => {
+            const content = {
               path: message.path,
               text: message.text ?? "",
               binary: message.binary ?? false,
               truncated: message.truncated ?? false,
               mtime: message.mtime ?? null,
               error: message.error,
-            },
-          }))
+            }
+            // The server sends an open file again after each change nearby: the same text changes nothing.
+            const old = prev[message.path]
+            if (old && old.text === content.text && old.mtime === content.mtime && old.binary === content.binary && old.truncated === content.truncated && old.error === content.error) return prev
+            return { ...prev, [message.path]: content }
+          })
           break
+        case "path_op": {
+          pathOpCount.current += 1
+          const result: PathOpResult = {
+            n: pathOpCount.current,
+            op: message.op,
+            path: message.path,
+            dir: message.dir ?? false,
+            to: message.to,
+            error: message.error,
+          }
+          setPathOp(result)
+          pathOpHandler.current?.(result)
+          break
+        }
         case "file_saved": {
           const sent = savesSent.current.get(message.path)
           savesSent.current.delete(message.path)
@@ -1167,6 +1205,7 @@ export function useAgent() {
           setWorkFiles([])
           setFileContents({})
           setFileSaves({})
+          setPathOp(null)
           setDirListings({})
           repoSignatures.current = null
           // The session left may still be replying, in the background: that is not this one.
@@ -1210,6 +1249,7 @@ export function useAgent() {
           folder = message.path
           setFileContents({})
           setFileSaves({})
+          setPathOp(null)
           setDirListings({})
           repoSignatures.current = null
           // Another repository: its changes are reported next.
@@ -1634,6 +1674,11 @@ export function useAgent() {
     setCommit((prev) => (prev.status === "committing" || prev.status === "idle" ? prev : { status: "idle", count: prev.count }))
   }, [])
 
+  /** Looks up the changed files again; only a difference is sent back (the Files panel calls it when the window gets the focus). */
+  const pollChanges = useCallback(() => {
+    post({ type: "refresh_changes", quiet: true })
+  }, [])
+
   /** Asks the server to look up the changed files again. */
   const refreshChanges = useCallback(() => {
     post({ type: "refresh_changes" })
@@ -1653,6 +1698,34 @@ export function useAgent() {
   const saveFile = useCallback((path: string, text: string, baseMtime: number | null, force = false) => {
     savesSent.current.set(path, text)
     post({ type: "write_file", path, text, baseMtime, force })
+  }, [])
+
+  /** A new empty file (a folder with `dir`) called `name` in the folder `parent`; the answer lands in pathOp. */
+  const createPath = useCallback((parent: string, name: string, dir: boolean) => {
+    post({ type: "create_path", path: parent, name, dir })
+  }, [])
+
+  /** Moves a file or folder into the folder `to`. */
+  const movePath = useCallback((path: string, to: string) => {
+    post({ type: "move_path", path, to })
+  }, [])
+
+  /** A new name for a file or folder, in its folder. */
+  const renamePath = useCallback((path: string, name: string) => {
+    post({ type: "rename_path", path, name })
+  }, [])
+
+  /** Moves a file or folder to the Trash. */
+  const trashPath = useCallback((path: string) => {
+    post({ type: "trash_path", path })
+  }, [])
+
+  /** Who is told of each answer to create, move and trash (the tabs of the files concerned). Returns the way to stop. */
+  const onPathOp = useCallback((handler: (result: PathOpResult) => void) => {
+    pathOpHandler.current = handler
+    return () => {
+      if (pathOpHandler.current === handler) pathOpHandler.current = null
+    }
   }, [])
 
   /** A project's new name; "projects" follows. */
@@ -1774,6 +1847,12 @@ export function useAgent() {
     fileSaves,
     requestFile,
     saveFile,
+    pathOp,
+    createPath,
+    movePath,
+    renamePath,
+    trashPath,
+    onPathOp,
     dirListings,
     requestDir,
     touched,
@@ -1800,6 +1879,7 @@ export function useAgent() {
     fileDiffs,
     requestWorkingDiff,
     refreshChanges,
+    pollChanges,
     models,
     agentLists,
     listRefresh,

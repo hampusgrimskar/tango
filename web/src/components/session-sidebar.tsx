@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { ScrollThumb } from "@/components/scroll-thumb"
-import { TangoSpinner } from "@/components/tango-spinner"
+import { Spinner } from "@/components/ui/spinner"
 import type { ConnectorInfo, Project, SavedSession } from "@/lib/agent"
 import { cn } from "@/lib/utils"
 
@@ -298,7 +298,7 @@ export function SessionSidebar({
                               line below. */}
                           <span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
                             {session.state === "running" ? (
-                              <TangoSpinner />
+                              <Spinner className="size-3.5 text-tg-accent motion-reduce:animate-none" aria-hidden />
                             ) : session.state === "waiting" ? (
                               <span className="size-2.5 rounded-full bg-tg-attention ring-[3px] ring-tg-attention-bg animate-pulse motion-reduce:animate-none" />
                             ) : session.state === "error" ? (

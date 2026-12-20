@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
-  CheckIcon,
   ChevronRightIcon,
   ClockIcon,
   EllipsisIcon,
@@ -302,8 +301,8 @@ export function SessionSidebar({
                           )}
                         >
                           {/* Its state left of the title: the teal spinner while it works, a pulsing
-                              amber dot while it waits for the user, a teal check when it finished out
-                              of sight, a red dot when it failed; else nothing. The agent's logo is in the
+                              amber dot while it waits for the user, a teal dot when it finished out of
+                              sight, a red dot when it failed; else nothing. The agent's logo is in the
                               line below. */}
                           <span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
                             {session.state === "running" ? (
@@ -313,9 +312,7 @@ export function SessionSidebar({
                             ) : session.state === "error" ? (
                               <span className="size-2 rounded-full bg-tg-diff-del" />
                             ) : finished ? (
-                              <span className="flex size-4 items-center justify-center rounded-full bg-tg-accent text-tg-on-accent">
-                                <CheckIcon className="size-2.5" strokeWidth={3.5} />
-                              </span>
+                              <span className="size-2 rounded-full bg-tg-accent" />
                             ) : null}
                           </span>
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5">

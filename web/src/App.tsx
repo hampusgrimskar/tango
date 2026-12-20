@@ -1071,7 +1071,7 @@ export function App() {
                   const file = agent.workFiles.find((f) => f.path === tab.path)
                   return (
                     <div key={tab.id} {...paneBox(tab.id, "z-20 bg-background")}>
-                      <FileTab path={tab.path} exists={file?.exists ?? true} content={agent.fileContents[tab.path]} onRequest={agent.requestFile} />
+                      <FileTab path={tab.path} exists={file?.exists ?? true} content={agent.fileContents[tab.path]} saved={agent.fileSaves[tab.path]} onRequest={agent.requestFile} onSave={agent.saveFile} />
                     </div>
                   )
                 }

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { mkdir, open, readdir, realpath, rmdir, stat } from "node:fs/promises"
+import { mkdir, open, readdir, realpath, rmdir, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import type { WebSocket } from "ws"
@@ -93,6 +93,12 @@ import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type Proje
  *   { type: "get_file", path }                 the text of a file of the project's folders or of
  *                                              "files" (at most 512 KB); the answer is
  *                                              "file_content" (at once)
+ *   { type: "write_file", path, text, baseMtime, force? }   replaces the text of an existing file of the
+ *                                              project's folders (the editor's autosave). Refused as a
+ *                                              "conflict" when the file's modified time is not `baseMtime`
+ *                                              (the one of the "file_content" the editor started from, or of
+ *                                              the last "file_saved"), unless `force`; the answer is
+ *                                              "file_saved" (at once)
  *   { type: "list_dir", path }                 a folder of the project's folders (the working one
  *                                              and the linked ones, also by real path): the answer
  *                                              is "dir_listing" (at once)
@@ -295,7 +301,9 @@ import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type Proje
  *                                              seen written in the folders during a reply
  *                                              (StoredSession.files). Sent when it differs: after
  *                                              each lookup of "changes", and when one is added
- *   { type: "file_content", path, text, binary, truncated }   answer to get_file; or { path, error }
+ *   { type: "file_content", path, text, binary, truncated, mtime }   answer to get_file (mtime: modified
+ *                                              time in ms); or { path, error }
+ *   { type: "file_saved", path, mtime }        answer to write_file; or { path, error, conflict? }
  *   { type: "dir_listing", path, entries: [{ name, dir, link? }], truncated }   answer to list_dir,
  *                                              folders first; .git and .DS_Store left out; or
  *                                              { path, error }
@@ -376,6 +384,7 @@ export type ClientMessage =
   | { type: "push" }
   | { type: "get_diff"; path: string; repo?: string }
   | { type: "get_file"; path: string }
+  | { type: "write_file"; path: string; text: string; baseMtime: number | null; force?: boolean }
   | { type: "list_dir"; path: string }
   | { type: "refresh_changes" }
   | { type: "select_repo"; root: string }
@@ -984,14 +993,39 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       }
       const handle = await open(file, "r")
       try {
+        const { mtimeMs: mtime } = await handle.stat()
         const buffer = Buffer.alloc(MAX_FILE_BYTES + 1)
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
         const bytes = buffer.subarray(0, Math.min(bytesRead, MAX_FILE_BYTES))
-        if (bytes.includes(0)) send({ ...base, text: "", binary: true, truncated: false })
-        else send({ ...base, text: bytes.toString("utf8"), binary: false, truncated: bytesRead > MAX_FILE_BYTES })
+        if (bytes.includes(0)) send({ ...base, text: "", binary: true, truncated: false, mtime })
+        else send({ ...base, text: bytes.toString("utf8"), binary: false, truncated: bytesRead > MAX_FILE_BYTES, mtime })
       } finally {
         await handle.close()
       }
+    } catch (error) {
+      const missing = (error as NodeJS.ErrnoException)?.code === "ENOENT"
+      send({ ...base, error: missing ? "The file no longer exists." : error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  /**
+   * write_file: the editor's autosave. Only an existing regular file of the project (the path comes
+   * from the UI). A file that changed since the editor read it (`baseMtime`) is not overwritten
+   * unless `force`: the editor then asks again for the text on disk.
+   */
+  async function sendFileSaved(file: unknown, text: unknown, baseMtime: unknown, force: unknown) {
+    const base = { type: "file_saved", path: file }
+    try {
+      if (typeof file !== "string" || !(await shownInProject(file))) throw new Error("Not a file of this project")
+      if (typeof text !== "string") throw new Error("No text to save")
+      const before = await stat(file)
+      if (!before.isFile()) throw new Error("Not a file")
+      if (force !== true && before.mtimeMs !== baseMtime) {
+        send({ ...base, error: "The file changed on disk.", conflict: true })
+        return
+      }
+      await writeFile(file, text, "utf8")
+      send({ ...base, mtime: (await stat(file)).mtimeMs })
     } catch (error) {
       const missing = (error as NodeJS.ErrnoException)?.code === "ENOENT"
       send({ ...base, error: missing ? "The file no longer exists." : error instanceof Error ? error.message : String(error) })
@@ -2269,6 +2303,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     }
     if (message?.type === "get_file") {
       void sendFileContent(message.path)
+      return
+    }
+    if (message?.type === "write_file") {
+      void sendFileSaved(message.path, message.text, message.baseMtime, message.force)
       return
     }
     if (message?.type === "list_dir") {

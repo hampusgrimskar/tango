@@ -283,7 +283,18 @@ export interface FileContentInfo {
   text: string
   binary: boolean
   truncated: boolean
+  /** Modified time on disk in ms; what a save is checked against. */
+  mtime: number | null
   error?: string
+}
+
+/** The answer to a save of a file (write_file); `n` is new for each answer. */
+export interface FileSaveResult {
+  n: number
+  mtime: number | null
+  error?: string
+  /** The file changed on disk since the editor read it; nothing was written. */
+  conflict?: boolean
 }
 
 /** When Tango saw a file change while the agent replied: in which turn (1 = after the first prompt). */
@@ -466,7 +477,8 @@ type ServerMessage =
   | { type: "repos"; repos: RepoInfo[]; selected: string | null; folderRepo?: string | null }
   | { type: "files"; files: WorkFile[] }
   | { type: "dir_listing"; path: string; entries?: DirEntry[]; truncated?: boolean; error?: string }
-  | { type: "file_content"; path: string; text?: string; binary?: boolean; truncated?: boolean; error?: string }
+  | { type: "file_content"; path: string; text?: string; binary?: boolean; truncated?: boolean; mtime?: number; error?: string }
+  | { type: "file_saved"; path: string; mtime?: number; error?: string; conflict?: boolean }
   | { type: "branch_result"; branch?: string; error?: string }
   | { type: "commit_result"; hash?: string; subject?: string; error?: string }
   | { type: "discard_result"; files?: string[]; error?: string }
@@ -761,6 +773,11 @@ export function useAgent() {
   /** The conversation's working set (the Files panel), and the text of the files opened. */
   const [workFiles, setWorkFiles] = useState<WorkFile[]>([])
   const [fileContents, setFileContents] = useState<Record<string, FileContentInfo>>({})
+  /** The last answer to a save, per file. */
+  const [fileSaves, setFileSaves] = useState<Record<string, FileSaveResult>>({})
+  const fileSaveCount = useRef(0)
+  /** The text of each save sent and not answered yet, to keep fileContents in step when it succeeds. */
+  const savesSent = useRef<Map<string, string>>(new Map())
   /** The files' mtimes in the last "files" message, to drop texts that are out of date. */
   const workMtimes = useRef<Map<string, number | null>>(new Map())
   /** The folders of the project the Files panel's tree has listed, by path. */
@@ -1072,10 +1089,40 @@ export function useAgent() {
               text: message.text ?? "",
               binary: message.binary ?? false,
               truncated: message.truncated ?? false,
+              mtime: message.mtime ?? null,
               error: message.error,
             },
           }))
           break
+        case "file_saved": {
+          const sent = savesSent.current.get(message.path)
+          savesSent.current.delete(message.path)
+          // The saved text is what the disk has now; after a conflict the text is out of date.
+          if (message.conflict) {
+            setFileContents((prev) => {
+              if (!(message.path in prev)) return prev
+              const rest = { ...prev }
+              delete rest[message.path]
+              return rest
+            })
+          } else if (!message.error && sent !== undefined) {
+            setFileContents((prev) => ({
+              ...prev,
+              [message.path]: { path: message.path, text: sent, binary: false, truncated: false, mtime: message.mtime ?? null },
+            }))
+          }
+          fileSaveCount.current += 1
+          setFileSaves((prev) => ({
+            ...prev,
+            [message.path]: {
+              n: fileSaveCount.current,
+              mtime: message.mtime ?? null,
+              error: message.error,
+              conflict: message.conflict,
+            },
+          }))
+          break
+        }
         case "diff": {
           const info = {
             path: message.path,
@@ -1119,6 +1166,7 @@ export function useAgent() {
           workMtimes.current = new Map()
           setWorkFiles([])
           setFileContents({})
+          setFileSaves({})
           setDirListings({})
           repoSignatures.current = null
           // The session left may still be replying, in the background: that is not this one.
@@ -1161,6 +1209,7 @@ export function useAgent() {
           setCwdState(message.path)
           folder = message.path
           setFileContents({})
+          setFileSaves({})
           setDirListings({})
           repoSignatures.current = null
           // Another repository: its changes are reported next.
@@ -1600,6 +1649,12 @@ export function useAgent() {
     post({ type: "get_file", path })
   }, [])
 
+  /** Replaces the text of a file of the project; the answer lands in fileSaves. `baseMtime` is the one the editor read. */
+  const saveFile = useCallback((path: string, text: string, baseMtime: number | null, force = false) => {
+    savesSent.current.set(path, text)
+    post({ type: "write_file", path, text, baseMtime, force })
+  }, [])
+
   /** A project's new name; "projects" follows. */
   const renameProject = useCallback((id: string, name: string) => {
     post({ type: "rename_project", id, name })
@@ -1716,7 +1771,9 @@ export function useAgent() {
     seenChanges,
     workFiles,
     fileContents,
+    fileSaves,
     requestFile,
+    saveFile,
     dirListings,
     requestDir,
     touched,

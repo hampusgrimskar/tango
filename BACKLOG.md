@@ -42,6 +42,24 @@ _Nothing in progress._
 
 Ordered by priority. Pick from the top unless the user says otherwise.
 
+A. **OpenCode connector** (user, 2026-12-20): a third agent next to Kiro CLI and Claude Code. Check
+   first how OpenCode speaks ACP (its own `opencode acp` command, or an adapter package).
+B. **Better new session screen** (user, 2026-12-20): the empty conversation with the agent choice
+   and the project picker (`components/agent-choice.tsx`). What to change is not decided yet.
+C. **Sessions list in fixed groups** (user, 2026-12-20), in place of Recent plus one group per
+   project:
+   - **Working**: every session whose agent is replying.
+   - **Requires attention**: sessions that finished while you were away or wait for an approval or
+     an answer.
+   - **Archived**: sessions the user marked as archived when done with them (a new "Archive"
+     action; archived sessions leave the other groups).
+   - **Projects**: each project with all its sessions, whatever their state.
+   A session moves between Working and Requires attention by itself as its state changes. Not
+   decided: whether a session shows in Working or Requires attention and also under its project,
+   and where an idle session that is neither unread nor archived goes outside Projects.
+D. **Speech to text** in the prompt box (user, 2026-12-20). Not decided: the browser's speech
+   recognition, the system's (macOS dictation), or a local model.
+
 0a. **Brand follow-ups** (after the teal brand, 2026-12-20; open questions for the user): text-faint is 3.0 to 3.3:1 in light mode (kept, used for metadata only); the Shiki themes (github-light/dark) still colour code purple; there is no tray icon to make a template version of; check the Electron traffic lights, Windows/Linux title bar and the dock dot.
 0b. **Editor follow-ups** (after the file editor): "Show diff" in the conflict banner; language servers through `@codemirror/lsp-client` (the server starts them and bridges stdio to the WebSocket); split the editor out of the main bundle (`import()`); check Electron and the Rounded / Darcula themes.
 0. **Switch of agent, follow-ups** (after PR #121): check it in the browser and Electron (picker with two agents, switch, divider, reopen, a failed start, the handover note hidden in the replay); the empty-conversation text "The agent stays for the whole conversation" in `agent-choice.tsx` is wrong now; the old agent session stays in that agent's own history (delete it, or keep a list of a session's agent sessions). Handover: it has no limit on the conversation, so one longer than the new agent's context window fails the first prompt (the picker offers models with smaller windows); handle that (compress older turns, or a summary) when it happens.

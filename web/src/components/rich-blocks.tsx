@@ -93,10 +93,42 @@ export function MermaidBlock({ code }: { code: string }) {
     let cancelled = false
     void (async () => {
       const { default: mermaid } = await import("mermaid")
+      // Mermaid's own themes are lavender: its "base" theme in the app's tokens instead.
+      const style = getComputedStyle(document.documentElement)
+      const token = (name: string) => style.getPropertyValue(`--tg-${name}`).trim()
       mermaid.initialize({
         startOnLoad: false,
         securityLevel: "strict",
-        theme: dark ? "dark" : "default",
+        theme: "base",
+        themeVariables: {
+          darkMode: dark,
+          background: token("bg"),
+          fontFamily: "'Geist Variable', sans-serif",
+          primaryColor: token("bubble"),
+          primaryTextColor: token("text"),
+          primaryBorderColor: token("field-border"),
+          secondaryColor: token("pill"),
+          secondaryTextColor: token("text"),
+          secondaryBorderColor: token("field-border"),
+          tertiaryColor: token("panel"),
+          tertiaryTextColor: token("text"),
+          tertiaryBorderColor: token("line"),
+          lineColor: token("text-muted"),
+          textColor: token("text"),
+          mainBkg: token("bubble"),
+          nodeBorder: token("field-border"),
+          clusterBkg: token("panel"),
+          clusterBorder: token("line"),
+          edgeLabelBackground: token("bg"),
+          noteBkgColor: token("pill"),
+          noteTextColor: token("text"),
+          noteBorderColor: token("field-border"),
+          actorBkg: token("bubble"),
+          actorBorder: token("field-border"),
+          actorTextColor: token("text"),
+          signalColor: token("text-muted"),
+          signalTextColor: token("text"),
+        },
       })
       try {
         if (!(await mermaid.parse(source, { suppressErrors: true }))) throw new Error("invalid")

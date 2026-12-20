@@ -63,10 +63,11 @@ interface TabBarProps {
 
 const tabClass = (selected: boolean) =>
   cn(
-    // Islands, like IntelliJ's: the selected tab is a rounded box with a tinted border and fill.
+    // Islands, like IntelliJ's: the selected tab is a rounded box with a tinted border and fill, in the
+    // accent (one of the few places it shows).
     "flex h-7 min-w-0 items-center gap-1.5 rounded-lg border text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
     selected
-      ? "border-primary/50 bg-primary/10 text-foreground"
+      ? "border-tg-accent-border bg-tg-accent-bg text-tg-accent-text"
       : "border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground"
   )
 
@@ -248,7 +249,7 @@ export function TabBar({ chat, ids, items, active, onSelect, onClose, onKeep, on
         {dropAt && (
           <span
             aria-hidden
-            className="pointer-events-none absolute top-1 bottom-1 w-0.5 rounded-full bg-primary"
+            className="pointer-events-none absolute top-1 bottom-1 w-0.5 rounded-full bg-foreground"
             style={{ left: dropAt.x }}
           />
         )}

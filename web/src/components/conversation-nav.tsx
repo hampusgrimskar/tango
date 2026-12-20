@@ -396,11 +396,11 @@ export function OutlinePanel({ nav }: { nav: ConversationNav }) {
             const label = summary(turn)
             const isCurrent = index === current
             const tone = turn.waiting
-              ? "border-amber-500 data-current:bg-amber-500"
+              ? "border-tg-attention data-current:bg-tg-attention"
               : turn.noReply
                 ? "border-destructive data-current:bg-destructive"
                 : turn.edited
-                  ? "border-sky-500 data-current:bg-sky-500"
+                  ? "border-tg-diff-add data-current:bg-tg-diff-add"
                   : "border-muted-foreground/60 data-current:border-foreground data-current:bg-foreground"
             return (
               <li key={index} className="relative">

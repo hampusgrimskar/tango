@@ -8,26 +8,26 @@ export const STATUS: Record<
   M: {
     letter: "M",
     label: "Modified",
-    className: "text-amber-600 dark:text-amber-400",
+    className: "text-tg-text-faint",
   },
   A: {
     letter: "A",
     label: "Added",
-    className: "text-green-600 dark:text-green-400",
+    className: "text-tg-diff-add",
   },
   D: {
     letter: "D",
     label: "Deleted",
-    className: "text-red-600 dark:text-red-400",
+    className: "text-tg-diff-del",
   },
   "?": {
     letter: "N",
     label: "New file (not added to git yet)",
-    className: "text-green-600 dark:text-green-400",
+    className: "text-tg-diff-add",
   },
   U: {
     letter: "!",
     label: "Conflict",
-    className: "text-red-600 dark:text-red-400",
+    className: "text-tg-diff-del",
   },
 }

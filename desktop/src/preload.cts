@@ -11,4 +11,11 @@ contextBridge.exposeInMainWorld("tangoDesktop", {
   openPath: (file: string): Promise<string> => ipcRenderer.invoke("open-path", file),
   /** Shows a file in Finder (or the system's file manager). */
   showItemInFolder: (file: string): Promise<void> => ipcRenderer.invoke("show-item-in-folder", file),
+  /** The system: macOS draws its traffic lights inside the page's title bar. */
+  platform: process.platform,
+  /** Windows and Linux: the colours of the window buttons drawn over the page's title bar. */
+  setTitleBarColors: (colors: { color: string; symbolColor: string }): void =>
+    ipcRenderer.send("set-title-bar-colors", colors),
+  /** How many sessions wait for the user (the dock icon's amber dot). */
+  setAttention: (count: number): void => ipcRenderer.send("set-attention", count),
 })

@@ -281,9 +281,13 @@ export function SessionSidebar({
                             (isCurrent || menuFor === key) && "bg-sidebar-accent"
                           )}
                         >
+                          {/* The open session's icon in the accent, the others idle grey. */}
                           <AgentIcon
                             connectorId={session.connectorId}
-                            className="mt-0.5 size-4 shrink-0"
+                            className={cn(
+                              "mt-0.5 size-4 shrink-0",
+                              isCurrent ? "text-tg-accent" : "text-tg-icon-idle"
+                            )}
                           />
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <span
@@ -297,8 +301,16 @@ export function SessionSidebar({
                               {title}
                             </span>
                             {/* What it is doing now, else its last activity; then where. The agent is
-                                its icon (and the tooltip). */}
-                            <span className="flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                                its icon (and the tooltip). Each state has its own words as well as its
+                                colour: working (accent spinner, the line in accent text), waiting for
+                                the user (amber dot), done while away (small accent dot), failed (red
+                                dot), idle (none). */}
+                            <span
+                              className={cn(
+                                "flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground",
+                                session.state === "running" && "text-tg-accent-text"
+                              )}
+                            >
                               <span className="sr-only">{agentName},</span>
                               {session.state === "running" ? (
                                 <span className="flex shrink-0 items-center gap-1">
@@ -306,16 +318,21 @@ export function SessionSidebar({
                                   Working…
                                 </span>
                               ) : session.state === "waiting" ? (
-                                <span className="flex shrink-0 items-center gap-1 text-amber-600 dark:text-amber-400">
-                                  <span className="size-2 rounded-full bg-amber-500" aria-hidden />
-                                  Waiting for your answer
+                                <span className="flex shrink-0 items-center gap-1 font-medium text-tg-attention-text">
+                                  <span className="size-2 shrink-0 rounded-full bg-tg-attention" aria-hidden />
+                                  Waiting for approval
+                                </span>
+                              ) : session.state === "error" ? (
+                                <span title="Its last turn ended with an error" className="flex shrink-0 items-center gap-1">
+                                  <span className="size-2 shrink-0 rounded-full bg-tg-diff-del" aria-hidden />
+                                  Failed · {timeAgo(session.updatedAt, now)}
                                 </span>
                               ) : session.unread ? (
                                 <span
                                   title="Its turn ended while you were in another session"
-                                  className="flex shrink-0 items-center gap-1 text-blue-600 dark:text-blue-400"
+                                  className="flex shrink-0 items-center gap-1"
                                 >
-                                  <span className="size-2 rounded-full bg-blue-500" aria-hidden />
+                                  <span className="size-1.5 shrink-0 rounded-full bg-tg-accent" aria-hidden />
                                   Done · {timeAgo(session.updatedAt, now)}
                                   <span className="sr-only">, not opened yet</span>
                                 </span>
@@ -349,7 +366,7 @@ export function SessionSidebar({
                                 session.contextPercent >= CONTEXT_SHOWN_FROM && (
                                 <span
                                   title={`Context window ${Math.round(session.contextPercent)}% full`}
-                                  className="ml-auto shrink-0 tabular-nums text-amber-600 dark:text-amber-400"
+                                  className="ml-auto shrink-0 tabular-nums"
                                 >
                                   {Math.round(session.contextPercent)}%
                                   <span className="sr-only"> of the context window used</span>

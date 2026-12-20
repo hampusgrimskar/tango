@@ -16,7 +16,7 @@ function Bar({ percent, label }: { percent: number; label: string }) {
       className="h-1.5 overflow-hidden rounded-full bg-muted"
     >
       <div
-        className={cn("h-full rounded-full bg-foreground/70", full && "bg-amber-500", percent >= 100 && "bg-destructive")}
+        className={cn("h-full rounded-full bg-foreground/70", full && "bg-foreground", percent >= 100 && "bg-destructive")}
         style={{ width: `${Math.min(100, Math.max(percent, 1))}%` }}
       />
     </div>
@@ -41,7 +41,7 @@ export function QuotaDetails({ pools }: { pools: QuotaPool[] }) {
                     <span
                       className={cn(
                         "text-foreground",
-                        meter.usedPercent >= QUOTA_WARNING && "text-amber-600 dark:text-amber-400"
+                        meter.usedPercent >= QUOTA_WARNING && "font-medium"
                       )}
                     >
                       {Math.round(meter.usedPercent)}%
@@ -67,7 +67,7 @@ export function UsageDetails({ usage, onCompact }: { usage: Usage; onCompact?: (
     <section aria-label="Usage" className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-4">
         <span className="font-medium">Context window</span>
-        <span className={cn("tabular-nums", full && "text-amber-600 dark:text-amber-400")}>
+        <span className={cn("tabular-nums", full && "font-medium")}>
           {percent}%
           {usage.used !== null && usage.size !== null && (
             <span className="text-muted-foreground">

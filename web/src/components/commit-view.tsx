@@ -68,9 +68,9 @@ export function CommitView({ hash, hint, files, onRequestCommit, onOpenFile, sho
                   <span className="text-muted-foreground">binary</span>
                 ) : (
                   <>
-                    {f.added > 0 && <span className="text-green-600 dark:text-green-400">+{f.added}</span>}
+                    {f.added > 0 && <span className="text-tg-diff-add">+{f.added}</span>}
                     {f.added > 0 && f.removed ? " " : ""}
-                    {f.removed ? <span className="text-red-600 dark:text-red-400">−{f.removed}</span> : null}
+                    {f.removed ? <span className="text-tg-diff-del">−{f.removed}</span> : null}
                   </>
                 )}
               </span>

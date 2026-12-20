@@ -70,10 +70,10 @@ function Refs({ refs }: { refs: CommitRef[] }) {
 }
 
 const REF_STYLE: Record<CommitRef["kind"], string> = {
-  head: "bg-primary text-primary-foreground",
-  tag: "bg-amber-500/20 text-amber-700 dark:text-amber-400",
+  head: "bg-foreground text-background",
+  tag: "border border-tg-field-border text-tg-text-2",
   remote: "bg-muted text-muted-foreground",
-  branch: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
+  branch: "bg-tg-pill text-tg-text-2",
 }
 const REF_KIND: Record<CommitRef["kind"], string> = {
   head: "Current",

@@ -38,6 +38,12 @@ declare global {
       pickDirectory: (defaultPath: string | null) => Promise<string | null>
       openPath?: (file: string) => Promise<string>
       showItemInFolder?: (file: string) => Promise<void>
+      /** The system ("darwin", "win32", "linux"): macOS draws its window buttons in the title bar. */
+      platform?: string
+      /** Windows and Linux: the colours of the window buttons over the title bar. */
+      setTitleBarColors?: (colors: { color: string; symbolColor: string }) => void
+      /** How many sessions wait for the user: the dock icon gets the amber dot while any do. */
+      setAttention?: (count: number) => void
     }
   }
 }

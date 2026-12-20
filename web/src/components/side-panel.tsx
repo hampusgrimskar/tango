@@ -89,7 +89,7 @@ export function SidePanel({
                 >
                   <Icon className="size-4" aria-hidden />
                   {badge ? (
-                    <span className="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] leading-4 text-primary-foreground">
+                    <span className="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-tg-accent px-1 font-mono text-[10px] leading-4 text-tg-on-accent">
                       {badge > 99 ? "99+" : badge}
                     </span>
                   ) : null}

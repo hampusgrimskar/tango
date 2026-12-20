@@ -78,8 +78,8 @@ export interface BlockPicker {
 }
 
 const ROW: Record<DiffLine["kind"], string> = {
-  add: "bg-green-500/15",
-  del: "bg-red-500/15",
+  add: "bg-tg-diff-add-bg",
+  del: "bg-tg-diff-del-bg",
   ctx: "",
   gap: "bg-muted/60",
   note: "text-muted-foreground italic",

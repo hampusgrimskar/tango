@@ -406,7 +406,7 @@ export function PromptInput({
           {running && (
             <InputGroupButton
               type="button"
-              variant="default"
+              variant="accent"
               size="icon-xs"
               className="rounded-full aria-disabled:pointer-events-none aria-disabled:opacity-50"
               aria-disabled={stopping}
@@ -419,11 +419,12 @@ export function PromptInput({
               <SquareIcon className="size-2 fill-current" />
             </InputGroupButton>
           )}
-          {/* While a reply runs, only with something to queue. */}
+          {/* While a reply runs, only with something to queue; then neutral, as Stop has the accent
+              (one filled accent button per view). */}
           {(!running || canSend) && (
             <InputGroupButton
               type="submit"
-              variant="default"
+              variant={running ? "default" : "accent"}
               size="icon-xs"
               className="rounded-full aria-disabled:pointer-events-none aria-disabled:opacity-50"
               aria-disabled={!canSend}

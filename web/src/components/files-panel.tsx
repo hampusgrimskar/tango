@@ -75,8 +75,8 @@ type Mark = "new" | "changed" | "read"
 
 /** How a mark shows: a letter, as in VS Code, and what it means. */
 const MARKS: Record<Mark, { letter: string; className: string; title: string }> = {
-  new: { letter: "A", className: "text-green-700 dark:text-green-400", title: "New" },
-  changed: { letter: "M", className: "text-amber-700 dark:text-amber-400", title: "Changed" },
+  new: { letter: "A", className: "text-tg-diff-add", title: "New" },
+  changed: { letter: "M", className: "text-tg-text-faint", title: "Changed" },
   read: { letter: "R", className: "text-muted-foreground", title: "Read by the agent" },
 }
 
@@ -680,7 +680,7 @@ function NameField({
         defaultValue={initial}
         aria-label={label}
         spellCheck={false}
-        className="h-5 min-w-0 flex-1 rounded-sm border border-ring bg-background px-1 text-sm outline-none"
+        className="h-5 min-w-0 flex-1 rounded-sm border border-ring bg-background px-1 text-sm text-foreground outline-none"
         onKeyDown={(e) => {
           e.stopPropagation()
           if (e.key === "Enter") {
@@ -738,7 +738,7 @@ function Row({
   const Icon = folder ? (folder.open ? FolderOpenIcon : FolderIcon) : FileIcon
   return (
     <div
-      className={cn("flex items-center", drop?.dropTarget && "bg-primary/15 ring-1 ring-primary/40 ring-inset")}
+      className={cn("flex items-center", drop?.dropTarget && "bg-tg-row-active ring-1 ring-tg-text-faint ring-inset")}
       draggable={drag ? true : undefined}
       onDragStart={drag?.onDragStart}
       onDragEnd={drag?.onDragEnd}

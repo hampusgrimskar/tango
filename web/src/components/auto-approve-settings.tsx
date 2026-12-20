@@ -38,7 +38,7 @@ export function AutoApproveSettings({ rules, connectors, onChange }: AutoApprove
           <label key={kind.id} className="flex cursor-pointer items-start gap-3">
             <input
               type="checkbox"
-              className="mt-0.5 size-4 shrink-0 accent-primary"
+              className="mt-0.5 size-4 shrink-0"
               checked={rules.kinds.includes(kind.id)}
               onChange={(event) => toggleKind(kind.id, event.target.checked)}
             />

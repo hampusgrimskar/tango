@@ -359,7 +359,7 @@ function Marked({ text, mark }: { text: string; mark: string }) {
   return (
     <>
       {text.slice(0, index)}
-      <mark className="rounded-sm bg-amber-200/70 text-foreground dark:bg-amber-400/30">
+      <mark className="rounded-sm bg-tg-pill font-semibold text-foreground">
         {text.slice(index, index + mark.length)}
       </mark>
       {text.slice(index + mark.length)}

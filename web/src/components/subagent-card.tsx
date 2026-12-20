@@ -50,8 +50,8 @@ export function SubagentStatus({ subagent }: { subagent: Subagent }) {
 
   if (subagentWaiting(subagent)) {
     return (
-      <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
-        <span className="size-2 shrink-0 rounded-full bg-amber-500" aria-hidden />
+      <span className="flex items-center gap-1.5 text-tg-attention-text">
+        <span className="size-2 shrink-0 rounded-full bg-tg-attention" aria-hidden />
         Needs approval
       </span>
     )
@@ -91,7 +91,7 @@ export function SubagentStatus({ subagent }: { subagent: Subagent }) {
 /** Its state as one small icon, for lists: working, waiting for the user, done, stopped, failed. */
 export function SubagentStatusIcon({ subagent }: { subagent: Subagent }) {
   if (subagentWaiting(subagent)) {
-    return <span className="m-1 size-2 shrink-0 rounded-full bg-amber-500" aria-label="Needs approval" />
+    return <span className="m-1 size-2 shrink-0 rounded-full bg-tg-attention" aria-label="Needs approval" />
   }
   if (isSubagentActive(subagent)) {
     return <TangoSpinner role="img" aria-label="Running" />
@@ -135,7 +135,7 @@ export function SubagentCard({ subagent, selected, onOpen, onAnswerPermission }:
       className={cn(
         "rounded-lg border",
         selected && "border-ring",
-        subagentWaiting(subagent) && "border-amber-500/60"
+        subagentWaiting(subagent) && "border-tg-attention"
       )}
     >
       <button

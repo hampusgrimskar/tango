@@ -22,7 +22,7 @@ for (const dir of ["desktop/assets", "web/dist", "server/dist", "server/prompts"
   cpSync(path.join(root, dir), path.join(staged, dir), { recursive: true })
 }
 mkdirSync(path.join(staged, "build"))
-// The app icons of the Aurora kit (brand/kit-aurora/icons/app): the symbol on its rounded plate,
+// The app icons of the brand kit (brand/kit-teal-amber/icons/app): the symbol on its rounded plate,
 // with the margin macOS expects. electron-builder picks build/icon.png (Linux), icon.icns (macOS)
 // and icon.ico (Windows) by their names. Linux gets a folder of sizes up to 512 px instead: from a
 // single 1024 px PNG it installs only hicolor/1024x1024, a size the hicolor theme does not list, so

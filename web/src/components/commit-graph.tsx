@@ -1,16 +1,8 @@
 import type { GraphRow } from "@/lib/agent"
 
-/** Line colours, one per column (repeating). Readable on the light and the dark background. */
-const COLORS = [
-  "#3b82f6",
-  "#22c55e",
-  "#f59e0b",
-  "#ec4899",
-  "#8b5cf6",
-  "#14b8a6",
-  "#ef4444",
-  "#64748b",
-]
+/** Line colours, one per column (repeating): the --tg-graph-* tokens (index.css), from the brand's
+ * palette, which has no more hues to give. */
+const COLORS = [1, 2, 3, 4, 5].map((n) => `var(--tg-graph-${n})`)
 const color = (column: number) => COLORS[column % COLORS.length]
 
 /** Width of one column, the height of a row, and how many columns are drawn at most. */
@@ -52,30 +44,29 @@ export function CommitGraph({
           y1={0}
           x2={x(c)}
           y2={ROW_HEIGHT}
-          stroke={color(c)}
+          style={{ stroke: color(c) }}
         />
       ))}
       {row.top.map((c) => (
         <path
           key={`u${c}`}
           d={`M ${x(c)} 0 C ${x(c)} ${MID * 0.6}, ${cx} ${MID * 0.4}, ${cx} ${MID}`}
-          stroke={color(c)}
+          style={{ stroke: color(c) }}
         />
       ))}
       {row.bottom.map((c) => (
         <path
           key={`d${c}`}
           d={`M ${cx} ${MID} C ${cx} ${MID * 1.6}, ${x(c)} ${MID * 1.4}, ${x(c)} ${ROW_HEIGHT}`}
-          stroke={color(c)}
+          style={{ stroke: color(c) }}
         />
       ))}
       <circle
         cx={cx}
         cy={MID}
         r={4}
-        stroke={color(row.column)}
+        style={{ stroke: color(row.column), ...(merge ? {} : { fill: color(row.column) }) }}
         className={merge ? "fill-background" : undefined}
-        fill={merge ? undefined : color(row.column)}
         strokeWidth={merge ? 2 : 0}
       />
     </svg>

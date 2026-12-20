@@ -292,17 +292,23 @@ export function SessionSidebar({
                             (isCurrent || menuFor === key) && "bg-sidebar-accent"
                           )}
                         >
-                          {/* The agent's logo; while it waits for the user, a pulsing amber dot on its
-                              corner. (The accent and idle colours apply to the generic bot icon only.) */}
-                          <span className="relative mt-0.5 shrink-0">
-                            <AgentIcon
-                              connectorId={session.connectorId}
-                              className={cn("size-4", isCurrent ? "text-tg-accent" : "text-tg-icon-idle")}
-                            />
-                            {session.state === "waiting" && (
-                              <span
-                                aria-hidden
-                                className="absolute -top-1 -right-1 size-2.5 rounded-full bg-tg-attention ring-2 ring-sidebar animate-pulse motion-reduce:animate-none"
+                          {/* Its state in the logo's place: the teal spinner while it works, a pulsing
+                              amber dot while it waits for the user, a teal dot when it finished out of
+                              sight, a red one when it failed; else the agent's logo. (The accent and
+                              idle colours apply to the generic bot icon only.) */}
+                          <span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
+                            {session.state === "running" ? (
+                              <TangoSpinner />
+                            ) : session.state === "waiting" ? (
+                              <span className="size-2.5 rounded-full bg-tg-attention ring-[3px] ring-tg-attention-bg animate-pulse motion-reduce:animate-none" />
+                            ) : session.state === "error" ? (
+                              <span className="size-2 rounded-full bg-tg-diff-del" />
+                            ) : session.unread ? (
+                              <span className="size-2 rounded-full bg-tg-accent" />
+                            ) : (
+                              <AgentIcon
+                                connectorId={session.connectorId}
+                                className={cn("size-4", isCurrent ? "text-tg-accent" : "text-tg-icon-idle")}
                               />
                             )}
                           </span>
@@ -318,10 +324,9 @@ export function SessionSidebar({
                               {title}
                             </span>
                             {/* What it is doing now, else its last activity; then where. The agent is
-                                its icon (and the tooltip). Each state has its own words as well as its
-                                colour: working (accent spinner, the line in accent text), waiting for
-                                the user (pulsing amber dot on the logo, a hand and amber words), done while away (larger amber dot with a halo),
-                                failed (red dot), idle (none). */}
+                                its icon (and the tooltip). Each state has its own words besides the
+                                mark in the logo's place; working and the open session have the line
+                                in accent text, waiting a hand and amber words. */}
                             <span
                               className={cn(
                                 "flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground",
@@ -331,29 +336,22 @@ export function SessionSidebar({
                             >
                               <span className="sr-only">{agentName},</span>
                               {session.state === "running" ? (
-                                <span className="flex shrink-0 items-center gap-1">
-                                  <TangoSpinner aria-hidden />
-                                  Working…
-                                </span>
+                                <span className="shrink-0">Working…</span>
                               ) : session.state === "waiting" ? (
                                 <span className="flex shrink-0 items-center gap-1 font-medium text-tg-attention-text">
                                   <HandIcon className="size-3.5 shrink-0" aria-hidden />
                                   Waiting for approval
                                 </span>
                               ) : session.state === "error" ? (
-                                <span title="Its last turn ended with an error" className="flex shrink-0 items-center gap-1">
-                                  <span className="size-2 shrink-0 rounded-full bg-tg-diff-del" aria-hidden />
+                                <span title="Its last turn ended with an error" className="shrink-0">
                                   Failed · {timeAgo(session.updatedAt, now)}
                                 </span>
                               ) : session.unread ? (
                                 <span
                                   title="Its turn ended while you were in another session"
-                                  className="flex shrink-0 items-center gap-1"
+                                  className="shrink-0"
                                 >
-                                  {/* Amber and with a halo, so it is not missed (user). */}
-                                  <span className="mx-0.5 size-2.5 shrink-0 rounded-full bg-tg-attention ring-[3px] ring-tg-attention-bg" aria-hidden />
-                                  Done · {timeAgo(session.updatedAt, now)}
-                                  <span className="sr-only">, not opened yet</span>
+                                  Finished · unread · {timeAgo(session.updatedAt, now)}
                                 </span>
                               ) : (
                                 <span className="shrink-0">{timeAgo(session.updatedAt, now)}</span>

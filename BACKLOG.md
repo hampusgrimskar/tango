@@ -42,6 +42,13 @@ _Nothing in progress._
 
 Ordered by priority. Pick from the top unless the user says otherwise.
 
+A0. **Reliable session titles** (user, 2026-12-20, to be done first): many sessions never get a title
+   because the agent does not write the ```title block Tango asks for (the instruction is in
+   `server/prompts/interactive-replies.md`; the server stores the block in `server/src/reply-title.ts`;
+   the sidebar then shows "New session"). Find out how often and with which agent it is missed, then
+   make it dependable: for example ask for the title in a short follow-up call, or make one
+   (`session_info_update` from the agent, a small model) when the first reply had none. Not decided.
+
 A. **OpenCode connector** (user, 2026-12-20): a third agent next to Kiro CLI and Claude Code. Check
    first how OpenCode speaks ACP (its own `opencode acp` command, or an adapter package).
 B. **Better new session screen** (user, 2026-12-20): the empty conversation with the agent choice

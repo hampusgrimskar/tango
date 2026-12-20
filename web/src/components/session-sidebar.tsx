@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
+  CheckIcon,
   ChevronRightIcon,
   ClockIcon,
   EllipsisIcon,
@@ -276,6 +277,10 @@ export function SessionSidebar({
                     const isCurrent = session.id === openId
                     // A session in Recents is also in its folder: each row has its own menu.
                     const key = `${id}\u0000${session.connectorId}/${session.id}`
+                    // Rows that want the user stand out with a faint tint: amber while it waits for
+                    // an answer, teal when it finished out of sight. The open row stays grey.
+                    const waiting = session.state === "waiting"
+                    const finished = !session.state && session.unread === true
                     return (
                       <li key={key} className="group relative">
                         <button
@@ -289,12 +294,16 @@ export function SessionSidebar({
                           }}
                           className={cn(
                             "flex w-full min-w-0 items-start gap-2 px-4 py-2 text-left outline-none islands:rounded-md islands:px-2 group-hover:bg-sidebar-accent group-focus-within:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
-                            (isCurrent || menuFor === key) && "bg-sidebar-accent"
+                            isCurrent || menuFor === key
+                              ? "bg-sidebar-accent"
+                              : waiting
+                                ? "bg-tg-attention-bg"
+                                : finished && "bg-tg-accent-bg"
                           )}
                         >
                           {/* Its state left of the title: the teal spinner while it works, a pulsing
-                              amber dot while it waits for the user, a teal dot when it finished out of
-                              sight, a red one when it failed; else nothing. The agent's logo is in the
+                              amber dot while it waits for the user, a teal check when it finished out
+                              of sight, a red dot when it failed; else nothing. The agent's logo is in the
                               line below. */}
                           <span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
                             {session.state === "running" ? (
@@ -303,15 +312,17 @@ export function SessionSidebar({
                               <span className="size-2.5 rounded-full bg-tg-attention ring-[3px] ring-tg-attention-bg animate-pulse motion-reduce:animate-none" />
                             ) : session.state === "error" ? (
                               <span className="size-2 rounded-full bg-tg-diff-del" />
-                            ) : session.unread ? (
-                              <span className="size-2 rounded-full bg-tg-accent" />
+                            ) : finished ? (
+                              <span className="flex size-4 items-center justify-center rounded-full bg-tg-accent text-tg-on-accent">
+                                <CheckIcon className="size-2.5" strokeWidth={3.5} />
+                              </span>
                             ) : null}
                           </span>
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <span
                               className={cn(
                                 "truncate",
-                                (isCurrent || session.unread) && "font-medium",
+                                waiting || finished ? "font-semibold" : isCurrent && "font-medium",
                                 !disabled && "group-focus-within:pr-6 group-hover:pr-6",
                                 menuFor === key && "pr-6"
                               )}
@@ -348,7 +359,8 @@ export function SessionSidebar({
                                   title="Its turn ended while you were in another session"
                                   className="shrink-0"
                                 >
-                                  Finished · unread · {timeAgo(session.updatedAt, now)}
+                                  <span className="font-medium text-tg-accent-text">Done</span> · {timeAgo(session.updatedAt, now)}
+                                  <span className="sr-only">, not opened yet</span>
                                 </span>
                               ) : (
                                 <span className="shrink-0">{timeAgo(session.updatedAt, now)}</span>

@@ -42,6 +42,11 @@ const nameOf = (option: ConfigOption | null) =>
 /** How long to wait for a picked model's effort levels before the menu closes without them. */
 const EFFORT_WAIT_MS = 1000
 
+// Model rows: the favourite star at the far right, the check of the current model to its left, in
+// the same two columns on every row (also the other agents' rows, which have no check).
+const STAR_ROW = "pr-12 [&>[data-slot=dropdown-menu-radio-item-indicator]]:right-7"
+const STAR = "absolute right-2.5 size-3 fill-tg-star text-tg-star"
+
 /**
  * The model and effort picker of the prompt bar, one button ("claude-sonnet-5.5 | High") with both
  * lists in its menu. The models starred in the settings come first, marked with a star, with the
@@ -136,12 +141,10 @@ export function ModelSelect({
               }}
             >
               {shown.map((c) => (
-                <DropdownMenuRadioItem key={c.id} value={c.id} title={c.description}>
+                <DropdownMenuRadioItem key={c.id} value={c.id} title={c.description} className={STAR_ROW}>
                   {logos && <AgentIcon connectorId={connectorId} className="size-3.5 shrink-0" />}
                   <span className="min-w-0 truncate">{c.name}</span>
-                  {starred.includes(c.id) && (
-                    <StarIcon aria-label="Favourite" className="ml-auto size-3 fill-tg-star text-tg-star" />
-                  )}
+                  {starred.includes(c.id) && <StarIcon aria-label="Favourite" className={STAR} />}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -166,12 +169,11 @@ export function ModelSelect({
                   key={c.id}
                   title={c.description ?? `Continue this conversation with ${connector.name}`}
                   onClick={() => onSwitch(connector.id, c.id)}
-                  // The room the radio items above keep for their check, so the stars line up.
-                  className="pr-8"
+                  className={STAR_ROW}
                 >
                   <AgentIcon connectorId={connector.id} className="size-3.5 shrink-0" />
                   <span className="min-w-0 truncate">{c.name}</span>
-                  <StarIcon aria-label="Favourite" className="ml-auto size-3 fill-tg-star text-tg-star" />
+                  <StarIcon aria-label="Favourite" className={STAR} />
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>

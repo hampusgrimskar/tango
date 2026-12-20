@@ -135,6 +135,13 @@ export function SessionSidebar({
   const [newName, setNewName] = useState("")
   /** The row (its `key` below) whose ⋯ menu is open: its button stays shown. */
   const [menuFor, setMenuFor] = useState<string | null>(null)
+  // The session clicked last, marked as open at once (the server confirms it only once the agent
+  // has loaded it; meanwhile the open session is the one from before, then none). Dropped once the
+  // server confirms it.
+  const [clicked, setClicked] = useState<{ id: string; before: string | undefined } | null>(null)
+  if (clicked && current?.sessionId === clicked.id) setClicked(null)
+  const openId =
+    clicked && (current?.sessionId === clicked.before || !current?.sessionId) ? clicked.id : current?.sessionId
   const saveName = () => {
     const name = newName.trim()
     if (renaming && name && name !== (renaming.title || "New session")) {
@@ -265,7 +272,7 @@ export function SessionSidebar({
                       connectors.find((c) => c.id === session.connectorId)?.name ??
                       session.connectorId
                     // By id alone: the session keeps it when it moves to another agent.
-                    const isCurrent = session.id === current?.sessionId
+                    const isCurrent = session.id === openId
                     // A session in Recents is also in its folder: each row has its own menu.
                     const key = `${id}\u0000${session.connectorId}/${session.id}`
                     return (
@@ -275,7 +282,10 @@ export function SessionSidebar({
                           title={`${title} (${agentName})`}
                           aria-current={isCurrent ? "true" : undefined}
                           disabled={disabled}
-                          onClick={() => onOpen(session.connectorId, session.id)}
+                          onClick={() => {
+                            setClicked({ id: session.id, before: current?.sessionId })
+                            onOpen(session.connectorId, session.id)
+                          }}
                           className={cn(
                             "flex w-full min-w-0 items-start gap-2 px-4 py-2 text-left outline-none islands:rounded-md islands:px-2 group-hover:bg-sidebar-accent group-focus-within:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
                             (isCurrent || menuFor === key) && "bg-sidebar-accent"

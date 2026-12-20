@@ -166,6 +166,8 @@ export function ModelSelect({
                   key={c.id}
                   title={c.description ?? `Continue this conversation with ${connector.name}`}
                   onClick={() => onSwitch(connector.id, c.id)}
+                  // The room the radio items above keep for their check, so the stars line up.
+                  className="pr-8"
                 >
                   <AgentIcon connectorId={connector.id} className="size-3.5 shrink-0" />
                   <span className="min-w-0 truncate">{c.name}</span>

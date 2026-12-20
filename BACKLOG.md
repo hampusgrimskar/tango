@@ -42,7 +42,7 @@ _Nothing in progress._
 
 Ordered by priority. Pick from the top unless the user says otherwise.
 
-0a. **Brand follow-ups** (after the teal brand, 2026-12-20; open questions for the user): the kit's SVGs and PNGs use amber #F2A541 / teal #1FA9B4, the guide says #E8A852 / #4FA8B3 (the in-app logo follows the tokens, set to the guide's values; the icons keep the kit's); text-faint is 3.0 to 3.3:1 in light mode (kept, used for metadata only); the Shiki themes (github-light/dark) still colour code purple; there is no tray icon to make a template version of; check the Electron traffic lights, Windows/Linux title bar and the dock dot.
+0a. **Brand follow-ups** (after the teal brand, 2026-12-20; open questions for the user): text-faint is 3.0 to 3.3:1 in light mode (kept, used for metadata only); the Shiki themes (github-light/dark) still colour code purple; there is no tray icon to make a template version of; check the Electron traffic lights, Windows/Linux title bar and the dock dot.
 0b. **Editor follow-ups** (after the file editor): "Show diff" in the conflict banner; language servers through `@codemirror/lsp-client` (the server starts them and bridges stdio to the WebSocket); split the editor out of the main bundle (`import()`); check Electron and the Rounded / Darcula themes.
 0. **Switch of agent, follow-ups** (after PR #121): check it in the browser and Electron (picker with two agents, switch, divider, reopen, a failed start, the handover note hidden in the replay); the empty-conversation text "The agent stays for the whole conversation" in `agent-choice.tsx` is wrong now; the old agent session stays in that agent's own history (delete it, or keep a list of a session's agent sessions). Handover: it has no limit on the conversation, so one longer than the new agent's context window fails the first prompt (the picker offers models with smaller windows); handle that (compress older turns, or a summary) when it happens.
 1. **Projects, what is left** (after PR #117): decide about the projects made from older sessions' folders (their root is the user's folder): convert them (a folder of their own, the old root linked, sessions moved) or leave them. Check in the UI: moving a session to another project with the picker, the picker in the status bar of an open session, the desktop app's folder dialog ("New project with a folder…", "Add folder…"), Delete disabled while a project has sessions. Later: snapshots of plain folders with a separate git dir under `~/.tango` (`--git-dir` / `--work-tree`, nothing added to the folder), then the write watch can go. Codex and Gemini CLI need their own route for the linked folders' instructions (Decisions: "A project's own folder").
@@ -260,7 +260,9 @@ Ordered by priority. Pick from the top unless the user says otherwise.
   accent fills one button per view and shows only in the places the guide lists; amber means "the
   agent waits for you" and nothing else (not spinners, stars, warnings, highlights). A token that
   fails 4.5:1 for body text or button labels is changed in the token file, not in a component.
-  Brand colours of the logo (`--tg-brand-*`) are separate from the accent.
+  Brand colours of the logo (`--tg-brand-*`) are separate from the accent. They are the kit's values
+  (#F2A541, #1FA9B4), not the guide's #E8A852 / #4FA8B3 (user, 2026-12-20: "Kit values"), so the
+  in-app logo matches the icons and kit files.
 
 - **A Tango session keeps its id when its agent changes** (user, 2026-12-19): the UI knows a session
   by `StoredSession.tangoId` (the agent session id it was created with; older entries have none and

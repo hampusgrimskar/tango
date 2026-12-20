@@ -136,8 +136,8 @@
     --tg-scrim: rgba(28, 28, 30, 0.12);
 
     /* Brand colours of the logo: the same in both modes, not tied to the accent. */
-    --tg-brand-amber: #E8A852;   /* left arc */
-    --tg-brand-teal: #4FA8B3;    /* right arc */
+    --tg-brand-amber: #F2A541;   /* left arc; the kit's value (the guide said #E8A852, user chose the kit) */
+    --tg-brand-teal: #1FA9B4;    /* right arc; the kit's value (the guide said #4FA8B3) */
     --tg-brand-ink: #121218;     /* the wordmark of the full logo on light backgrounds */
     --tg-brand-tile: #121216;    /* the app icon's tile */
 

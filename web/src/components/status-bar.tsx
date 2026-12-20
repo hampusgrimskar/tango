@@ -24,8 +24,9 @@ export function StatusBar({ left, right }: { left: ReactNode; right: ReactNode }
 }
 
 /**
- * The plan limit closest to being used up, as a small meter: "5-hour limit ▬▬ 62%". Amber from
- * QUOTA_WARNING on, red when reached; the reset time shows from QUOTA_WARNING on.
+ * The plan limit closest to being used up, as a small meter: "5-hour limit ▬▬ 62%". In the text
+ * colour from QUOTA_WARNING on, red when reached; the reset time
+ * shows from QUOTA_WARNING on.
  */
 export function QuotaStatus({ pools }: { pools: QuotaPool[] }) {
   const meter = highestLimit(pools)
@@ -39,13 +40,13 @@ export function QuotaStatus({ pools }: { pools: QuotaPool[] }) {
       title={`${meter.label}: ${reached ? "reached" : `${used}% used`}${reset ? `, resets ${reset}` : ""}. Details under Settings.`}
       className={cn(
         "flex shrink-0 items-center gap-1.5 tabular-nums",
-        reached ? "text-destructive" : close && "text-amber-600 dark:text-amber-400"
+        reached ? "text-destructive" : close && "text-foreground"
       )}
     >
       {meter.label}
       <span aria-hidden className="h-1 w-10 overflow-hidden rounded-full bg-muted-foreground/25">
         <span
-          className={cn("block h-full rounded-full", reached ? "bg-destructive" : close ? "bg-amber-500" : "bg-muted-foreground/70")}
+          className={cn("block h-full rounded-full", reached ? "bg-destructive" : close ? "bg-foreground" : "bg-muted-foreground/70")}
           style={{ width: `${used}%` }}
         />
       </span>
@@ -56,8 +57,8 @@ export function QuotaStatus({ pools }: { pools: QuotaPool[] }) {
 }
 
 /**
- * How full the context window is: a small ring that fills clockwise (blue up to 50%, yellow above,
- * red above 80%) and the percentage. Clicking it opens the settings dialog, which has the details
+ * How full the context window is: a small ring in the accent that fills clockwise, and the
+ * percentage. Clicking it opens the settings dialog, which has the details
  * (`onOpen`).
  */
 export function ContextStatus({ usage, onOpen }: { usage: Usage | null; onOpen: () => void }) {
@@ -71,12 +72,6 @@ export function ContextStatus({ usage, onOpen }: { usage: Usage | null; onOpen: 
   const circumference = 2 * Math.PI * 6
   const share = Math.min(100, Math.max(0, usage.percent))
   const filled = (share / 100) * circumference
-  const color =
-    share > 80
-      ? "text-red-500 dark:text-red-400"
-      : share > 50
-        ? "text-yellow-500 dark:text-yellow-400"
-        : "text-blue-500 dark:text-blue-400"
   return (
     // The app's tooltip, not `title`: it shows at once (300 ms) and also on keyboard focus.
     <Tooltip>
@@ -103,7 +98,7 @@ export function ContextStatus({ usage, onOpen }: { usage: Usage | null; onOpen: 
               stroke="currentColor"
               strokeWidth="2"
               strokeDasharray={`${filled} ${circumference}`}
-              className={color}
+              className="text-tg-accent"
             />
           )}
         </svg>

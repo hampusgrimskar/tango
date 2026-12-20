@@ -57,9 +57,11 @@ export function useNotifications(
       const message =
         session.state === "waiting" && was !== "waiting"
           ? "Waiting for your answer"
-          : !session.state && was === "running"
-            ? "The reply is done"
-            : null
+          : session.state === "error" && was === "running"
+            ? "The reply failed"
+            : !session.state && was === "running"
+              ? "The reply is done"
+              : null
       if (!message) continue
       if (!document.title.startsWith("● ")) document.title = `● ${document.title}`
       if (!enabled) continue
@@ -79,4 +81,23 @@ export function useNotifications(
     window.addEventListener("focus", clear)
     return () => window.removeEventListener("focus", clear)
   }, [])
+}
+
+/**
+ * While any session waits for the user (a permission request): the window or tab title counts
+ * them, "(2) Tango", the favicon gets the amber dot, and so does the dock icon in the desktop app.
+ */
+export function useAttention(sessions: SavedSession[]) {
+  const count = sessions.filter((s) => s.state === "waiting").length
+  useEffect(() => {
+    // Keeps the "● " of useNotifications in front.
+    const dot = document.title.startsWith("● ") ? "● " : ""
+    const bare = document.title.replace(/^(● )?(\(\d+\) )?/, "")
+    document.title = `${dot}${count ? `(${count}) ` : ""}${bare}`
+    for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')) {
+      link.dataset.href ??= link.getAttribute("href") ?? ""
+      link.href = count ? "/favicon-attention.svg" : link.dataset.href
+    }
+    window.tangoDesktop?.setAttention?.(count)
+  }, [count])
 }

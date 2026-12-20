@@ -228,7 +228,8 @@ import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type Proje
  *                                              was on screen, and it has not been opened since;
  *                                              state =
  *                                              "running" while it replies, "waiting" while it
- *                                              waits for a permission answer, else null); after
+ *                                              waits for a permission answer, "error" when its
+ *                                              last turn failed, else null); after
  *                                              hello, the first prompt, each turn, permission
  *                                              request and answer, title change and move
  *   { type: "projects", projects: [{ id, name, root, folders, own? }] }   all projects, after hello
@@ -1362,8 +1363,9 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         branch: s.branch ?? null,
         contextPercent: s.usage?.percent ?? null,
         unread: s.unread === true,
-        // Live sessions: replying, or waiting for the user's answer to a permission request.
-        state: slot?.asks.size ? "waiting" : slot?.busy ? "running" : null,
+        // Live sessions: replying, or waiting for the user's answer to a permission request; else
+        // "error" when its last turn failed.
+        state: slot?.asks.size ? "waiting" : slot?.busy ? "running" : s.failed ? "error" : null,
       }
     })
     send({ type: "sessions", sessions })
@@ -1760,6 +1762,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   async function reply(slot: Slot, active: AgentSession, first: { text: string; images: Image[] }) {
     /** The opening of the latest reply with prose, for the session list. */
     let preview: string | null = null
+    let failed = false
     // The project's folders: the working one and the linked ones.
     const watch = watchAll([active.cwd, ...slot.folders])
     slot.watch = watch
@@ -1823,6 +1826,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         }
       }
     } catch (error) {
+      failed = true
       emit(slot, {
         type: "error",
         message: error instanceof Error ? error.message : String(error),
@@ -1855,6 +1859,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         ...(slot.files.size ? { files: [...slot.files.values()] } : {}),
         // Done out of sight: marked in the list until the user opens it.
         unread: slot !== view,
+        failed,
       })
       saveTranscript(slot)
       // Done in the background: nothing keeps it alive any more.

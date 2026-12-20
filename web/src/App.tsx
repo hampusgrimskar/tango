@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { ArrowDownIcon, PanelLeftIcon } from "lucide-react"
+import { ArrowDownIcon } from "lucide-react"
 
 import { AgentChoice } from "@/components/agent-choice"
 import { AppSettings, type SettingsTab } from "@/components/app-settings"
@@ -14,17 +14,17 @@ import { FolderContext } from "@/components/image-thumb"
 import { AutoApproveContext } from "@/lib/auto-approve"
 import { ProjectPicker } from "@/components/project-picker"
 import { ForkButton } from "@/components/fork-button"
-import { Logo } from "@/components/logo"
 import { NotificationPrompt } from "@/components/notification-controls"
 import { PlanButton } from "@/components/plan-panel"
 import { ContextStatus, QuotaStatus, StatusBar } from "@/components/status-bar"
+import { TitleBar } from "@/components/title-bar"
 import { AgentIcon } from "@/components/agent-icon"
 import { highestLimit } from "@/lib/quota"
 import { PromptInput } from "@/components/prompt-input"
 import { RepoChip, RepoSelect } from "@/components/repo-chip"
 import { FilesPanel, type TreeRoot } from "@/components/files-panel"
 import type { RightPanel } from "@/components/right-bar"
-import { SidePanel, SidePanelToggle, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
+import { SidePanel, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
 import { TAB_DRAG_TYPE, TabBar, type TabItem } from "@/components/tab-bar"
 import { TangoSpinner } from "@/components/tango-spinner"
 import { subagentTitle } from "@/components/subagent-card"
@@ -48,7 +48,7 @@ import {
   workingDiffKey,
   commitDiffKey,
 } from "@/lib/agent"
-import { useNotifications, useNotificationSetting } from "@/lib/notifications"
+import { useAttention, useNotifications, useNotificationSetting } from "@/lib/notifications"
 import { commitMessagePrompt, extractCommitMessage } from "@/lib/commit-message"
 import { groupToolCalls, type GroupEntry } from "@/lib/tool-groups"
 import { useSetting } from "@/lib/settings"
@@ -143,6 +143,7 @@ export function App() {
   const connected = status === "connected"
   const notifications = useNotificationSetting()
   useNotifications(agent.sessions, agent.openSession, notifications.enabled)
+  useAttention(agent.sessions)
   // The code font size setting (diffs and code blocks) is a CSS variable on the page.
   const codeSize = useSetting("codeSize") ?? 12
   useEffect(() => {
@@ -697,27 +698,23 @@ export function App() {
     </span>
   )
 
-  // Shows and hides the sessions: beside the logo while they show, else at the start of the tabs.
-  const sessionsToggle = (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      className="hover:bg-sidebar-accent"
-      aria-label={sidebarOpen ? "Hide sessions" : "Show sessions"}
-      aria-expanded={sidebarOpen}
-      onClick={() => setSidebarOpen((open) => !open)}
-    >
-      <PanelLeftIcon />
-    </Button>
-  )
   return (
     // Relative image paths in replies are resolved against the conversation's folder.
     <AutoApproveContext value={autoApproveContext}>
     <FolderContext value={cwd}>
     <div className="flex h-svh flex-col bg-sidebar text-sm">
+    <TitleBar
+      sidebarOpen={sidebarOpen}
+      onToggleSidebar={() => setSidebarOpen((open) => !open)}
+      sidePanel={
+        sideViews.length > 0
+          ? { open: sidePanelOpen, onToggle: () => setSidePanel((p) => ({ ...p, open: !p.open })) }
+          : null
+      }
+    />
     {/* The sessions, the tabs with what they show, and the right bar, edge to edge. */}
     <div className="flex min-h-0 flex-1 islands:gap-1.5 islands:p-1.5 islands:pb-0">
-      {/* The logo, the sessions toggle and the sessions. Slides in and out: the width (and the gap,
+      {/* The sessions (the logo and their toggle are in the title bar). Slides in and out: the width (and the gap,
           via the margin) animate to 0 while the list slides left; closed, it is inert. */}
       <div
         inert={!sidebarOpen}
@@ -730,16 +727,10 @@ export function App() {
       >
         <div
           className={cn(
-            "flex h-full w-68 flex-col gap-2 pt-1.5 pb-3 pl-4 islands:w-64 islands:pt-0.5 islands:pb-2 islands:pl-2 transition-transform duration-200 ease-out motion-reduce:transition-none",
+            "flex h-full w-68 flex-col gap-2 pt-3 pb-3 pl-4 islands:w-64 islands:pt-0.5 islands:pb-2 islands:pl-2 transition-transform duration-200 ease-out motion-reduce:transition-none",
             !sidebarOpen && "-translate-x-full"
           )}
         >
-          <div className="flex h-8.5 shrink-0 items-center gap-2">
-            <h1 className="shrink-0">
-              <Logo className="h-6 w-auto" />
-            </h1>
-            {sessionsToggle}
-          </div>
           <div className="min-h-0 flex-1">
             <SessionSidebar
               sessions={agent.sessions}
@@ -778,17 +769,11 @@ export function App() {
         <div ref={contentAreaRef} className={cn("relative flex min-h-0 flex-1 flex-col", resizing && "select-none")}>
           {/* One bar per pane, at the top of its space. Above the drop layer: a tab dropped on a
               bar goes into its row of tabs. */}
-          {panes.map((pane, place) => (
+          {panes.map((pane) => (
             <TabBar
               key={pane.id}
               style={barStyle(pane.rect)}
               className="absolute z-40 bg-background px-2 pt-1.5 pb-0.5 islands:px-1.5 islands:py-0"
-              leading={place === 0 && !sidebarOpen ? sessionsToggle : undefined}
-              trailing={
-                !sidePanelOpen && sideViews.length > 0 && pane.rect.top === 0 && pane.rect.left + pane.rect.width > 0.999 ? (
-                  <SidePanelToggle open={false} onToggle={() => setSidePanel((p) => ({ ...p, open: true }))} />
-                ) : undefined
-              }
               chat={{
                 // The open session's name and agent; a double click renames it.
                 title: saved?.title || "New session",
@@ -864,9 +849,9 @@ export function App() {
               >
                 <span
                   className={cn(
-                    "bg-border transition-colors group-hover:bg-primary/60 group-focus-visible:bg-primary",
+                    "bg-border transition-colors group-hover:bg-tg-text-faint group-focus-visible:bg-tg-text-muted",
                     row ? "h-full w-px" : "h-px w-full",
-                    active && "bg-primary"
+                    active && "bg-tg-text-muted"
                   )}
                 />
               </div>
@@ -1196,7 +1181,7 @@ export function App() {
                   {dropTarget && (
                     <div
                       aria-hidden
-                      className="pointer-events-none absolute rounded-lg border-2 border-primary/60 bg-primary/10 transition-[left,top,width,height] duration-100"
+                      className="pointer-events-none absolute rounded-lg border-2 border-tg-text-faint bg-tg-row-active/60 transition-[left,top,width,height] duration-100"
                       style={(() => {
                         // The half of the pane a new pane would take, or the whole pane.
                         const pane = paneBoxes.get(dropTarget.pane)!
@@ -1236,7 +1221,6 @@ export function App() {
             views={sideViews}
             view={sideView}
             onView={(view) => openSideView(view)}
-            onClose={() => setSidePanel((p) => ({ ...p, open: false }))}
           >
             {sideView === "git" &&
               (agent.changes ? (
@@ -1350,7 +1334,7 @@ export function App() {
               setSidePanelWidth(next)
               localStorage.setItem(SIDE_WIDTH_KEY, String(next))
             }}
-            className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize outline-none hover:bg-primary/40 focus-visible:bg-primary/60"
+            className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize outline-none hover:bg-tg-text-faint/40 focus-visible:bg-tg-text-faint/60"
           />
         )}
       </div>

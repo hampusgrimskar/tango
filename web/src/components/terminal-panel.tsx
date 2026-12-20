@@ -8,42 +8,40 @@ import { Button } from "@/components/ui/button"
 import { wsUrl } from "@/lib/api"
 import { useIsDark } from "@/lib/use-is-dark"
 
-/** The colours of the terminal: always dark, near-black in dark mode. */
-const DARK = {
-  background: "#0a0a0a",
-  foreground: "#e5e5e5",
-  cursor: "#e5e5e5",
-  cursorAccent: "#0a0a0a",
-  selectionBackground: "#3a3d41",
-  // Colours that stay readable on a near-black background (xterm's own blue is too dark).
-  black: "#3b3b3b",
-  red: "#f4716b",
-  green: "#6cc37a",
-  yellow: "#e5c07b",
-  blue: "#6ea8fe",
-  magenta: "#d58bf0",
-  cyan: "#56c8d8",
-  white: "#d4d4d4",
-  brightBlack: "#7a7a7a",
-  brightRed: "#ff8f89",
-  brightGreen: "#8ddb99",
-  brightYellow: "#f2d79b",
-  brightBlue: "#92bfff",
-  brightMagenta: "#e6a8ff",
-  brightCyan: "#7fdbe8",
-  brightWhite: "#ffffff",
+/**
+ * The colours of the terminal, from the --tg-term-* tokens (index.css): always dark, also in light
+ * mode. The ANSI colours are for the programs' own output.
+ */
+function terminalTheme() {
+  const style = getComputedStyle(document.documentElement)
+  const v = (name: string) => style.getPropertyValue(`--tg-term-${name}`).trim()
+  return {
+    background: v("bg"),
+    foreground: v("text"),
+    cursor: v("text"),
+    cursorAccent: v("bg"),
+    selectionBackground: v("selection"),
+    black: v("black"),
+    red: v("red"),
+    green: v("green"),
+    yellow: v("yellow"),
+    blue: v("blue"),
+    magenta: v("magenta"),
+    cyan: v("cyan"),
+    white: v("white"),
+    brightBlack: v("bright-black"),
+    brightRed: v("bright-red"),
+    brightGreen: v("bright-green"),
+    brightYellow: v("bright-yellow"),
+    brightBlue: v("bright-blue"),
+    brightMagenta: v("bright-magenta"),
+    brightCyan: v("bright-cyan"),
+    brightWhite: v("bright-white"),
+  }
 }
 
 /** How long to wait for the shell to start before saying that something is wrong. */
 const START_TIMEOUT_MS = 5000
-
-/** In light mode the terminal is a dark grey, which sits better on the light page than near-black. */
-const GREY = {
-  ...DARK,
-  background: "#2b2d31",
-  cursorAccent: "#2b2d31",
-  selectionBackground: "#44474d",
-}
 
 type State = "connecting" | "running" | "ended" | "offline"
 
@@ -65,7 +63,6 @@ export function TerminalPanel({ cwd, visible }: TerminalPanelProps) {
     cwdRef.current = cwd
   }, [cwd])
   const dark = useIsDark()
-  const theme = dark ? DARK : GREY
   const [state, setState] = useState<State>("connecting")
   const [shell, setShell] = useState("")
 
@@ -139,7 +136,7 @@ export function TerminalPanel({ cwd, visible }: TerminalPanelProps) {
       fontSize: 13,
       scrollback: 5000,
       allowProposedApi: false,
-      theme: document.documentElement.classList.contains("dark") ? DARK : GREY,
+      theme: terminalTheme(),
     })
     const fitAddon = new FitAddon()
     terminal.loadAddon(fitAddon)
@@ -176,7 +173,7 @@ export function TerminalPanel({ cwd, visible }: TerminalPanelProps) {
   }, [connect])
 
   useEffect(() => {
-    if (term.current) term.current.options.theme = dark ? DARK : GREY
+    if (term.current) term.current.options.theme = terminalTheme()
   }, [dark])
 
   useEffect(() => {
@@ -207,23 +204,20 @@ export function TerminalPanel({ cwd, visible }: TerminalPanelProps) {
           </Button>
         </div>
       </header>
-      <div
-        className="relative min-h-0 flex-1"
-        style={{ background: theme.background }}
-      >
+      <div className="relative min-h-0 flex-1 bg-tg-term-bg">
         <div className="absolute inset-0 p-2">
           <div ref={host} className="h-full w-full" />
         </div>
         {(state === "ended" || state === "offline") && (
-          <div className="absolute inset-x-2 bottom-2 flex items-center gap-2 rounded-md border border-white/15 bg-neutral-900/95 px-2 py-1 text-xs text-neutral-200">
-            <span className="text-neutral-400">
+          <div className="absolute inset-x-2 bottom-2 flex items-center gap-2 rounded-md border border-tg-term-text/15 bg-tg-term-bg/95 px-2 py-1 text-xs text-tg-term-text">
+            <span className="text-tg-term-text/70">
               {state === "ended" ? "The shell ended." : "Disconnected."}
             </span>
             <Button
               size="xs"
               variant="outline"
               onClick={connect}
-              className="border-white/20 bg-transparent text-neutral-100 hover:bg-white/10 hover:text-neutral-100"
+              className="border-tg-term-text/20 bg-transparent text-tg-term-text hover:bg-tg-term-text/10 hover:text-tg-term-text"
             >
               Start a new shell
             </Button>

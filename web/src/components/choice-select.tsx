@@ -37,7 +37,7 @@ export interface ChoiceSelectProps {
 
 // The look of SelectTrigger (size "sm"), for the searchable variant.
 const TRIGGER =
-  "flex w-fit items-center justify-between gap-1.5 rounded-[min(var(--radius-md),10px)] border border-input bg-transparent h-7 py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 data-readonly:opacity-50 dark:bg-input/30 dark:hover:bg-input/50 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+  "flex w-fit items-center justify-between gap-1.5 rounded-[min(var(--radius-md),10px)] border border-input bg-background text-foreground h-7 py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 data-readonly:opacity-50 hover:bg-muted [&_svg]:pointer-events-none [&_svg]:shrink-0"
 
 export function ChoiceSelect({
   label,

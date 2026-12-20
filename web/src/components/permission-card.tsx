@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import type { PermissionInfo } from "@/lib/agent"
 import { AUTO_ANSWER, AutoApproveContext } from "@/lib/auto-approve"
 import { ToolIcon } from "@/lib/tool-kinds"
+import { cn } from "@/lib/utils"
 
 // ACP option kinds: allow_once, allow_always, reject_once, reject_always.
 function variantFor(kind: string) {
@@ -93,7 +94,11 @@ export function PermissionCard({
     <div
       role="group"
       aria-label={`Permission request: ${request.title}`}
-      className="flex flex-col gap-2 rounded-lg border p-3"
+      className={cn(
+        "flex flex-col gap-2 rounded-lg border p-3",
+        // Waiting for the user: the amber border.
+        answer === null && "border-tg-attention"
+      )}
     >
       <div className="flex items-start gap-2">
         <ToolIcon

@@ -47,8 +47,8 @@ export function RepoChip({ repos, open, onToggle }: { repos: RepoInfo[]; open: b
           <>
             {/* Binary files only: no lines to count, so the files are. */}
             {added === 0 && removed === 0 && `${files}${more} changed`}
-            {added > 0 && <span className="text-green-600 dark:text-green-400">+{added}</span>}
-            {removed > 0 && <span className="text-red-600 dark:text-red-400">−{removed}</span>}
+            {added > 0 && <span className="text-tg-diff-add">+{added}</span>}
+            {removed > 0 && <span className="text-tg-diff-del">−{removed}</span>}
             {where && <span>{where}</span>}
           </>
         )}
@@ -80,8 +80,8 @@ export function RepoChip({ repos, open, onToggle }: { repos: RepoInfo[]; open: b
                     <span className="text-muted-foreground">clean</span>
                   ) : (
                     <>
-                      <span className="text-green-600 dark:text-green-400">+{repo.added}</span>{" "}
-                      <span className="text-red-600 dark:text-red-400">−{repo.removed}</span>
+                      <span className="text-tg-diff-add">+{repo.added}</span>{" "}
+                      <span className="text-tg-diff-del">−{repo.removed}</span>
                       <span className="text-muted-foreground">
                         {" "}
                         in {repo.files}

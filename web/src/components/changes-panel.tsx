@@ -48,7 +48,7 @@ function GitSection({
 }) {
   return (
     <section aria-label={name} className={cn("flex min-h-0 flex-col", className)}>
-      <h3 className="flex h-7 shrink-0 items-center gap-1 border-b pr-2 pl-1 text-xs font-medium text-muted-foreground">
+      <h3 className="flex h-7 shrink-0 items-center gap-1 border-b border-tg-line-subtle pr-2 pl-1 text-xs font-medium text-muted-foreground">
         <button
           type="button"
           aria-expanded={open}
@@ -61,7 +61,7 @@ function GitSection({
           />
           {name}
           {count !== undefined && (
-            <span className="ml-1 rounded-full bg-muted px-1.5 font-mono text-[10px] leading-4 normal-case">{count}</span>
+            <span className="ml-1 rounded-full bg-tg-pill px-1.5 font-mono text-[10px] leading-4 normal-case">{count}</span>
           )}
         </button>
         {open && actions}
@@ -140,16 +140,16 @@ function FileRow({
         <span className={cn("w-3 shrink-0 text-center font-mono text-xs font-medium", status.className)}>{status.letter}</span>
         <span className="min-w-0 flex-1 truncate">
           <span className={cn(shown && "font-medium")}>{name}</span>
-          {dir && <span className="ml-2 text-xs text-muted-foreground">{dir}</span>}
+          {dir && <span className="ml-2 text-xs text-tg-text-faint">{dir}</span>}
         </span>
         <span className="shrink-0 font-mono text-xs">
           {file.added === null ? (
             <span className="text-muted-foreground">binary</span>
           ) : (
             <>
-              {file.added > 0 && <span className="text-green-600 dark:text-green-400">+{file.added}</span>}
+              {file.added > 0 && <span className="text-tg-diff-add">+{file.added}</span>}
               {file.added > 0 && file.removed ? " " : ""}
-              {file.removed ? <span className="text-red-600 dark:text-red-400">−{file.removed}</span> : null}
+              {file.removed ? <span className="text-tg-diff-del">−{file.removed}</span> : null}
             </>
           )}
         </span>
@@ -243,7 +243,7 @@ interface ChangesPanelProps {
 function CommitNote({ commit }: { commit: CommitInfo }) {
   if (commit.status === "done") {
     return (
-      <p role="status" className="px-3 py-1.5 text-xs text-green-700 dark:text-green-400">
+      <p role="status" className="px-3 py-1.5 text-xs text-tg-diff-add">
         Committed <span className="font-mono">{commit.hash}</span> {commit.subject}
       </p>
     )
@@ -387,6 +387,7 @@ export function ChangesPanel({
         <div className="flex items-center gap-1">
           <Button
             type="submit"
+            variant="accent"
             size="sm"
             disabled={!canCommit}
             className="min-w-0 flex-1"

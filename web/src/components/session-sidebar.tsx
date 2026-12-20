@@ -5,12 +5,12 @@ import {
   EllipsisIcon,
   FolderIcon,
   GitBranchIcon,
+  HandIcon,
   PencilIcon,
   SquarePenIcon,
   Trash2Icon,
 } from "lucide-react"
 
-import { AgentIcon } from "@/components/agent-icon"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { ScrollThumb } from "@/components/scroll-thumb"
-import { TangoSpinner } from "@/components/tango-spinner"
+import { Spinner } from "@/components/ui/spinner"
 import type { ConnectorInfo, Project, SavedSession } from "@/lib/agent"
 import { cn } from "@/lib/utils"
 
@@ -135,6 +135,13 @@ export function SessionSidebar({
   const [newName, setNewName] = useState("")
   /** The row (its `key` below) whose ⋯ menu is open: its button stays shown. */
   const [menuFor, setMenuFor] = useState<string | null>(null)
+  // The session clicked last, marked as open at once (the server confirms it only once the agent
+  // has loaded it; meanwhile the open session is the one from before, then none). Dropped once the
+  // server confirms it.
+  const [clicked, setClicked] = useState<{ id: string; before: string | undefined } | null>(null)
+  if (clicked && current?.sessionId === clicked.id) setClicked(null)
+  const openId =
+    clicked && (current?.sessionId === clicked.before || !current?.sessionId) ? clicked.id : current?.sessionId
   const saveName = () => {
     const name = newName.trim()
     if (renaming && name && name !== (renaming.title || "New session")) {
@@ -265,9 +272,13 @@ export function SessionSidebar({
                       connectors.find((c) => c.id === session.connectorId)?.name ??
                       session.connectorId
                     // By id alone: the session keeps it when it moves to another agent.
-                    const isCurrent = session.id === current?.sessionId
+                    const isCurrent = session.id === openId
                     // A session in Recents is also in its folder: each row has its own menu.
                     const key = `${id}\u0000${session.connectorId}/${session.id}`
+                    // The open row has the faint teal of a selected tab; one waiting for an answer is
+                    // faintly amber; hover (and an open menu) is grey, except on the open row.
+                    const waiting = session.state === "waiting"
+                    const finished = !session.state && session.unread === true
                     return (
                       <li key={key} className="group relative">
                         <button
@@ -275,48 +286,77 @@ export function SessionSidebar({
                           title={`${title} (${agentName})`}
                           aria-current={isCurrent ? "true" : undefined}
                           disabled={disabled}
-                          onClick={() => onOpen(session.connectorId, session.id)}
+                          onClick={() => {
+                            setClicked({ id: session.id, before: current?.sessionId })
+                            onOpen(session.connectorId, session.id)
+                          }}
                           className={cn(
-                            "flex w-full min-w-0 items-start gap-2 px-4 py-2 text-left outline-none islands:rounded-md islands:px-2 group-hover:bg-sidebar-accent group-focus-within:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
-                            (isCurrent || menuFor === key) && "bg-sidebar-accent"
+                            "flex w-full min-w-0 items-start gap-2 px-4 py-2 text-left outline-none islands:rounded-md islands:px-2 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
+                            isCurrent
+                              ? "bg-tg-accent-bg"
+                              : menuFor === key
+                                ? "bg-sidebar-accent"
+                                : cn(
+                                    "group-hover:bg-sidebar-accent group-focus-within:bg-sidebar-accent",
+                                    waiting && "bg-tg-attention-bg"
+                                  )
                           )}
                         >
-                          <AgentIcon
-                            connectorId={session.connectorId}
-                            className="mt-0.5 size-4 shrink-0"
-                          />
+                          {/* Its state left of the title: the teal spinner while it works, a pulsing
+                              amber dot while it waits for the user, a teal dot when it finished out of
+                              sight, a red dot when it failed; else nothing. The agent's logo is in the
+                              line below. */}
+                          <span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
+                            {session.state === "running" ? (
+                              <Spinner className="size-3.5 text-tg-accent motion-reduce:animate-none" aria-hidden />
+                            ) : session.state === "waiting" ? (
+                              <span className="size-2.5 rounded-full bg-tg-attention ring-[3px] ring-tg-attention-bg animate-pulse motion-reduce:animate-none" />
+                            ) : session.state === "error" ? (
+                              <span className="size-2 rounded-full bg-tg-diff-del" />
+                            ) : finished ? (
+                              <span className="size-2 rounded-full bg-tg-accent" />
+                            ) : null}
+                          </span>
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <span
                               className={cn(
                                 "truncate",
-                                (isCurrent || session.unread) && "font-medium",
+                                waiting || finished ? "font-semibold" : isCurrent && "font-medium",
                                 !disabled && "group-focus-within:pr-6 group-hover:pr-6",
                                 menuFor === key && "pr-6"
                               )}
                             >
                               {title}
                             </span>
-                            {/* What it is doing now, else its last activity; then where. The agent is
-                                its icon (and the tooltip). */}
-                            <span className="flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                            {/* What it is doing now, else its last activity; then where. The agent is in
+                                the tooltip (its logo is by the open session's model picker). Each state has its own words besides the mark
+                                left of the title; working and the open session have the line in accent
+                                text, waiting a hand and amber words. */}
+                            <span
+                              className={cn(
+                                "flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground",
+                                // The open session and a working one: the line in the accent text.
+                                (isCurrent || session.state === "running") && "text-tg-accent-text"
+                              )}
+                            >
                               <span className="sr-only">{agentName},</span>
                               {session.state === "running" ? (
-                                <span className="flex shrink-0 items-center gap-1">
-                                  <TangoSpinner aria-hidden />
-                                  Working…
-                                </span>
+                                <span className="shrink-0">Working…</span>
                               ) : session.state === "waiting" ? (
-                                <span className="flex shrink-0 items-center gap-1 text-amber-600 dark:text-amber-400">
-                                  <span className="size-2 rounded-full bg-amber-500" aria-hidden />
-                                  Waiting for your answer
+                                <span className="flex shrink-0 items-center gap-1 font-medium text-tg-attention-text">
+                                  <HandIcon className="size-3.5 shrink-0" aria-hidden />
+                                  Waiting for approval
+                                </span>
+                              ) : session.state === "error" ? (
+                                <span title="Its last turn ended with an error" className="shrink-0">
+                                  Failed · {timeAgo(session.updatedAt, now)}
                                 </span>
                               ) : session.unread ? (
                                 <span
                                   title="Its turn ended while you were in another session"
-                                  className="flex shrink-0 items-center gap-1 text-blue-600 dark:text-blue-400"
+                                  className="shrink-0"
                                 >
-                                  <span className="size-2 rounded-full bg-blue-500" aria-hidden />
-                                  Done · {timeAgo(session.updatedAt, now)}
+                                  <span className="font-medium text-tg-accent-text">Done</span> · {timeAgo(session.updatedAt, now)}
                                   <span className="sr-only">, not opened yet</span>
                                 </span>
                               ) : (
@@ -349,18 +389,13 @@ export function SessionSidebar({
                                 session.contextPercent >= CONTEXT_SHOWN_FROM && (
                                 <span
                                   title={`Context window ${Math.round(session.contextPercent)}% full`}
-                                  className="ml-auto shrink-0 tabular-nums text-amber-600 dark:text-amber-400"
+                                  className="ml-auto shrink-0 tabular-nums"
                                 >
                                   {Math.round(session.contextPercent)}%
                                   <span className="sr-only"> of the context window used</span>
                                 </span>
                               )}
                             </span>
-                            {session.preview && (
-                              <span className="line-clamp-2 text-xs text-muted-foreground/80">
-                                {session.preview}
-                              </span>
-                            )}
                           </span>
                         </button>
                         {/* At the end of the title line, on hover, when reached with the keyboard

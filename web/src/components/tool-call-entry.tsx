@@ -38,10 +38,20 @@ function StatusLabel({
   }
   // Done is the usual case: nothing to see, only the word for screen readers.
   if (call.status === "completed") return <span className="sr-only">Done</span>
+  // Waiting for the user: the amber dot and words; running: the accent
+  // spinner.
+  if (awaitingAnswer) {
+    return (
+      <span className="flex items-center gap-1 font-medium text-tg-attention-text">
+        <span className="size-2 shrink-0 rounded-full bg-tg-attention" aria-hidden />
+        Needs approval
+      </span>
+    )
+  }
   return (
     <span className="flex items-center gap-1">
-      <Spinner className="size-3.5 motion-reduce:animate-none" aria-hidden />
-      {awaitingAnswer ? "Needs approval" : <span className="sr-only">Running</span>}
+      <Spinner className="size-3.5 text-tg-accent motion-reduce:animate-none" aria-hidden />
+      <span className="sr-only">Running</span>
     </span>
   )
 }
@@ -59,7 +69,7 @@ function Diff({ diff }: { diff: ToolCallInfo["diffs"][number] }) {
           lines(diff.oldText).map((line, i) => (
             <div
               key={`-${i}`}
-              className="bg-red-500/10 px-2 text-red-700 dark:text-red-400"
+              className="bg-tg-diff-del-bg px-2 text-tg-diff-del"
             >
               - {line}
             </div>
@@ -67,7 +77,7 @@ function Diff({ diff }: { diff: ToolCallInfo["diffs"][number] }) {
         {lines(diff.newText).map((line, i) => (
           <div
             key={`+${i}`}
-            className="bg-green-500/10 px-2 text-green-700 dark:text-green-400"
+            className="bg-tg-diff-add-bg px-2 text-tg-diff-add"
           >
             + {line}
           </div>
@@ -182,15 +192,15 @@ export function ToolCallEntry({
       </span>
     </>
   )
-  // One muted line like a thought ("Thought for 3 s"); a card with a border only while it waits
-  // for the user's answer.
+  // One muted line like a thought ("Thought for 3 s"); a card with an amber border only while it
+  // waits for the user's answer.
   const line = "flex min-w-0 items-center gap-1.5 text-muted-foreground"
 
   return (
     <div
       role="group"
       aria-label={`Tool call: ${call.title}`}
-      className={cn("flex flex-col gap-1.5", awaitingAnswer && "rounded-lg border border-ring px-3 py-2")}
+      className={cn("flex flex-col gap-1.5", awaitingAnswer && "rounded-lg border border-tg-attention px-3 py-2")}
     >
       {hasDetails ? (
         <details className="group">

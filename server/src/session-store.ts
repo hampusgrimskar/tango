@@ -40,6 +40,8 @@ export interface StoredSession {
   files?: WorkFile[]
   /** A turn ended while the user was in another session, and it has not been opened since. */
   unread?: boolean
+  /** Its last turn ended with an error (the sidebar marks it; the next turn that ends well clears it). */
+  failed?: boolean
   /**
    * The id the UI knows the session by: the agent session id it was created with. It stays when
    * the session moves to another agent (and so gets another agent session id). Older entries
@@ -138,7 +140,7 @@ export class SessionStore {
     changes: Partial<
       Pick<
         StoredSession,
-        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "branch" | "messageIds" | "repos" | "files" | "unread" | "handoverFrom"
+        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "branch" | "messageIds" | "repos" | "files" | "unread" | "failed" | "handoverFrom"
       >
     >
   ) {

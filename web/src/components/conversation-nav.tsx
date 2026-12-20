@@ -395,13 +395,11 @@ export function OutlinePanel({ nav }: { nav: ConversationNav }) {
           {turns.map((turn, index) => {
             const label = summary(turn)
             const isCurrent = index === current
-            const tone = turn.waiting
-              ? "border-amber-500 data-current:bg-amber-500"
-              : turn.noReply
-                ? "border-destructive data-current:bg-destructive"
-                : turn.edited
-                  ? "border-sky-500 data-current:bg-sky-500"
-                  : "border-muted-foreground/60 data-current:border-foreground data-current:bg-foreground"
+            // Amber rings, the one being read filled; red for a turn without a reply. What a turn
+            // did (edited files) is in its words below.
+            const tone = turn.noReply
+              ? "border-destructive data-current:bg-destructive"
+              : "border-tg-attention data-current:bg-tg-attention"
             return (
               <li key={index} className="relative">
                 {/* The line through the circles: from this circle down to the next one. */}

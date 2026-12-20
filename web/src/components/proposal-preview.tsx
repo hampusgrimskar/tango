@@ -41,10 +41,10 @@ export function ProposalPreview({ proposal }: { proposal: ProposalInfo }) {
           </span>
           {!proposal.error && !unchanged && (
             <span className="shrink-0 font-mono">
-              <span className="text-green-600 dark:text-green-400">
+              <span className="text-tg-diff-add">
                 +{proposal.added}
               </span>{" "}
-              <span className="text-red-600 dark:text-red-400">
+              <span className="text-tg-diff-del">
                 −{proposal.removed}
               </span>
             </span>
@@ -81,7 +81,7 @@ export function ProposalPreview({ proposal }: { proposal: ProposalInfo }) {
         </div>
       )}
       {proposal.note && (
-        <p className="text-xs text-amber-600 dark:text-amber-400">
+        <p className="text-xs text-tg-text-2">
           {proposal.note}
         </p>
       )}

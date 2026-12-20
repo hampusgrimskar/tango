@@ -42,6 +42,41 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
+    /* The Tango tokens below, as Tailwind colours: bg-tg-chrome, text-tg-text-faint, ... */
+    --color-tg-bg: var(--tg-bg);
+    --color-tg-chrome: var(--tg-chrome);
+    --color-tg-panel: var(--tg-panel);
+    --color-tg-line: var(--tg-line);
+    --color-tg-line-subtle: var(--tg-line-subtle);
+    --color-tg-field-border: var(--tg-field-border);
+    --color-tg-bubble: var(--tg-bubble);
+    --color-tg-pill: var(--tg-pill);
+    --color-tg-row-active: var(--tg-row-active);
+    --color-tg-text: var(--tg-text);
+    --color-tg-text-2: var(--tg-text-2);
+    --color-tg-text-muted: var(--tg-text-muted);
+    --color-tg-text-faint: var(--tg-text-faint);
+    --color-tg-icon-idle: var(--tg-icon-idle);
+    --color-tg-accent: var(--tg-accent);
+    --color-tg-accent-hover: var(--tg-accent-hover);
+    --color-tg-on-accent: var(--tg-on-accent);
+    --color-tg-accent-bg: var(--tg-accent-bg);
+    --color-tg-accent-border: var(--tg-accent-border);
+    --color-tg-accent-text: var(--tg-accent-text);
+    --color-tg-diff-add: var(--tg-diff-add);
+    --color-tg-diff-del: var(--tg-diff-del);
+    --color-tg-diff-add-bg: var(--tg-diff-add-bg);
+    --color-tg-diff-del-bg: var(--tg-diff-del-bg);
+    --color-tg-attention: var(--tg-attention);
+    --color-tg-attention-bg: var(--tg-attention-bg);
+    --color-tg-attention-text: var(--tg-attention-text);
+    --color-tg-star: var(--tg-star);
+    --color-tg-scrim: var(--tg-scrim);
+    --color-tg-brand-amber: var(--tg-brand-amber);
+    --color-tg-brand-teal: var(--tg-brand-teal);
+    --color-tg-brand-ink: var(--tg-brand-ink);
+    --color-tg-term-bg: var(--tg-term-bg);
+    --color-tg-term-text: var(--tg-term-text);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -51,116 +86,216 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Aurora brand colors (brand/kit-aurora): violet #8B5CF6, teal #2DD4BF, ink #121218. Light mode
-   uses the darker violet #7C3AED as primary, so white text on it keeps a 4.5:1 contrast. */
+/* ------------------------------------------------------------------------------------------------
+   Colour tokens. The only place with colour values: components use these (as bg-tg-*, text-tg-*,
+   or through the shadcn names mapped below), never a hex value.
+
+   Light on :root, dark on .dark (both on <html>, set by components/theme-provider.tsx; "System"
+   follows the OS). Values from the Tango brand (petrol teal). A few were darkened to reach 4.5:1
+   for body text and button labels; the brand value is in the comment.
+   ------------------------------------------------------------------------------------------------ */
 :root {
     /* The font size of code: diffs and code blocks (a setting, set on this element). */
     --code-size: 12px;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.541 0.247 293.0);
-    --primary-foreground: oklch(1 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.606 0.219 292.7);
-    --chart-1: oklch(0.606 0.219 292.7);
-    --chart-2: oklch(0.785 0.133 181.9);
-    --chart-3: oklch(0.709 0.159 293.5);
-    --chart-4: oklch(0.6 0.118 184.7);
-    --chart-5: oklch(0.541 0.247 293.0);
+
+    /* Neutrals */
+    --tg-bg: #FFFFFF;            /* main content */
+    --tg-chrome: #F4F4F5;        /* title bar */
+    --tg-panel: #F7F7F8;         /* sidebar, status bar, panel toolbars */
+    --tg-line: #E6E6E8;          /* panel borders */
+    --tg-line-subtle: #ECECEE;   /* row and section dividers */
+    --tg-field-border: #E3E3E6;  /* inputs, composer, commit box */
+    --tg-bubble: #F2F2F4;        /* user chat bubbles, inline code */
+    --tg-pill: #F0F0F2;          /* count pills */
+    --tg-row-active: #ECECEF;    /* selected session row */
+    --tg-text: #1C1C1E;
+    --tg-text-2: #3A3A3C;
+    --tg-text-muted: #69696E;    /* brand #6B6B70: 4.50:1 on row-active */
+    --tg-text-faint: #8E8E93;    /* timestamps, paths, the "M" marker */
+    --tg-icon-idle: #B8B8BD;     /* inactive session icons */
+
+    /* Accent (petrol teal), for the few places listed in the brand guide only. */
+    --tg-accent: #0E7C86;
+    --tg-accent-hover: #0B6A73;
+    --tg-on-accent: #FFFFFF;
+    --tg-accent-bg: rgba(14, 124, 134, 0.09);
+    --tg-accent-border: rgba(14, 124, 134, 0.35);
+    --tg-accent-text: #0B6770;
+
+    /* Diff and git status. Modified ("M") uses text-faint. */
+    --tg-diff-add: #38801F;      /* brand #3F8A24: 4.03:1 on panel */
+    --tg-diff-del: #CC3B3B;      /* brand #D64545: 4.09:1 on panel; also error states */
+    --tg-diff-add-bg: color-mix(in srgb, var(--tg-diff-add) 12%, transparent);  /* added lines */
+    --tg-diff-del-bg: color-mix(in srgb, var(--tg-diff-del) 12%, transparent);  /* removed lines */
+
+    /* Amber: "the agent waits for you" (dots, approval borders, the title and dock badge), the
+       "done while away" dot, the Outline's turn markers and the second lane of the commit graph. */
+    --tg-attention: #E08E1F;
+    --tg-attention-bg: rgba(224, 142, 31, 0.12);
+    --tg-attention-text: #9A5B00;
+
+    /* Favourite stars (model and agent pickers, settings), in their own amber. */
+    --tg-star: #FBBF24;
+
+    /* Behind dialogs. */
+    --tg-scrim: rgba(28, 28, 30, 0.12);
+
+    /* Brand colours of the logo: the same in both modes, not tied to the accent. */
+    --tg-brand-amber: #F2A541;   /* left arc; the kit's value (the guide said #E8A852, user chose the kit) */
+    --tg-brand-teal: #1FA9B4;    /* right arc; the kit's value (the guide said #4FA8B3) */
+    --tg-brand-ink: #121218;     /* the wordmark of the full logo on light backgrounds */
+    --tg-brand-tile: #121216;    /* the app icon's tile */
+
+    /* The agents' own logo colours (components/agent-icon.tsx), outside the brand palette. */
+    --tg-logo-claude: #D97757;
+    --tg-logo-kiro: #9046FF;
+    --tg-logo-kiro-ghost: #FFFFFF;
+    --tg-logo-kiro-eyes: #000000;
+
+    /* The terminal is always dark. ANSI colours are for the programs' own output. */
+    --tg-term-bg: #1D1D20;
+    --tg-term-text: #ECECEE;
+    --tg-term-selection: #36363B;
+    --tg-term-black: #3b3b3b;
+    --tg-term-red: #f4716b;
+    --tg-term-green: #6cc37a;
+    --tg-term-yellow: #e5c07b;
+    --tg-term-blue: #6ea8fe;
+    --tg-term-magenta: #d58bf0;
+    --tg-term-cyan: #56c8d8;
+    --tg-term-white: #d4d4d4;
+    --tg-term-bright-black: #7a7a7a;
+    --tg-term-bright-red: #ff8f89;
+    --tg-term-bright-green: #8ddb99;
+    --tg-term-bright-yellow: #f2d79b;
+    --tg-term-bright-blue: #92bfff;
+    --tg-term-bright-magenta: #e6a8ff;
+    --tg-term-bright-cyan: #7fdbe8;
+    --tg-term-bright-white: #ffffff;
+
+    /* The lanes of the commit graph (components/commit-graph.tsx), from the palette above. */
+    --tg-graph-1: var(--tg-accent);
+    --tg-graph-2: var(--tg-attention);
+    --tg-graph-3: var(--tg-text-muted);
+    --tg-graph-4: var(--tg-accent-text);
+    --tg-graph-5: var(--tg-text-faint);
+
+    /* shadcn/ui's names, mapped to the tokens. */
+    --background: var(--tg-bg);
+    --foreground: var(--tg-text);
+    --card: var(--tg-bg);
+    --card-foreground: var(--tg-text);
+    --popover: var(--tg-bg);
+    --popover-foreground: var(--tg-text);
+    --primary: var(--tg-accent);
+    --primary-foreground: var(--tg-on-accent);
+    --secondary: var(--tg-bubble);
+    --secondary-foreground: var(--tg-text);
+    --muted: var(--tg-bubble);
+    --muted-foreground: var(--tg-text-muted);
+    /* shadcn's "accent" is the neutral hover background, not the brand accent. */
+    --accent: var(--tg-row-active);
+    --accent-foreground: var(--tg-text);
+    --destructive: var(--tg-diff-del);
+    --border: var(--tg-line);
+    --input: var(--tg-field-border);
+    /* Focus rings stay neutral. */
+    --ring: var(--tg-text-faint);
+    --chart-1: var(--tg-graph-1);
+    --chart-2: var(--tg-graph-2);
+    --chart-3: var(--tg-graph-3);
+    --chart-4: var(--tg-graph-4);
+    --chart-5: var(--tg-graph-5);
     --radius: 0.625rem;
-    --sidebar: oklch(0.965 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.541 0.247 293.0);
-    --sidebar-primary-foreground: oklch(1 0 0);
-    --sidebar-accent: oklch(0.925 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.606 0.219 292.7);
+    --sidebar: var(--tg-panel);
+    --sidebar-foreground: var(--tg-text);
+    --sidebar-primary: var(--tg-accent);
+    --sidebar-primary-foreground: var(--tg-on-accent);
+    --sidebar-accent: var(--tg-row-active);
+    --sidebar-accent-foreground: var(--tg-text);
+    --sidebar-border: var(--tg-line);
+    --sidebar-ring: var(--tg-text-faint);
 }
 
-/* Dark mode: ink backgrounds, with the same faint violet hue on cards, sidebar and muted areas. */
 .dark {
-    --background: oklch(0.185 0.012 285.2);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.235 0.012 285.2);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.235 0.012 285.2);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.606 0.219 292.7);
-    --primary-foreground: oklch(1 0 0);
-    --secondary: oklch(0.29 0.012 285.2);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.29 0.012 285.2);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.29 0.012 285.2);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.606 0.219 292.7);
-    --chart-1: oklch(0.606 0.219 292.7);
-    --chart-2: oklch(0.785 0.133 181.9);
-    --chart-3: oklch(0.709 0.159 293.5);
-    --chart-4: oklch(0.6 0.118 184.7);
-    --chart-5: oklch(0.541 0.247 293.0);
-    --sidebar: oklch(0.225 0.012 285.2);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.606 0.219 292.7);
-    --sidebar-primary-foreground: oklch(1 0 0);
-    --sidebar-accent: oklch(0.29 0.012 285.2);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.606 0.219 292.7);
+    --tg-bg: #161618;
+    --tg-chrome: #1D1D20;
+    --tg-panel: #1B1B1E;
+    --tg-line: #2C2C30;
+    --tg-line-subtle: #26262A;
+    --tg-field-border: #36363B;
+    --tg-bubble: #26262A;
+    --tg-pill: #2C2C30;
+    --tg-row-active: #26262A;
+    --tg-text: #ECECEE;
+    --tg-text-2: #C7C7CC;
+    --tg-text-muted: #9A9AA0;
+    --tg-text-faint: #808086;
+    --tg-icon-idle: #4A4A50;
+
+    --tg-accent: #0E7C86;
+    --tg-accent-hover: #0C717A;  /* brand #12909B: white on it 3.83:1 */
+    --tg-on-accent: #FFFFFF;
+    --tg-accent-bg: rgba(32, 178, 190, 0.14);
+    --tg-accent-border: rgba(32, 178, 190, 0.40);
+    --tg-accent-text: #5FD0D9;
+
+    --tg-diff-add: #86C96A;
+    --tg-diff-del: #F27272;
+    --tg-diff-add-bg: color-mix(in srgb, var(--tg-diff-add) 14%, transparent);
+    --tg-diff-del-bg: color-mix(in srgb, var(--tg-diff-del) 14%, transparent);
+
+    --tg-attention: #F2A541;
+    --tg-attention-bg: rgba(242, 165, 65, 0.14);
+    --tg-attention-text: #F5B866;
+
+    --tg-scrim: rgba(0, 0, 0, 0.45);
+
+    --tg-brand-ink: #FFFFFF;     /* the wordmark of the full logo on dark backgrounds */
+
+    --tg-term-bg: #161618;
+    --tg-term-selection: #36363B;
+
+    /* Menus and dialogs a step above the content. */
+    --popover: var(--tg-chrome);
+    --card: var(--tg-bg);
 }
 
 /* Darcula (IntelliJ): grey editor #2B2B2B, panels #3C3F41, blue accent #4A88C7. Set together with
-   `.dark` (components/theme-provider.tsx), so `dark:` styles still apply. */
+   `.dark` (components/theme-provider.tsx), so `dark:` styles and the dark attention, diff and
+   terminal tokens still apply. */
 .darcula {
-    --background: #2b2b2b;
-    --foreground: #bbbbbb;
-    --card: #313335;
-    --card-foreground: #bbbbbb;
-    --popover: #3c3f41;
-    --popover-foreground: #bbbbbb;
-    --primary: #4a88c7;
-    --primary-foreground: #ffffff;
-    --secondary: #45494a;
-    --secondary-foreground: #bbbbbb;
-    --muted: #3c3f41;
-    --muted-foreground: #8c8c8c;
-    --accent: #4c5052;
-    --accent-foreground: #bbbbbb;
-    --destructive: #ff6b68;
-    --border: #4d4d4d;
-    --input: #5e6060;
-    --ring: #4a88c7;
-    --chart-1: #4a88c7;
-    --chart-2: #6a8759;
-    --chart-3: #cc7832;
-    --chart-4: #9876aa;
-    --chart-5: #ffc66d;
-    --sidebar: #3c3f41;
-    --sidebar-foreground: #bbbbbb;
-    --sidebar-primary: #4a88c7;
-    --sidebar-primary-foreground: #ffffff;
+    --tg-bg: #2b2b2b;
+    --tg-chrome: #3c3f41;
+    --tg-panel: #3c3f41;
+    --tg-line: #4d4d4d;
+    --tg-line-subtle: #323232;
+    --tg-field-border: #5e6060;
+    --tg-bubble: #3c3f41;
+    --tg-pill: #45494a;
     /* A neutral grey for hovered and open rows, as IntelliJ lists use: grey text stays readable
        on it (the selection blue #4b6eaf gave the titles 2.6:1 and the muted lines 1.5:1). */
-    --sidebar-accent: #4b4f52;
+    --tg-row-active: #4b4f52;
+    --tg-text: #bbbbbb;
+    --tg-text-2: #bbbbbb;
+    --tg-text-muted: #8c8c8c;
+    --tg-text-faint: #808080;
+    --tg-icon-idle: #5e6060;
+    --tg-accent: #4a88c7;
+    --tg-accent-hover: #4078b0;
+    --tg-on-accent: #ffffff;
+    --tg-accent-bg: rgba(74, 136, 199, 0.16);
+    --tg-accent-border: rgba(74, 136, 199, 0.5);
+    --tg-accent-text: #79a9db;
+    --tg-diff-del: #ff6b68;
+    --tg-term-bg: #2b2b2b;
+
+    --card: #313335;
+    --popover: var(--tg-panel);
     --sidebar-accent-foreground: #dddddd;
     --sidebar-border: #323232;
-    --sidebar-ring: #4a88c7;
+    --ring: var(--tg-accent);
+    --sidebar-ring: var(--tg-accent);
 }
 
 @layer base {
@@ -194,11 +329,16 @@
     ) {
     cursor: pointer;
   }
+  /* Native checkboxes and radios are neutral: ticked in the text colour, not the browser's blue. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--tg-text);
+  }
 }
 /* A changed file in the Changes panel flashes briefly (see components/changes-panel.tsx). */
 @keyframes change-flash {
   from {
-    background-color: oklch(0.828 0.189 84.429 / 40%);
+    background-color: color-mix(in srgb, var(--tg-text) 12%, transparent);
   }
   to {
     background-color: transparent;

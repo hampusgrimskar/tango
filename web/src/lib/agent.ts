@@ -87,8 +87,9 @@ export interface SavedSession {
   branch?: string | null
   /** How full its context window was last, 0–100, if known. */
   contextPercent?: number | null
-  /** Live: replying, or waiting for an answer to a permission request (also in the background). */
-  state?: "running" | "waiting" | null
+  /** Live: replying, or waiting for an answer to a permission request (also in the background);
+   * "error": its last turn failed. */
+  state?: "running" | "waiting" | "error" | null
   /** A turn ended while another session was on screen, and it has not been opened since. */
   unread?: boolean
 }

@@ -46,19 +46,17 @@ export function SidePanelToggle({ open, onToggle }: { open: boolean; onToggle: (
 
 /**
  * The panel at the right of the window: the views it offers as icons across its top (with a
- * count where there is one), the drawer icon that hides it, and the chosen view below.
+ * count where there is one) and the chosen view below. Its drawer icon is in the title bar.
  */
 export function SidePanel({
   views,
   view,
   onView,
-  onClose,
   children,
 }: {
   views: SideViewInfo[]
   view: SideView
   onView: (view: SideView) => void
-  onClose: () => void
   children: ReactNode
 }) {
   const keys = useKeybinds()
@@ -81,15 +79,18 @@ export function SidePanel({
                       aria-label={name}
                       onClick={() => onView(id)}
                       className={cn(
-                        "relative flex size-8 shrink-0 items-center justify-center rounded-md outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50",
-                        view === id ? "bg-sidebar-accent text-foreground" : "text-muted-foreground hover:text-foreground"
+                        "relative flex size-8 shrink-0 items-center justify-center rounded-md border outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+                        // The open view as the selected tab: accent fill, border and icon.
+                        view === id
+                          ? "border-tg-accent-border bg-tg-accent-bg text-tg-accent-text"
+                          : "border-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
                       )}
                     />
                   }
                 >
                   <Icon className="size-4" aria-hidden />
                   {badge ? (
-                    <span className="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] leading-4 text-primary-foreground">
+                    <span className="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-tg-accent px-1 font-mono text-[10px] leading-4 text-tg-on-accent">
                       {badge > 99 ? "99+" : badge}
                     </span>
                   ) : null}
@@ -105,7 +106,6 @@ export function SidePanel({
             )
           })}
         </div>
-        <SidePanelToggle open onToggle={onClose} />
       </header>
       <div className="min-h-0 flex-1 overflow-hidden bg-background islands:rounded-xl islands:border">{children}</div>
     </aside>

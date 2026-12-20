@@ -1,7 +1,6 @@
 import { BotIcon, FileDiffIcon, FilesIcon, FileTextIcon, GitBranchIcon, MessageSquareIcon, PlusIcon, SquareTerminalIcon, TableOfContentsIcon, XIcon } from "lucide-react"
 import { useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from "react"
 
-import { AgentIcon } from "@/components/agent-icon"
 import { Input } from "@/components/ui/input"
 
 import type { TabKind } from "@/lib/tabs"
@@ -63,10 +62,11 @@ interface TabBarProps {
 
 const tabClass = (selected: boolean) =>
   cn(
-    // Islands, like IntelliJ's: the selected tab is a rounded box with a tinted border and fill.
-    "flex h-7 min-w-0 items-center gap-1.5 rounded-lg border text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+    // Islands, like IntelliJ's: the selected tab is a rounded box with a tinted border and fill, in the
+    // accent (one of the few places it shows).
+    "flex h-7 min-w-0 items-center gap-1.5 rounded-sm border text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
     selected
-      ? "border-primary/50 bg-primary/10 text-foreground"
+      ? "border-tg-accent-border bg-tg-accent-bg text-tg-accent-text"
       : "border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground"
   )
 
@@ -180,11 +180,8 @@ export function TabBar({ chat, ids, items, active, onSelect, onClose, onKeep, on
                 {...dragProps(id)}
                 className={cn(tabClass(selected), "max-w-72 min-w-0 shrink-0 px-2 font-medium")}
               >
-                {chat.connectorId ? (
-                  <AgentIcon connectorId={chat.connectorId} className="size-3.5 shrink-0" />
-                ) : (
-                  <MessageSquareIcon className="size-3.5 shrink-0" aria-hidden />
-                )}
+                {/* The agent's logo is by the model picker, not here. */}
+                <MessageSquareIcon className="size-3.5 shrink-0" aria-hidden />
                 <span className="truncate">{chat.title}</span>
               </button>
             )
@@ -248,7 +245,7 @@ export function TabBar({ chat, ids, items, active, onSelect, onClose, onKeep, on
         {dropAt && (
           <span
             aria-hidden
-            className="pointer-events-none absolute top-1 bottom-1 w-0.5 rounded-full bg-primary"
+            className="pointer-events-none absolute top-1 bottom-1 w-0.5 rounded-full bg-foreground"
             style={{ left: dropAt.x }}
           />
         )}

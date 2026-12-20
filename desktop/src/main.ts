@@ -72,6 +72,13 @@ async function startAppServer(token: string) {
 function iconPath() {
   return path.resolve(import.meta.dirname, "../assets/icon.png")
 }
+// The same icon with the amber "needs you" dot (brand/kit-teal-amber; scripts/brand-icons.mjs made it).
+function attentionIconPath() {
+  return path.resolve(import.meta.dirname, "../assets/icon-attention.png")
+}
+
+/** The height of the page's title bar (web/src/components/title-bar.tsx, h-10). */
+const TITLE_BAR_HEIGHT = 40
 
 async function createWindow(url: string) {
   const win = new BrowserWindow({
@@ -79,6 +86,12 @@ async function createWindow(url: string) {
     height: 800,
     title: "Tango",
     icon: iconPath(),
+    // The page draws the title bar (logo, sessions toggle). macOS puts its traffic lights in it,
+    // centred in its height; Windows and Linux draw their buttons over its right end, in colours
+    // the page sends (set-title-bar-colors).
+    ...(process.platform === "darwin"
+      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 14, y: 14 } }
+      : { titleBarStyle: "hidden" as const, titleBarOverlay: { height: TITLE_BAR_HEIGHT } }),
     webPreferences: {
       preload: path.resolve(import.meta.dirname, "preload.cjs"),
       contextIsolation: true,
@@ -160,6 +173,24 @@ app.whenReady().then(async () => {
   ipcMain.handle("show-item-in-folder", (_event, file: unknown) => {
     const target = existingFile(file)
     if (target) shell.showItemInFolder(target)
+  })
+
+  // Windows and Linux: the window buttons over the page's title bar, in the theme's colours.
+  ipcMain.on("set-title-bar-colors", (event, colors: unknown) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const { color, symbolColor } = (colors ?? {}) as Record<string, unknown>
+    if (!win || process.platform === "darwin" || typeof color !== "string" || typeof symbolColor !== "string") return
+    win.setTitleBarOverlay({ color, symbolColor, height: TITLE_BAR_HEIGHT })
+  })
+  // Sessions waiting for the user: the dock icon gets the amber dot (macOS); elsewhere a badge
+  // count where the desktop shows one (Unity launchers).
+  let attention = 0
+  ipcMain.on("set-attention", (_event, count: unknown) => {
+    const next = typeof count === "number" && count > 0 ? Math.floor(count) : 0
+    if (next === attention) return
+    attention = next
+    if (process.platform === "darwin") app.dock?.setIcon(next > 0 ? attentionIconPath() : iconPath())
+    else app.setBadgeCount(next)
   })
 
   // The backend runs inside the Electron main process.

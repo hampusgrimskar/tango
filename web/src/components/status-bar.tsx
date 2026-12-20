@@ -25,7 +25,7 @@ export function StatusBar({ left, right }: { left: ReactNode; right: ReactNode }
 
 /**
  * The plan limit closest to being used up, as a small meter: "5-hour limit ▬▬ 62%". In the text
- * colour from QUOTA_WARNING on (amber is only for "waits for you"), red when reached; the reset time
+ * colour from QUOTA_WARNING on, red when reached; the reset time
  * shows from QUOTA_WARNING on.
  */
 export function QuotaStatus({ pools }: { pools: QuotaPool[] }) {

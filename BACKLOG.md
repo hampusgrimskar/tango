@@ -255,14 +255,18 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Decisions
 
-- **Colours are tokens; accent and amber have fixed jobs** (user, 2026-12-20, brand guide): every
+- **Colours are tokens; the accent has fixed places** (user, 2026-12-20, brand guide): every
   colour is a `--tg-*` token in `web/src/index.css`, components never hold hex values. The teal
-  accent fills one button per view and shows only in the places the guide lists; amber means "the
-  agent waits for you", plus (user, 2026-12-20) the larger "done while away" dot in the sidebar and the favourite stars (`--tg-star`, their old amber-400); not spinners, warnings or highlights. The open session's metadata line is in accent text. A token that
-  fails 4.5:1 for body text or button labels is changed in the token file, not in a component.
-  Brand colours of the logo (`--tg-brand-*`) are separate from the accent. They are the kit's values
-  (#F2A541, #1FA9B4), not the guide's #E8A852 / #4FA8B3 (user, 2026-12-20: "Kit values"), so the
-  in-app logo matches the icons and kit files.
+  accent fills one button per view and shows only in the places the guide lists; working states
+  (spinners) are teal. Amber is no longer reserved for "the agent waits for you" (user dropped
+  that rule, 2026-12-20, with a reference): it marks waiting (pulsing dot, hand, amber words,
+  approval borders, title and dock badge), the "done while away" dot, the Outline's turn markers,
+  the second commit graph lane and the favourite stars (`--tg-star`, their old amber-400). The open
+  session's metadata line is in accent text. A token that fails 4.5:1 for body text or button
+  labels is changed in the token file, not in a component. Brand colours of the logo
+  (`--tg-brand-*`) are separate from the accent. They are the kit's values (#F2A541, #1FA9B4), not
+  the guide's #E8A852 / #4FA8B3 (user, 2026-12-20: "Kit values"), so the in-app logo matches the
+  icons and kit files.
 
 - **A Tango session keeps its id when its agent changes** (user, 2026-12-19): the UI knows a session
   by `StoredSession.tangoId` (the agent session id it was created with; older entries have none and

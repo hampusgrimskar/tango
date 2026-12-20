@@ -96,7 +96,7 @@ export function PermissionCard({
       aria-label={`Permission request: ${request.title}`}
       className={cn(
         "flex flex-col gap-2 rounded-lg border p-3",
-        // Waiting for the user: the amber border (amber means exactly that).
+        // Waiting for the user: the amber border.
         answer === null && "border-tg-attention"
       )}
     >

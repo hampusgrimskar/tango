@@ -2,8 +2,8 @@ import { cn } from "@/lib/utils"
 
 /**
  * "The agent is working": the Tango symbol turning, from brand/kit-teal-amber/animation/tango-spinner.svg
- * (one turn in 1.6 s; still with reduced motion). Both arcs in the accent: amber means "waits for
- * you" only, so a spinner has none. At least 16px, the kit's smallest symbol size.
+ * (one turn in 1.6 s; still with reduced motion). Both arcs in the accent: a working state is teal.
+ * At least 16px, the kit's smallest symbol size.
  * Other waits (git, search) keep the plain `Spinner`.
  */
 export function TangoSpinner({ className, ...props }: React.ComponentProps<"svg">) {

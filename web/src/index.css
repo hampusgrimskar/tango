@@ -128,7 +128,8 @@
     --tg-diff-add-bg: color-mix(in srgb, var(--tg-diff-add) 12%, transparent);  /* added lines */
     --tg-diff-del-bg: color-mix(in srgb, var(--tg-diff-del) 12%, transparent);  /* removed lines */
 
-    /* Attention (amber): only "the agent waits for you". */
+    /* Amber: "the agent waits for you" (dots, approval borders, the title and dock badge), the
+       "done while away" dot, the Outline's turn markers and the second lane of the commit graph. */
     --tg-attention: #E08E1F;
     --tg-attention-bg: rgba(224, 142, 31, 0.12);
     --tg-attention-text: #9A5B00;
@@ -174,7 +175,7 @@
 
     /* The lanes of the commit graph (components/commit-graph.tsx), from the palette above. */
     --tg-graph-1: var(--tg-accent);
-    --tg-graph-2: var(--tg-diff-add);
+    --tg-graph-2: var(--tg-attention);
     --tg-graph-3: var(--tg-text-muted);
     --tg-graph-4: var(--tg-accent-text);
     --tg-graph-5: var(--tg-text-faint);
@@ -334,8 +335,7 @@
     accent-color: var(--tg-text);
   }
 }
-/* A changed file in the Changes panel flashes briefly (see components/changes-panel.tsx). A
-   neutral flash: amber means "waits for you" only. */
+/* A changed file in the Changes panel flashes briefly (see components/changes-panel.tsx). */
 @keyframes change-flash {
   from {
     background-color: color-mix(in srgb, var(--tg-text) 12%, transparent);

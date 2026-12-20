@@ -5,6 +5,7 @@ import {
   EllipsisIcon,
   FolderIcon,
   GitBranchIcon,
+  HandIcon,
   PencilIcon,
   SquarePenIcon,
   Trash2Icon,
@@ -291,14 +292,20 @@ export function SessionSidebar({
                             (isCurrent || menuFor === key) && "bg-sidebar-accent"
                           )}
                         >
-                          {/* The open session's icon in the accent, the others idle grey. */}
-                          <AgentIcon
-                            connectorId={session.connectorId}
-                            className={cn(
-                              "mt-0.5 size-4 shrink-0",
-                              isCurrent ? "text-tg-accent" : "text-tg-icon-idle"
+                          {/* The agent's logo; while it waits for the user, a pulsing amber dot on its
+                              corner. (The accent and idle colours apply to the generic bot icon only.) */}
+                          <span className="relative mt-0.5 shrink-0">
+                            <AgentIcon
+                              connectorId={session.connectorId}
+                              className={cn("size-4", isCurrent ? "text-tg-accent" : "text-tg-icon-idle")}
+                            />
+                            {session.state === "waiting" && (
+                              <span
+                                aria-hidden
+                                className="absolute -top-1 -right-1 size-2.5 rounded-full bg-tg-attention ring-2 ring-sidebar animate-pulse motion-reduce:animate-none"
+                              />
                             )}
-                          />
+                          </span>
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <span
                               className={cn(
@@ -313,7 +320,7 @@ export function SessionSidebar({
                             {/* What it is doing now, else its last activity; then where. The agent is
                                 its icon (and the tooltip). Each state has its own words as well as its
                                 colour: working (accent spinner, the line in accent text), waiting for
-                                the user (amber dot), done while away (larger amber dot with a halo),
+                                the user (pulsing amber dot on the logo, a hand and amber words), done while away (larger amber dot with a halo),
                                 failed (red dot), idle (none). */}
                             <span
                               className={cn(
@@ -330,7 +337,7 @@ export function SessionSidebar({
                                 </span>
                               ) : session.state === "waiting" ? (
                                 <span className="flex shrink-0 items-center gap-1 font-medium text-tg-attention-text">
-                                  <span className="size-2 shrink-0 rounded-full bg-tg-attention" aria-hidden />
+                                  <HandIcon className="size-3.5 shrink-0" aria-hidden />
                                   Waiting for approval
                                 </span>
                               ) : session.state === "error" ? (

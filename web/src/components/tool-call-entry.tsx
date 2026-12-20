@@ -38,7 +38,7 @@ function StatusLabel({
   }
   // Done is the usual case: nothing to see, only the word for screen readers.
   if (call.status === "completed") return <span className="sr-only">Done</span>
-  // Waiting for the user: the amber dot and words (amber means exactly that); running: the accent
+  // Waiting for the user: the amber dot and words; running: the accent
   // spinner.
   if (awaitingAnswer) {
     return (
@@ -193,7 +193,7 @@ export function ToolCallEntry({
     </>
   )
   // One muted line like a thought ("Thought for 3 s"); a card with an amber border only while it
-  // waits for the user's answer (amber means exactly that).
+  // waits for the user's answer.
   const line = "flex min-w-0 items-center gap-1.5 text-muted-foreground"
 
   return (

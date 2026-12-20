@@ -86,7 +86,6 @@ export function useNotifications(
 /**
  * While any session waits for the user (a permission request): the window or tab title counts
  * them, "(2) Tango", the favicon gets the amber dot, and so does the dock icon in the desktop app.
- * Amber means exactly this in the UI.
  */
 export function useAttention(sessions: SavedSession[]) {
   const count = sessions.filter((s) => s.state === "waiting").length

@@ -1,7 +1,6 @@
 import { BotIcon, FileDiffIcon, FilesIcon, FileTextIcon, GitBranchIcon, MessageSquareIcon, PlusIcon, SquareTerminalIcon, TableOfContentsIcon, XIcon } from "lucide-react"
 import { useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from "react"
 
-import { AgentIcon } from "@/components/agent-icon"
 import { Input } from "@/components/ui/input"
 
 import type { TabKind } from "@/lib/tabs"
@@ -181,11 +180,8 @@ export function TabBar({ chat, ids, items, active, onSelect, onClose, onKeep, on
                 {...dragProps(id)}
                 className={cn(tabClass(selected), "max-w-72 min-w-0 shrink-0 px-2 font-medium")}
               >
-                {chat.connectorId ? (
-                  <AgentIcon connectorId={chat.connectorId} className="size-3.5 shrink-0" />
-                ) : (
-                  <MessageSquareIcon className="size-3.5 shrink-0" aria-hidden />
-                )}
+                {/* The agent's logo is by the model picker, not here. */}
+                <MessageSquareIcon className="size-3.5 shrink-0" aria-hidden />
                 <span className="truncate">{chat.title}</span>
               </button>
             )

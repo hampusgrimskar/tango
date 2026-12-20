@@ -11,7 +11,6 @@ import {
   Trash2Icon,
 } from "lucide-react"
 
-import { AgentIcon } from "@/components/agent-icon"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -329,8 +328,8 @@ export function SessionSidebar({
                             >
                               {title}
                             </span>
-                            {/* The agent (its small logo, and the tooltip), what it is doing now, else its
-                                last activity; then where. Each state has its own words besides the mark
+                            {/* What it is doing now, else its last activity; then where. The agent is in
+                                the tooltip (its logo is by the open session's model picker). Each state has its own words besides the mark
                                 left of the title; working and the open session have the line in accent
                                 text, waiting a hand and amber words. */}
                             <span
@@ -341,8 +340,6 @@ export function SessionSidebar({
                               )}
                             >
                               <span className="sr-only">{agentName},</span>
-                              {/* The agent: its small logo, in its own colours. */}
-                              <AgentIcon connectorId={session.connectorId} className="size-3 shrink-0" />
                               {session.state === "running" ? (
                                 <span className="shrink-0">Working…</span>
                               ) : session.state === "waiting" ? (

@@ -119,6 +119,8 @@ export function ModelSelect({
         aria-disabled={readOnly || undefined}
         className={TRIGGER}
       >
+        {/* Which agent the conversation uses: its logo, before its model. */}
+        {connectorId && <AgentIcon connectorId={connectorId} className="size-3.5 shrink-0" />}
         <span className="min-w-0 truncate">{nameOf(model) ?? (model ? "Default" : effortName)}</span>
         {model && effortName && (
           <>

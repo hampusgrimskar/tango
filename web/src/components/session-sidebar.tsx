@@ -276,8 +276,8 @@ export function SessionSidebar({
                     const isCurrent = session.id === openId
                     // A session in Recents is also in its folder: each row has its own menu.
                     const key = `${id}\u0000${session.connectorId}/${session.id}`
-                    // Rows that want the user stand out with a faint tint: amber while it waits for
-                    // an answer, teal when it finished out of sight. The open row stays grey.
+                    // The open row has the faint teal of a selected tab; one waiting for an answer is
+                    // faintly amber; hover (and an open menu) is grey, except on the open row.
                     const waiting = session.state === "waiting"
                     const finished = !session.state && session.unread === true
                     return (
@@ -292,12 +292,15 @@ export function SessionSidebar({
                             onOpen(session.connectorId, session.id)
                           }}
                           className={cn(
-                            "flex w-full min-w-0 items-start gap-2 px-4 py-2 text-left outline-none islands:rounded-md islands:px-2 group-hover:bg-sidebar-accent group-focus-within:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
-                            isCurrent || menuFor === key
-                              ? "bg-sidebar-accent"
-                              : waiting
-                                ? "bg-tg-attention-bg"
-                                : finished && "bg-tg-accent-bg"
+                            "flex w-full min-w-0 items-start gap-2 px-4 py-2 text-left outline-none islands:rounded-md islands:px-2 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
+                            isCurrent
+                              ? "bg-tg-accent-bg"
+                              : menuFor === key
+                                ? "bg-sidebar-accent"
+                                : cn(
+                                    "group-hover:bg-sidebar-accent group-focus-within:bg-sidebar-accent",
+                                    waiting && "bg-tg-attention-bg"
+                                  )
                           )}
                         >
                           {/* Its state left of the title: the teal spinner while it works, a pulsing

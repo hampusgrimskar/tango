@@ -24,7 +24,7 @@ import { PromptInput } from "@/components/prompt-input"
 import { RepoChip, RepoSelect } from "@/components/repo-chip"
 import { FilesPanel, type TreeRoot } from "@/components/files-panel"
 import type { RightPanel } from "@/components/right-bar"
-import { SidePanel, SidePanelToggle, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
+import { SidePanel, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
 import { TAB_DRAG_TYPE, TabBar, type TabItem } from "@/components/tab-bar"
 import { TangoSpinner } from "@/components/tango-spinner"
 import { subagentTitle } from "@/components/subagent-card"
@@ -703,7 +703,15 @@ export function App() {
     <AutoApproveContext value={autoApproveContext}>
     <FolderContext value={cwd}>
     <div className="flex h-svh flex-col bg-sidebar text-sm">
-    <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((open) => !open)} />
+    <TitleBar
+      sidebarOpen={sidebarOpen}
+      onToggleSidebar={() => setSidebarOpen((open) => !open)}
+      sidePanel={
+        sideViews.length > 0
+          ? { open: sidePanelOpen, onToggle: () => setSidePanel((p) => ({ ...p, open: !p.open })) }
+          : null
+      }
+    />
     {/* The sessions, the tabs with what they show, and the right bar, edge to edge. */}
     <div className="flex min-h-0 flex-1 islands:gap-1.5 islands:p-1.5 islands:pb-0">
       {/* The sessions (the logo and their toggle are in the title bar). Slides in and out: the width (and the gap,
@@ -766,11 +774,6 @@ export function App() {
               key={pane.id}
               style={barStyle(pane.rect)}
               className="absolute z-40 bg-background px-2 pt-1.5 pb-0.5 islands:px-1.5 islands:py-0"
-              trailing={
-                !sidePanelOpen && sideViews.length > 0 && pane.rect.top === 0 && pane.rect.left + pane.rect.width > 0.999 ? (
-                  <SidePanelToggle open={false} onToggle={() => setSidePanel((p) => ({ ...p, open: true }))} />
-                ) : undefined
-              }
               chat={{
                 // The open session's name and agent; a double click renames it.
                 title: saved?.title || "New session",
@@ -1218,7 +1221,6 @@ export function App() {
             views={sideViews}
             view={sideView}
             onView={(view) => openSideView(view)}
-            onClose={() => setSidePanel((p) => ({ ...p, open: false }))}
           >
             {sideView === "git" &&
               (agent.changes ? (

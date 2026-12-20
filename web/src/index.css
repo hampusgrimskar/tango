@@ -141,6 +141,12 @@
     --tg-brand-ink: #121218;     /* the wordmark of the full logo on light backgrounds */
     --tg-brand-tile: #121216;    /* the app icon's tile */
 
+    /* The agents' own logo colours (components/agent-icon.tsx), outside the brand palette. */
+    --tg-logo-claude: #D97757;
+    --tg-logo-kiro: #9046FF;
+    --tg-logo-kiro-ghost: #FFFFFF;
+    --tg-logo-kiro-eyes: #000000;
+
     /* The terminal is always dark. ANSI colours are for the programs' own output. */
     --tg-term-bg: #1D1D20;
     --tg-term-text: #ECECEE;

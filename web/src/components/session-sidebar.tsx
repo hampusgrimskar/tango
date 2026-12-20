@@ -292,10 +292,10 @@ export function SessionSidebar({
                             (isCurrent || menuFor === key) && "bg-sidebar-accent"
                           )}
                         >
-                          {/* Its state in the logo's place: the teal spinner while it works, a pulsing
+                          {/* Its state left of the title: the teal spinner while it works, a pulsing
                               amber dot while it waits for the user, a teal dot when it finished out of
-                              sight, a red one when it failed; else the agent's logo. (The accent and
-                              idle colours apply to the generic bot icon only.) */}
+                              sight, a red one when it failed; else nothing. The agent's logo is in the
+                              line below. */}
                           <span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
                             {session.state === "running" ? (
                               <TangoSpinner />
@@ -305,12 +305,7 @@ export function SessionSidebar({
                               <span className="size-2 rounded-full bg-tg-diff-del" />
                             ) : session.unread ? (
                               <span className="size-2 rounded-full bg-tg-accent" />
-                            ) : (
-                              <AgentIcon
-                                connectorId={session.connectorId}
-                                className={cn("size-4", isCurrent ? "text-tg-accent" : "text-tg-icon-idle")}
-                              />
-                            )}
+                            ) : null}
                           </span>
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <span
@@ -323,10 +318,10 @@ export function SessionSidebar({
                             >
                               {title}
                             </span>
-                            {/* What it is doing now, else its last activity; then where. The agent is
-                                its icon (and the tooltip). Each state has its own words besides the
-                                mark in the logo's place; working and the open session have the line
-                                in accent text, waiting a hand and amber words. */}
+                            {/* The agent (its small logo, and the tooltip), what it is doing now, else its
+                                last activity; then where. Each state has its own words besides the mark
+                                left of the title; working and the open session have the line in accent
+                                text, waiting a hand and amber words. */}
                             <span
                               className={cn(
                                 "flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground",
@@ -335,6 +330,8 @@ export function SessionSidebar({
                               )}
                             >
                               <span className="sr-only">{agentName},</span>
+                              {/* The agent: its small logo, in its own colours. */}
+                              <AgentIcon connectorId={session.connectorId} className="size-3 shrink-0" />
                               {session.state === "running" ? (
                                 <span className="shrink-0">Working…</span>
                               ) : session.state === "waiting" ? (
@@ -390,11 +387,6 @@ export function SessionSidebar({
                                 </span>
                               )}
                             </span>
-                            {session.preview && (
-                              <span className="line-clamp-2 text-xs text-muted-foreground/80">
-                                {session.preview}
-                              </span>
-                            )}
                           </span>
                         </button>
                         {/* At the end of the title line, on hover, when reached with the keyboard

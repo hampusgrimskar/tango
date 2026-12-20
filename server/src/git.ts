@@ -3,13 +3,16 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promise
 import os from "node:os"
 import path from "node:path"
 
+// Every call runs with --no-optional-locks: a plain "git status" refreshes the index (it writes
+// .git/index under a lock), which the watcher reports, which starts the next "git status".
+
 /** Give up on git after this long (e.g. a slow network file system). */
 const GIT_TIMEOUT_MS = 2000
 
 /** Runs git in `cwd`; resolves with its output, or with the error and git's message. */
 function run(cwd: string, args: string[]) {
   return new Promise<{ ok: boolean; output: string }>((resolve) => {
-    execFile("git", ["-C", cwd, ...args], { timeout: GIT_TIMEOUT_MS }, (error, stdout, stderr) => {
+    execFile("git", ["-C", cwd, "--no-optional-locks", ...args], { timeout: GIT_TIMEOUT_MS }, (error, stdout, stderr) => {
       resolve(error ? { ok: false, output: (stderr || error.message).trim() } : { ok: true, output: stdout.trim() })
     })
   })
@@ -212,7 +215,7 @@ function runRaw(
   return new Promise<RawResult>((resolve) => {
     execFile(
       "git",
-      ["-C", cwd, ...args],
+      ["-C", cwd, "--no-optional-locks", ...args],
       { timeout, maxBuffer, encoding: "utf8", env },
       (error, stdout, stderr) => {
         const code = (error as { code?: unknown } | null)?.code
@@ -294,15 +297,15 @@ async function repoStatus(cwd: string): Promise<RepoStatus | null> {
   const top = await runRaw(cwd, ["rev-parse", "--show-toplevel"])
   const root = top.ok ? top.stdout.trim() : ""
   if (!root) return null
-  const hasHead = (await runRaw(root, ["rev-parse", "--verify", "--quiet", "HEAD"])).ok
+  // Side by side (every git process takes a while to start): whether there is a first commit, the
+  // status, and the line counts against HEAD (they fail, and are not used, without a first commit).
   // Paths of the porcelain formats are always relative to the repository root.
-  const status = await runRaw(root, [
-    "status",
-    "--porcelain=v2",
-    "-z",
-    "--untracked-files=all",
-    "--no-renames",
+  const [head, status, headCounts] = await Promise.all([
+    runRaw(root, ["rev-parse", "--verify", "--quiet", "HEAD"]),
+    runRaw(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"]),
+    runRaw(root, ["diff", "HEAD", "--numstat", "-z", "--no-renames"]),
   ])
+  const hasHead = head.ok
   if (!status.ok) return null
   const all = parseStatus(status.stdout).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   const entries = all.slice(0, MAX_FILES)
@@ -310,8 +313,7 @@ async function repoStatus(cwd: string): Promise<RepoStatus | null> {
   // Line counts of tracked files; "-" (binary) becomes null. Without a first commit there is
   // no HEAD to compare with: staged and unstaged changes are summed.
   const counts = new Map<string, { added: number | null; removed: number | null }>()
-  const numstat = async (args: string[]) => {
-    const result = await runRaw(root, [...args, "--numstat", "-z", "--no-renames"])
+  const addCounts = (result: RawResult) => {
     for (const record of result.stdout.split("\0")) {
       const match = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(record)
       if (!match) continue
@@ -328,10 +330,10 @@ async function repoStatus(cwd: string): Promise<RepoStatus | null> {
       )
     }
   }
-  if (hasHead) await numstat(["diff", "HEAD"])
+  if (hasHead) addCounts(headCounts)
   else {
-    await numstat(["diff", "--cached"])
-    await numstat(["diff"])
+    addCounts(await runRaw(root, ["diff", "--cached", "--numstat", "-z", "--no-renames"]))
+    addCounts(await runRaw(root, ["diff", "--numstat", "-z", "--no-renames"]))
   }
 
   const files = await Promise.all(
@@ -393,6 +395,22 @@ export async function gitRepoAt(target: string): Promise<string | null> {
     () => false
   )
   return isDir ? gitRepoRoot(target) : gitRepoOf(target)
+}
+
+/**
+ * Everything at `target` (a file, or a folder and all in it) is in the last commit as it is: it
+ * has tracked files and nothing under it is modified, staged, new or ignored. Then git can bring
+ * it back, so deleting it needs no Trash. False when not sure (no repository, git too slow).
+ */
+export async function gitTrackedAndClean(target: string): Promise<boolean> {
+  const root = await gitRepoAt(target)
+  if (!root) return false
+  const spec = `:(literal)${path.relative(root, target)}`
+  const [tracked, status] = await Promise.all([
+    runRaw(root, ["ls-files", "-z", "--", spec]),
+    runRaw(root, ["status", "--porcelain", "-z", "--ignored=matching", "--", spec]),
+  ])
+  return tracked.ok && !tracked.overflow && tracked.stdout !== "" && status.ok && !status.overflow && status.stdout === ""
 }
 
 /** At most this many repositories are found under a folder. */

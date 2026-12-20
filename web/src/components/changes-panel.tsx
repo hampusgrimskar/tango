@@ -32,6 +32,7 @@ function GitSection({
   onToggle,
   actions,
   className,
+  scroll,
   children,
 }: {
   name: string
@@ -41,6 +42,8 @@ function GitSection({
   /** On the heading's right (the select-all box). */
   actions?: ReactNode
   className?: string
+  /** The content scrolls in a part of its own (these classes size it), so the heading below stays in view. */
+  scroll?: string
   children: ReactNode
 }) {
   return (
@@ -63,7 +66,7 @@ function GitSection({
         </button>
         {open && actions}
       </h3>
-      {open && children}
+      {open && (scroll === undefined ? children : <div className={cn("min-h-0 overflow-y-auto", scroll)}>{children}</div>)}
     </section>
   )
 }
@@ -429,10 +432,12 @@ export function ChangesPanel({
       <div ref={area} className="flex min-h-0 flex-1 flex-col">
         <div
           style={bothOpen ? { maxHeight: `${split * 100}%` } : undefined}
-          className={cn("flex min-h-0 flex-col overflow-y-auto", !isOpen("history") && "flex-1")}
+          className={cn("flex min-h-0 flex-col overflow-hidden", !isOpen("history") && "flex-1")}
         >
           <GitSection
             name="Changes"
+            // Its files scroll inside it: the headings of Stash and History below stay in view.
+            scroll="flex-1"
             count={changes.files.length}
             open={isOpen("changes")}
             onToggle={() => toggleSection("changes")}
@@ -490,6 +495,8 @@ export function ChangesPanel({
           </GitSection>
           <GitSection
             name="Stash"
+            className="shrink-0"
+            scroll="max-h-48"
             count={stash.stashes?.stashes.length}
             open={isOpen("stash")}
             onToggle={() => toggleSection("stash")}

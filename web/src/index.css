@@ -70,6 +70,7 @@
     --color-tg-attention: var(--tg-attention);
     --color-tg-attention-bg: var(--tg-attention-bg);
     --color-tg-attention-text: var(--tg-attention-text);
+    --color-tg-star: var(--tg-star);
     --color-tg-scrim: var(--tg-scrim);
     --color-tg-brand-amber: var(--tg-brand-amber);
     --color-tg-brand-teal: var(--tg-brand-teal);
@@ -131,6 +132,9 @@
     --tg-attention: #E08E1F;
     --tg-attention-bg: rgba(224, 142, 31, 0.12);
     --tg-attention-text: #9A5B00;
+
+    /* Favourite stars (model and agent pickers, settings), in their own amber. */
+    --tg-star: #FBBF24;
 
     /* Behind dialogs. */
     --tg-scrim: rgba(28, 28, 30, 0.12);

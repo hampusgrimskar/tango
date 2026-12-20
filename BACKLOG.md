@@ -258,7 +258,7 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 - **Colours are tokens; accent and amber have fixed jobs** (user, 2026-12-20, brand guide): every
   colour is a `--tg-*` token in `web/src/index.css`, components never hold hex values. The teal
   accent fills one button per view and shows only in the places the guide lists; amber means "the
-  agent waits for you" and nothing else (not spinners, stars, warnings, highlights). A token that
+  agent waits for you", plus (user, 2026-12-20) the larger "done while away" dot in the sidebar and the favourite stars (`--tg-star`, their old amber-400); not spinners, warnings or highlights. The open session's metadata line is in accent text. A token that
   fails 4.5:1 for body text or button labels is changed in the token file, not in a component.
   Brand colours of the logo (`--tg-brand-*`) are separate from the accent. They are the kit's values
   (#F2A541, #1FA9B4), not the guide's #E8A852 / #4FA8B3 (user, 2026-12-20: "Kit values"), so the

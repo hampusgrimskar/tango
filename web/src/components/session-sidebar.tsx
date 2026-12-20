@@ -303,12 +303,13 @@ export function SessionSidebar({
                             {/* What it is doing now, else its last activity; then where. The agent is
                                 its icon (and the tooltip). Each state has its own words as well as its
                                 colour: working (accent spinner, the line in accent text), waiting for
-                                the user (amber dot), done while away (small accent dot), failed (red
-                                dot), idle (none). */}
+                                the user (amber dot), done while away (larger amber dot with a halo),
+                                failed (red dot), idle (none). */}
                             <span
                               className={cn(
                                 "flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground",
-                                session.state === "running" && "text-tg-accent-text"
+                                // The open session and a working one: the line in the accent text.
+                                (isCurrent || session.state === "running") && "text-tg-accent-text"
                               )}
                             >
                               <span className="sr-only">{agentName},</span>
@@ -332,7 +333,8 @@ export function SessionSidebar({
                                   title="Its turn ended while you were in another session"
                                   className="flex shrink-0 items-center gap-1"
                                 >
-                                  <span className="size-1.5 shrink-0 rounded-full bg-tg-accent" aria-hidden />
+                                  {/* Amber and with a halo, so it is not missed (user). */}
+                                  <span className="mx-0.5 size-2.5 shrink-0 rounded-full bg-tg-attention ring-[3px] ring-tg-attention-bg" aria-hidden />
                                   Done · {timeAgo(session.updatedAt, now)}
                                   <span className="sr-only">, not opened yet</span>
                                 </span>

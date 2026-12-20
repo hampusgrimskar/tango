@@ -348,7 +348,7 @@ function FavouriteSettings({
                           aria-hidden
                           className={cn(
                             "size-4 shrink-0",
-                            on ? "fill-current text-foreground" : "text-muted-foreground"
+                            on ? "fill-tg-star text-tg-star" : "text-muted-foreground"
                           )}
                         />
                         <span className="min-w-0 truncate">{item.name}</span>

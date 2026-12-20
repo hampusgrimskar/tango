@@ -140,7 +140,7 @@ export function ModelSelect({
                   {logos && <AgentIcon connectorId={connectorId} className="size-3.5 shrink-0" />}
                   <span className="min-w-0 truncate">{c.name}</span>
                   {starred.includes(c.id) && (
-                    <StarIcon aria-label="Favourite" className="ml-auto size-3 fill-current text-foreground" />
+                    <StarIcon aria-label="Favourite" className="ml-auto size-3 fill-tg-star text-tg-star" />
                   )}
                 </DropdownMenuRadioItem>
               ))}
@@ -169,7 +169,7 @@ export function ModelSelect({
                 >
                   <AgentIcon connectorId={connector.id} className="size-3.5 shrink-0" />
                   <span className="min-w-0 truncate">{c.name}</span>
-                  <StarIcon aria-label="Favourite" className="ml-auto size-3 fill-current text-foreground" />
+                  <StarIcon aria-label="Favourite" className="ml-auto size-3 fill-tg-star text-tg-star" />
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>

@@ -80,7 +80,7 @@ export function AgentSelect({ connectorId, option, readOnly, onChange }: AgentSe
             <ComboboxItem key={c.id} value={c} title={c.description}>
               <span className="min-w-0 truncate">{c.name}</span>
               {starred.includes(c.id) && (
-                <StarIcon aria-label="Favourite" className="ml-auto size-3 fill-current text-foreground" />
+                <StarIcon aria-label="Favourite" className="ml-auto size-3 fill-tg-star text-tg-star" />
               )}
             </ComboboxItem>
           )}

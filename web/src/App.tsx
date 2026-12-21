@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { ArchiveIcon, ArchiveRestoreIcon, ArrowDownIcon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowDownIcon, GitBranchIcon } from "lucide-react"
 
 import { NewSession } from "@/components/new-session"
 import { AppSettings, type SettingsTab } from "@/components/app-settings"
@@ -158,6 +158,14 @@ export function App() {
   // A message with Undo after archiving.
   const [toast, setToast] = useState<ToastInfo | null>(null)
   const toastCount = useRef(0)
+  // An archived session kept its worktrees: why, in place of the archive toast. Its ids are
+  // negative, so they never equal an archive toast's.
+  const [shownNotice, setShownNotice] = useState(0)
+  const notice = agent.worktreeNotice
+  if (notice && notice.id !== shownNotice) {
+    setShownNotice(notice.id)
+    setToast({ id: -notice.id, text: notice.text, icon: <GitBranchIcon aria-hidden /> })
+  }
   /** Archives sessions (the user is done with them) or brings them back; archiving can be undone. */
   // The session asked to open, shown in the tab and the list at once: the server confirms it only
   // once the agent has loaded it. Dropped once it has.
@@ -1024,6 +1032,8 @@ export function App() {
                     disabled={!connected}
                     onSelect={agent.selectConnector}
                     projectPicker={projectPicker("pill")}
+                    worktree={agent.worktreeMode}
+                    onWorktree={agent.setWorktree}
                   />
                 </div>
               )}

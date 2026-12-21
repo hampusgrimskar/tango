@@ -18,6 +18,7 @@ import { DEFAULT_OPTIONS_FILE, SessionOptionsStore } from "./session-options-sto
 import { SettingsStore } from "./settings-store.js"
 import { TranscriptStore } from "./transcript-store.js"
 import { ProjectStore } from "./project-store.js"
+import { removeOrphanWorktrees } from "./worktrees.js"
 import { handleTerminalSocket } from "./terminal.js"
 import { DEFAULT_CONNECTORS, type Connector } from "./connectors.js"
 import { DirectoryError, listDirectories, listFiles } from "./dirs.js"
@@ -68,6 +69,11 @@ export interface ServerOptions {
    * again), so the first session does not wait for it. Off by default (tests).
    */
   warmAgents?: boolean
+  /**
+   * Remove the worktrees no stored session uses when the server starts (worktrees.ts,
+   * removeOrphanWorktrees). Off by default (tests).
+   */
+  cleanWorktrees?: boolean
 }
 
 export interface RunningServer {
@@ -292,6 +298,18 @@ export async function startServer(
         console.error(`Could not start ${connector.name} ahead:`, error instanceof Error ? error.message : error)
       )
     }
+  }
+  // Worktrees left by a crash, or by a server that stopped before it removed them.
+  if (options.cleanWorktrees) {
+    void (async () => {
+      const used = new Set((await sessionStore.list()).flatMap((s) => (s.worktree ? [s.worktree.id] : [])))
+      const folder = (await settingsStore.get()).projectsFolder
+      const home = options.homeDir ?? os.homedir()
+      const parent =
+        folder === undefined ? projectStore.folder : folder === "~" || folder.startsWith("~/") ? path.join(home, folder.slice(1)) : folder
+      const removed = await removeOrphanWorktrees(parent, used)
+      if (removed.length > 0) console.log(`Removed ${removed.length} unused worktree(s): ${removed.join(", ")}`)
+    })().catch((error) => console.error("Could not clean up the worktrees:", error))
   }
 
   return {

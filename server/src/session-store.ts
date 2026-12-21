@@ -3,6 +3,7 @@ import path from "node:path"
 import { DATA_DIR } from "./data-dir.js"
 
 import type { ConfigOption, MessageId, Usage } from "./acp-session.js"
+import type { Worktree } from "./worktrees.js"
 
 /** Where the sessions started in Tango are kept. */
 export const DEFAULT_SESSIONS_FILE = path.join(DATA_DIR, "sessions.json")
@@ -65,6 +66,11 @@ export interface StoredSession {
    * told the conversation yet (see handover.ts). Removed once it has.
    */
   handoverFrom?: string
+  /**
+   * It works in worktrees of its project's repositories (worktrees.ts): its agent gets their
+   * folders instead of the repositories'. `cwd` stays the project's folder.
+   */
+  worktree?: Worktree
 }
 
 /** A file of a session's working set (absolute path). Older entries are plain paths: written. */
@@ -147,7 +153,7 @@ export class SessionStore {
     changes: Partial<
       Pick<
         StoredSession,
-        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "settings" | "branch" | "messageIds" | "repos" | "files" | "unread" | "archived" | "failed" | "handoverFrom"
+        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "settings" | "branch" | "messageIds" | "repos" | "files" | "unread" | "archived" | "failed" | "handoverFrom" | "worktree"
       >
     >
   ) {

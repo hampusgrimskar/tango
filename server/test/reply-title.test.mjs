@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
-import { behaviourNote, choicesNote } from "../dist/agent-socket.js"
+import { behaviourNote, choicesNote, titleNote } from "../dist/agent-socket.js"
 import { titleFromReply } from "../dist/reply-title.js"
 
 const block = (body, fence = "```") => `${fence}title\n${body}\n${fence}`
@@ -51,14 +51,24 @@ describe("choicesNote", () => {
     assert.ok(behaviourNote.endsWith("Spell out arrows and abbreviations.</tango-context>\n\n"))
   })
 
-  test("names the current title and says it may be updated", () => {
-    const note = choicesNote('Fix "the" cache\nnow')
-    assert.match(note, /The current title is "Fix 'the' cache now"; if it no longer fits, you may update it\./)
+  test("no longer carries the title instructions", () => {
+    assert.doesNotMatch(choicesNote(), /title/)
+  })
+})
+
+describe("titleNote", () => {
+  test("requires a title block while the session has no title", () => {
+    for (const title of [undefined, null, "", "<tango-context>The user reads…</tango-context>"]) {
+      const note = titleNote(title)
+      assert.match(note, /^\n\n<tango-context>This conversation has no name yet\./)
+      assert.match(note, /End your reply with a ```title block/)
+    }
   })
 
-  test("has no current title for a new or unnamed session, or one that is a hidden note", () => {
-    for (const title of [undefined, null, "", "<tango-context>The user reads…</tango-context>"]) {
-      assert.doesNotMatch(choicesNote(title), /current title/)
-    }
+  test("names the current title and allows a new one when the conversation has moved on", () => {
+    const note = titleNote('Fix "the" cache\nnow $& end')
+    assert.match(note, /This conversation is named "Fix 'the' cache now \$& end"\./)
+    assert.match(note, /no longer describes it/)
+    assert.doesNotMatch(note, /no name yet/)
   })
 })

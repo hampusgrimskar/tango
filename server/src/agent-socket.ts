@@ -186,10 +186,12 @@ import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type Proje
  *   (a "prompt" sent while the session replies is queued; it goes out when the reply ends)
  *   { type: "remove_queued", id }              take a queued message back out (handled at once)
  *   { type: "set_choices", enabled }           whether prompts of this connection tell the agent
- *                                              about the blocks the app turns into buttons, fields
- *                                              and a title: ```choices, ```input, ```replies,
- *                                              ```title (choicesNote; off until the UI turns it on).
- *                                              A reply's ```title block names the session when its
+ *                                              about the blocks the app turns into buttons and
+ *                                              fields: ```choices, ```input, ```replies
+ *                                              (choicesNote; off until the UI turns it on).
+ *                                              Every prompt also asks for a ```title block (titleNote,
+ *                                              whatever this is set to). A reply's ```title block
+ *                                              names the session when its
  *                                              turn ends (unless the user renamed it): "sessions"
  *   { type: "set_auto_approve", kinds, mcp }   permission requests Tango answers itself with the
  *                                              agent's "allow once": kinds = tool kinds ("read",
@@ -491,24 +493,30 @@ export function commitNote(commits: MadeCommit[]) {
 
 /**
  * Put before every prompt while the UI shows the agent's blocks (web/src/lib/reply-blocks.ts):
- * ```choices (pick between options), ```input (a value), ```replies (quick answers) and ```title
- * (the conversation's name, stored by `titleFromReply`; the note names the current title, so the
- * agent can tell when it no longer fits); it also asks for the `description` of shell commands
- * (`summarizeToolCall`, tool-calls.ts). Sent each time, not once, so it stays in view in long
- * sessions and after the agent compacts its history. Hidden in replayed history like folderNote.
- * The text is in server/prompts/interactive-replies.md.
+ * ```choices (pick between options), ```input (a value) and ```replies (quick answers). Sent each
+ * time, not once, so it stays in view in long sessions and after the agent compacts its history.
+ * Hidden in replayed history like folderNote. The text is in server/prompts/interactive-replies.md.
+ * The conversation's name has a note of its own, `titleNote`.
  */
-export function choicesNote(currentTitle?: string | null) {
+export function choicesNote() {
+  return INTERACTIVE_NOTE + "\n\n"
+}
+
+/**
+ * Put after the user's text of every prompt (not before a slash command), whether or not
+ * interactive replies are on: the last thing the agent reads. Without a title it requires a
+ * ```title block in the reply (server/prompts/title-new.md); with one it names it and allows a new
+ * one when the topic changed (title-current.md). `titleFromReply` stores the block. Hidden in
+ * replayed history (the trailing notes of handover.ts, search.ts and web/src/lib/agent.ts).
+ */
+export function titleNote(currentTitle?: string | null) {
   // One line; not the hidden notes some old titles start with.
   const current = /<(tango|my-code)-context>/.test(currentTitle ?? "")
     ? null
     : currentTitle?.replace(/\s+/g, " ").replace(/"/g, "'").trim()
-  // Without a title the line that names it is left out. A function, so "$" in a title is not
-  // read as a replacement pattern.
-  const note = current
-    ? INTERACTIVE_NOTE.replace("{{title}}", () => current)
-    : INTERACTIVE_NOTE.replace(/^.*\{\{title\}\}.*\n/m, "")
-  return note + "\n\n"
+  // A function, so "$" in a title is not read as a replacement pattern.
+  const note = current ? TITLE_CURRENT_NOTE.replace("{{title}}", () => current) : TITLE_NEW_NOTE
+  return "\n\n" + note
 }
 
 /**
@@ -522,6 +530,8 @@ const readNote = (name: string) =>
     .trimEnd()
 
 const INTERACTIVE_NOTE = readNote("interactive-replies.md")
+const TITLE_NEW_NOTE = readNote("title-new.md")
+const TITLE_CURRENT_NOTE = readNote("title-current.md")
 
 /** How the agent should behave (the writing rules), with every prompt; server/prompts/behaviour.md. */
 export const behaviourNote = readNote("behaviour.md") + "\n\n"
@@ -1783,16 +1793,19 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
           // Commits of the user, told to this session only (a new one never saw those changes).
           const commits = pendingCommits?.session === active ? pendingCommits.commits : []
           pendingCommits = null
-          const stored = choices ? await sessionStore.get(active.connector.id, active.id) : undefined
+          const stored = await sessionStore.get(active.connector.id, active.id)
+          // Not before a slash command, which must start the prompt (and end with its own text).
+          const isCommand = next.text.startsWith("/")
           stopReason = await active.prompt(
             (handover ?? "") +
-              (choices ? choicesNote(stored?.title) : "") +
+              (choices ? choicesNote() : "") +
               (note ? folderNote(note) : "") +
               (folders ? foldersNote(folders) : "") +
               (commits.length > 0 ? commitNote(commits) : "") +
               // Not before a slash command, which must start the prompt.
-              (next.text.startsWith("/") ? "" : behaviourNote + (slot.ownFolder ? projectNote : "")) +
-              next.text,
+              (isCommand ? "" : behaviourNote + (slot.ownFolder ? projectNote : "")) +
+              next.text +
+              (isCommand ? "" : titleNote(stored?.title)),
             next.images
           )
           if (handover !== null && slot.handoverNote === handover) {

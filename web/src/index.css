@@ -7,6 +7,9 @@
 /* The Rounded themes: the tabs and what they show are one rounded island, with small gaps to the
    sessions, the right bar and the window's edges (components/theme-provider.tsx). */
 @custom-variant islands (&:is(.islands *));
+/* The glass themes (Tango Deep Space, Abyss, Heaven; ids start with tango-): translucent panels over a
+   gradient, where states are white overlays. */
+@custom-variant ambient (&:is(html[class*="theme-tango-"] *));
 
 @theme inline {
     --font-heading: var(--font-sans);
@@ -71,6 +74,16 @@
     --color-tg-attention: var(--tg-attention);
     --color-tg-attention-bg: var(--tg-attention-bg);
     --color-tg-attention-text: var(--tg-attention-text);
+    --color-tg-secondary: var(--tg-secondary);
+    --color-tg-side: var(--tg-side);
+    --color-tg-bar: var(--tg-bar);
+    --color-tg-root: var(--tg-root);
+    --color-tg-row-selected: var(--tg-row-selected);
+    --color-tg-nav-hover: var(--tg-nav-hover);
+    --color-tg-side-selected: var(--tg-side-selected);
+    --color-tg-side-hover: var(--tg-side-hover);
+    --color-tg-nav: var(--tg-nav);
+    --color-tg-side-head: var(--tg-side-head);
     --color-tg-star: var(--tg-star);
     --color-tg-scrim: var(--tg-scrim);
     --color-tg-brand-amber: var(--tg-brand-amber);
@@ -131,10 +144,31 @@
     --tg-diff-del-bg: color-mix(in srgb, var(--tg-diff-del) 12%, transparent);  /* removed lines */
 
     /* Amber: "the agent waits for you" (dots, approval borders, the title and dock badge), the
-       "done while away" dot, the Outline's turn markers and the second lane of the commit graph. */
+       "done while away" dot. */
     --tg-attention: #E08E1F;
     --tg-attention-bg: rgba(224, 142, 31, 0.12);
     --tg-attention-text: #9A5B00;
+
+    /* The side panel's body: the main background, translucent in the glass themes. */
+    --tg-side: var(--tg-bg);
+    /* The status bar and the window's own layer under everything: the sidebar's colour. The sessions
+       column and the side panel's tab row have none of their own, unless a theme gives them one
+       (Tango Heaven, where each area has its own translucent layer). */
+    --tg-bar: var(--tg-panel);
+    --tg-root: var(--tg-panel);
+    /* The sessions list's rows: the open one, and hover or an open menu. Overlays in the glass themes. */
+    --tg-row-selected: var(--tg-row-active);
+    --tg-nav-hover: var(--tg-row-active);
+    /* The side panel's rows (files, changes, commits, outline): the open one, and hover. */
+    --tg-side-selected: var(--tg-bubble);
+    --tg-side-hover: var(--tg-bubble);
+    --tg-nav: transparent;
+    --tg-side-head: transparent;
+
+    /* A second hue for decoration that is not a status: the commit graph's second lane and the
+       Outline's turn markers. Light and Dark use the logo's amber, as before; the other themes set their
+       own, apart from attention, which means "needs you" only. */
+    --tg-secondary: var(--tg-attention);  /* Light and Dark: the logo's amber */
 
     /* Favourite stars (model and agent pickers, settings), in their own amber. */
     --tg-star: #FBBF24;
@@ -177,7 +211,7 @@
 
     /* The lanes of the commit graph (components/commit-graph.tsx), from the palette above. */
     --tg-graph-1: var(--tg-accent);
-    --tg-graph-2: var(--tg-attention);
+    --tg-graph-2: var(--tg-secondary);
     --tg-graph-3: var(--tg-text-muted);
     --tg-graph-4: var(--tg-accent-text);
     --tg-graph-5: var(--tg-text-faint);
@@ -292,6 +326,7 @@
     --tg-accent-border: rgba(74, 136, 199, 0.5);
     --tg-accent-text: #79a9db;
     --tg-diff-del: #ff6b68;
+    --tg-secondary: #9876aa;
     --tg-term-bg: #2b2b2b;
 
     --card: #313335;
@@ -300,6 +335,343 @@
     --sidebar-border: #323232;
     --ring: var(--tg-accent);
     --sidebar-ring: var(--tg-accent);
+}
+
+/* Extra themes (lib/themes.ts). Each `.theme-<id>` sets the base colours; `.themed` (after them,
+   same specificity) derives the neutrals from text and background, so a palette stays short. The
+   light or dark class is set with them, so `dark:` styles and the diff tokens still apply. */
+.theme-soft-dark {
+    --tg-bg: #25272c; --tg-chrome: #1f2125; --tg-panel: #212328;
+    --tg-text: #cdd0d6; --tg-text-muted: #a3a8b2; --tg-text-faint: #80858f;
+    --tg-accent: #17808a; --tg-on-accent: #ffffff; --tg-accent-text: #6cc3cb;
+    --tg-diff-add: #8cc38a; --tg-diff-del: #e58383;
+    --tg-attention: #e5a94e; --tg-attention-text: #e8b66b;
+    --tg-secondary: #b39ddb;
+}
+.theme-petrol-dimmed {
+    --tg-bg: #172123; --tg-chrome: #121b1d; --tg-panel: #141e20;
+    --tg-text: #d3dddd; --tg-text-muted: #94a6a7; --tg-text-faint: #7a8b8d;
+    --tg-accent: #0e7c86; --tg-on-accent: #ffffff; --tg-accent-text: #6fc9d1;
+    --tg-diff-add: #8dc47a; --tg-diff-del: #e67a7a;
+    --tg-attention: #e8a94b; --tg-attention-text: #eab463;
+    --tg-secondary: #b49be0;
+}
+.theme-nord {
+    --tg-bg: #2e3440; --tg-chrome: #272c36; --tg-panel: #2b303b;
+    --tg-text: #d8dee9; --tg-text-muted: #adb7c9; --tg-text-faint: #8791a5;
+    --tg-accent: #88c0d0; --tg-on-accent: #2e3440; --tg-accent-text: #88c0d0;
+    --tg-diff-add: #a3be8c; --tg-diff-del: #e0838c;
+    --tg-attention: #ebcb8b; --tg-attention-text: #ebcb8b;
+    --tg-secondary: #bf94b8;
+}
+.theme-catppuccin-latte {
+    --tg-bg: #eff1f5; --tg-chrome: #dce0e8; --tg-panel: #e6e9ef;
+    --tg-text: #4c4f69; --tg-text-muted: #5c5f77; --tg-text-faint: #7c7f93;
+    --tg-accent: #8839ef; --tg-on-accent: #ffffff; --tg-accent-text: #7a2fdc;
+    --tg-diff-add: #2e7d1e; --tg-diff-del: #d20f39;
+    --tg-attention: #df8e1d; --tg-attention-text: #8c5a0a;
+    --tg-secondary: #1a5fe0;
+}
+.theme-catppuccin-frappe {
+    --tg-bg: #303446; --tg-chrome: #232634; --tg-panel: #292c3c;
+    --tg-text: #c6d0f5; --tg-text-muted: #b0b8d9; --tg-text-faint: #8a92b0;
+    --tg-accent: #ca9ee6; --tg-on-accent: #232634; --tg-accent-text: #ca9ee6;
+    --tg-diff-add: #a6d189; --tg-diff-del: #e78284;
+    --tg-attention: #ef9f76; --tg-attention-text: #ef9f76;
+    --tg-secondary: #8caaee;
+}
+.theme-catppuccin-macchiato {
+    --tg-bg: #24273a; --tg-chrome: #181926; --tg-panel: #1e2030;
+    --tg-text: #cad3f5; --tg-text-muted: #a5adcb; --tg-text-faint: #8a91ad;
+    --tg-accent: #c6a0f6; --tg-on-accent: #181926; --tg-accent-text: #c6a0f6;
+    --tg-diff-add: #a6da95; --tg-diff-del: #ed8796;
+    --tg-attention: #f5a97f; --tg-attention-text: #f5a97f;
+    --tg-secondary: #8aadf4;
+}
+.theme-catppuccin-mocha {
+    --tg-bg: #1e1e2e; --tg-chrome: #11111b; --tg-panel: #181825;
+    --tg-text: #cdd6f4; --tg-text-muted: #a6adc8; --tg-text-faint: #8a8fa8;
+    --tg-accent: #cba6f7; --tg-on-accent: #11111b; --tg-accent-text: #cba6f7;
+    --tg-diff-add: #a6e3a1; --tg-diff-del: #f38ba8;
+    --tg-attention: #fab387; --tg-attention-text: #fab387;
+    --tg-secondary: #89b4fa;
+}
+.theme-paper {
+    --tg-bg: #fbf8f1; --tg-chrome: #efe9db; --tg-panel: #f5f1e7;
+    --tg-text: #2b2a27; --tg-text-muted: #5f5b52; --tg-text-faint: #857f73;
+    --tg-accent: #0e7c86; --tg-on-accent: #ffffff; --tg-accent-text: #0b6770;
+    --tg-diff-add: #3b7d22; --tg-diff-del: #b93a3a;
+    --tg-attention: #d98a1c; --tg-attention-text: #8f5600;
+    --tg-secondary: #7b5fb8;
+}
+.theme-rose-pine {
+    --tg-bg: #191724; --tg-chrome: #14121d; --tg-panel: #1f1d2e;
+    --tg-text: #e0def4; --tg-text-muted: #a09cbb; --tg-text-faint: #857fa0;
+    --tg-accent: #ebbcba; --tg-on-accent: #191724; --tg-accent-text: #ebbcba;
+    --tg-diff-add: #9ccfd8; --tg-diff-del: #eb6f92;
+    --tg-attention: #f6c177; --tg-attention-text: #f6c177;
+    --tg-secondary: #c4a7e7;
+}
+.theme-one-dark {
+    --tg-bg: #282c34; --tg-chrome: #21252b; --tg-panel: #21252b;
+    --tg-text: #abb2bf; --tg-text-muted: #9ca4b2; --tg-text-faint: #7d8492;
+    --tg-accent: #61afef; --tg-on-accent: #21252b; --tg-accent-text: #61afef;
+    --tg-diff-add: #98c379; --tg-diff-del: #e06c75;
+    --tg-attention: #e5c07b; --tg-attention-text: #e5c07b;
+    --tg-secondary: #c678dd;
+}
+.theme-monokai-pro {
+    --tg-bg: #2d2a2e; --tg-chrome: #221f22; --tg-panel: #272428;
+    --tg-text: #fcfcfa; --tg-text-muted: #c1c0c0; --tg-text-faint: #939293;
+    --tg-accent: #78dce8; --tg-on-accent: #221f22; --tg-accent-text: #78dce8;
+    --tg-diff-add: #a9dc76; --tg-diff-del: #ff6188;
+    --tg-attention: #fc9867; --tg-attention-text: #fc9867;
+    --tg-secondary: #ab9df2;
+}
+.theme-ayu-mirage {
+    --tg-bg: #1f2430; --tg-chrome: #1a1f29; --tg-panel: #232834;
+    --tg-text: #cccac2; --tg-text-muted: #9ca3b1; --tg-text-faint: #7f8898;
+    --tg-accent: #ffcc66; --tg-on-accent: #1f2430; --tg-accent-text: #ffcc66;
+    --tg-diff-add: #87d96c; --tg-diff-del: #f28779;
+    --tg-attention: #ff8f40; --tg-attention-text: #ff8f40;
+    --tg-secondary: #73d0ff;
+}
+.theme-github-light {
+    --tg-bg: #ffffff; --tg-chrome: #f6f8fa; --tg-panel: #f6f8fa;
+    --tg-text: #1f2328; --tg-text-muted: #59636e; --tg-text-faint: #6e7781;
+    --tg-accent: #0969da; --tg-on-accent: #ffffff; --tg-accent-text: #0969da;
+    --tg-diff-add: #1a7f37; --tg-diff-del: #cf222e;
+    --tg-attention: #bf8700; --tg-attention-text: #7d4e00;
+    --tg-secondary: #8250df;
+}
+.theme-github-dark {
+    --tg-bg: #0d1117; --tg-chrome: #010409; --tg-panel: #161b22;
+    --tg-text: #e6edf3; --tg-text-muted: #9198a1; --tg-text-faint: #7d8590;
+    --tg-accent: #1f6feb; --tg-on-accent: #ffffff; --tg-accent-text: #4493f8;
+    --tg-diff-add: #3fb950; --tg-diff-del: #f85149;
+    --tg-attention: #d29922; --tg-attention-text: #e3b341;
+    --tg-secondary: #a371f7;
+}
+/* The glass themes (Tango Deep Space, Tango Abyss, Tango Heaven): the app paints its own colour gradient on <html> and the
+   panels are translucent over it, so it shows through the sidebar, the side panel and the bars.
+   It does not follow what is behind the window. The main area is mostly opaque for reading;
+   menus and dialogs are opaque. Light and dark both use the logo's teal and amber. */
+.theme-tango-deep-space {
+    /* Built like the light one: every area has its own translucent layer and nothing lies under
+       them, neutrals are white at low alpha, and the colour comes from the gradient. Totals: title
+       bar, sessions, status bar and side panel all 0.40 in the same colour so they read as one frame, main area 0.88. */
+    --tg-root: transparent;
+    --tg-row-selected: rgba(255, 255, 255, 0.08);
+    --tg-nav-hover: rgba(255, 255, 255, 0.05);
+    --tg-side-selected: rgba(255, 255, 255, 0.08);
+    --tg-side-hover: rgba(255, 255, 255, 0.05);
+    --tg-bg: rgba(12, 15, 19, 0.88);
+    --tg-chrome: rgba(8, 12, 18, 0.4);
+    --tg-panel: rgba(8, 12, 18, 0.4);
+    --tg-nav: rgba(8, 12, 18, 0.4);
+    --tg-bar: rgba(8, 12, 18, 0.4);
+    --tg-side: rgba(8, 12, 18, 0.4);
+    --tg-side-head: rgba(8, 12, 18, 0.4);
+    --tg-line: rgba(255, 255, 255, 0.09);
+    --tg-line-subtle: rgba(255, 255, 255, 0.06);
+    --tg-field-border: rgba(255, 255, 255, 0.16);
+    --tg-bubble: rgba(255, 255, 255, 0.06);
+    --tg-pill: rgba(255, 255, 255, 0.09);
+    --tg-row-active: rgba(255, 255, 255, 0.07);
+    --tg-text: #e8ecf0; --tg-text-2: #cfd5dc; --tg-text-muted: #b2bac4;
+    /* Faint text is as strong as muted text on the translucent panels. */
+    --tg-text-faint: #aab2bc;
+    --tg-icon-idle: #6b7580; --tg-icon-quiet: #7c8794;
+    --tg-accent: #17808a; --tg-accent-hover: #1a8f9a; --tg-on-accent: #ffffff; --tg-accent-text: #4cc9d3;
+    --tg-diff-add: #7fd18b; --tg-diff-del: #f27a73;
+    --tg-attention: #f2a541; --tg-attention-text: #f5b866;
+    --tg-secondary: var(--tg-attention);
+    --tg-scrim: rgba(0, 0, 0, 0.5);
+    --popover: #12171d; --card: #10151a;
+    /* Blobs as radial gradients, centre and size in % of the window: blue down the left, purple
+       top right, orange bottom right, teal along the bottom. */
+    background-color: #060a10;
+    background-image:
+        radial-gradient(40% 58% at 88% 6%, rgba(126, 60, 196, 0.5), transparent 100%),
+        radial-gradient(38% 52% at 95% 95%, rgba(228, 104, 34, 0.5), transparent 100%),
+        radial-gradient(36% 40% at 38% 104%, rgba(18, 152, 158, 0.45), transparent 100%),
+        radial-gradient(42% 85% at 6% 55%, rgba(36, 92, 198, 0.48), transparent 100%),
+        radial-gradient(36% 32% at 20% -4%, rgba(40, 92, 200, 0.28), transparent 100%);
+    background-attachment: fixed;
+}
+/* "Reduce transparency": solid dark. */
+@media (prefers-reduced-transparency: reduce) {
+    .theme-tango-deep-space {
+        --tg-bg: #0f1318; --tg-chrome: #0a0d12; --tg-panel: #0c1016; --tg-root: #0c1016; --tg-nav: transparent;
+        --tg-side: transparent; --tg-side-head: transparent; --tg-bar: #0c1016;
+        --tg-line: #222a33; --tg-line-subtle: #1a2027; --tg-field-border: #2c3641;
+        --tg-bubble: #181e25; --tg-pill: #202832; --tg-row-active: #1c232b;
+        background-image: none;
+        background-color: #0f1318;
+    }
+    .theme-tango-deep-space :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side),
+    .theme-tango-abyss :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side) {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+}
+.theme-tango-abyss {
+    /* Tango Night's text and accent over four blurred blobs on a near-black petrol base (the blobs as
+       radial gradients, centre and size in % of the window, radii x1.3 for the blur's spread). Each area
+       has its own translucent layer and nothing lies under them, so these alphas are the totals:
+       title bar 0.50, sessions and status bar 0.58, side panel 0.64, main area 0.92. Neutrals are white
+       at low alpha. The second hue (graph lane, Outline markers) is the amber too. */
+    --tg-root: transparent;
+    --tg-bg: rgba(20, 27, 30, 0.92);
+    --tg-chrome: rgba(15, 21, 23, 0.5);
+    --tg-panel: rgba(17, 23, 26, 0.58);
+    --tg-nav: rgba(17, 23, 26, 0.58);
+    --tg-bar: rgba(17, 23, 26, 0.58);
+    --tg-side: rgba(17, 23, 26, 0.64);
+    --tg-side-head: rgba(17, 23, 26, 0.64);
+    --tg-row-selected: rgba(255, 255, 255, 0.08);
+    --tg-nav-hover: rgba(255, 255, 255, 0.05);
+    --tg-side-selected: rgba(255, 255, 255, 0.08);
+    --tg-side-hover: rgba(255, 255, 255, 0.05);
+    --tg-line: rgba(255, 255, 255, 0.08);
+    --tg-line-subtle: rgba(255, 255, 255, 0.06);
+    --tg-field-border: rgba(255, 255, 255, 0.1);
+    --tg-bubble: rgba(255, 255, 255, 0.06);
+    --tg-pill: rgba(255, 255, 255, 0.09);
+    --tg-row-active: rgba(255, 255, 255, 0.07);
+    --tg-text: #e8e0d2; --tg-text-2: #c7bfb2; --tg-text-muted: #a0978a;
+    /* Faint text is as strong as muted text on glass. */
+    --tg-text-faint: #a0978a;
+    --tg-icon-idle: #5d6c70; --tg-icon-quiet: #6b7a7e;
+    --tg-accent: #1fa9b4; --tg-accent-hover: #2ab9c4; --tg-on-accent: #0b1f22; --tg-accent-text: #3fc4ce;
+    --tg-diff-add: #8cc084; --tg-diff-del: #e2735f;
+    --tg-attention: #f2a541; --tg-attention-text: #f5b866;
+    --tg-secondary: var(--tg-attention);
+    --tg-scrim: rgba(0, 0, 0, 0.55);
+    --popover: #141b1e; --card: #141b1e;
+    background-color: #0c1214;
+    background-image:
+        radial-gradient(23% 34% at 29% 73.5%, rgba(31, 169, 180, 0.35), transparent 100%),
+        radial-gradient(30% 38% at 93% 91%, rgba(242, 165, 65, 0.45), transparent 100%),
+        radial-gradient(25% 36% at 87.5% 10%, rgba(18, 64, 74, 0.9), transparent 100%),
+        radial-gradient(37% 51% at 14.5% 19%, rgba(14, 124, 134, 0.9), transparent 100%);
+    background-attachment: fixed;
+}
+/* Inputs on the glass: a faint white fill, not the main area's colour. Not the prompt box's textarea,
+   whose box also holds the toolbar below it. */
+.theme-tango-abyss textarea[aria-label="Commit message"],
+.theme-tango-abyss input:is(:not([type]), [type="text"], [type="search"]) {
+    background-color: rgba(255, 255, 255, 0.06);
+}
+/* "Reduce transparency": solid Tango Night. */
+@media (prefers-reduced-transparency: reduce) {
+    .theme-tango-abyss {
+        --tg-bg: #141b1e; --tg-chrome: #0f1517; --tg-panel: #11171a; --tg-root: #11171a; --tg-nav: transparent;
+        --tg-side: transparent; --tg-side-head: transparent; --tg-bar: #11171a;
+        --tg-line: #263236; --tg-line-subtle: #1e282c; --tg-field-border: #2f3c40;
+        --tg-bubble: #1c2529; --tg-pill: #263236; --tg-row-active: #1c2529;
+        background-image: none;
+        background-color: #141b1e;
+    }
+    .theme-tango-abyss textarea[aria-label="Commit message"],
+    .theme-tango-abyss input:is(:not([type]), [type="text"], [type="search"]) {
+        background-color: transparent;
+    }
+}
+.theme-tango-heaven {
+    /* Tango Day's text and accent colours. Each area has its own translucent layer and nothing
+       lies under them (the window's own layer is transparent), so these alphas are the totals:
+       title bar 0.45, sessions and status bar 0.50, side panel 0.58, main area 0.93. Neutrals are
+       black at low alpha instead of opaque greys. */
+    --tg-root: transparent;
+    --tg-row-selected: rgba(255, 255, 255, 0.55);
+    --tg-nav-hover: rgba(255, 255, 255, 0.3);
+    --tg-side-selected: rgba(255, 255, 255, 0.55);
+    --tg-side-hover: rgba(255, 255, 255, 0.3);
+    --tg-bg: rgba(250, 247, 241, 0.93);
+    --tg-chrome: rgba(241, 236, 226, 0.45);
+    --tg-panel: rgba(245, 241, 233, 0.5);
+    --tg-nav: rgba(245, 241, 233, 0.5);
+    --tg-bar: rgba(245, 241, 233, 0.5);
+    --tg-side: rgba(245, 241, 233, 0.58);
+    --tg-side-head: rgba(245, 241, 233, 0.58);
+    --tg-line: rgba(0, 0, 0, 0.08);
+    --tg-line-subtle: rgba(0, 0, 0, 0.06);
+    --tg-field-border: rgba(0, 0, 0, 0.14);
+    --tg-bubble: rgba(0, 0, 0, 0.05);
+    --tg-pill: rgba(0, 0, 0, 0.06);
+    --tg-row-active: rgba(0, 0, 0, 0.07);
+    --tg-text: #1e2426; --tg-text-2: #3e4548; --tg-text-muted: #646a6c;
+    /* Faint text is as strong as muted text on the translucent panels. */
+    --tg-text-faint: #646a6c;
+    --tg-icon-idle: #b5ae9f; --tg-icon-quiet: #c5beb0;
+    --tg-accent: #0e7c86; --tg-accent-hover: #0b6a73; --tg-on-accent: #ffffff; --tg-accent-text: #0b6770;
+    --tg-diff-add: #4e7d2e; --tg-diff-del: #b8452e;
+    --tg-attention: #c9801a; --tg-attention-text: #8a5300;
+    --tg-secondary: var(--tg-attention);
+    --popover: #fbf9f4; --card: #fbf9f4;
+    /* One fixed layer of four blurred blobs on a paper base (ellipses as radial gradients that fade
+       out; the spec's blur(110px) ellipses, their centre and size in % of the window, radii x1.3
+       for the blur's spread). */
+    background-color: #f2ede4;
+    background-image:
+        radial-gradient(37% 51% at 87.5% 10%, rgba(215, 236, 234, 0.8), transparent 100%),
+        radial-gradient(29% 39% at 94% 90%, rgba(246, 201, 138, 0.6), transparent 100%),
+        radial-gradient(23% 34% at 29% 75.5%, rgba(191, 230, 226, 0.6), transparent 100%),
+        radial-gradient(37% 51% at 14.5% 19%, rgba(143, 211, 216, 0.75), transparent 100%);
+    background-attachment: fixed;
+}
+/* Frosted glass behind the title bar, the sessions column, the status bar and the side panel (not the
+   main area). */
+.theme-tango-heaven :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side),
+.theme-tango-deep-space :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side) {
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    backdrop-filter: blur(28px) saturate(160%);
+}
+.theme-tango-abyss :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side) {
+    -webkit-backdrop-filter: blur(28px) saturate(150%);
+    backdrop-filter: blur(28px) saturate(150%);
+}
+/* "Reduce transparency": solid Tango Day. */
+@media (prefers-reduced-transparency: reduce) {
+    .theme-tango-heaven {
+        --tg-bg: #faf7f1; --tg-chrome: #f1ece2; --tg-panel: #f5f1e9; --tg-root: #f5f1e9; --tg-nav: transparent; --tg-side: transparent; --tg-side-head: transparent; --tg-bar: #f5f1e9;
+        --tg-line: #e3dccf; --tg-line-subtle: #ece6da; --tg-field-border: #d9d1c2;
+        --tg-bubble: #efeae0; --tg-pill: #ece6da; --tg-row-active: #eae4d8;
+        background-image: none;
+        background-color: #faf7f1;
+    }
+    .theme-tango-heaven :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side) {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+}
+/* The gradient is on <html>, so the page behind the panels must not paint over it. The terminal
+   stays opaque. */
+html[class*="theme-tango-"] body { background: transparent; }
+.dark.themed.theme-tango-deep-space { --tg-term-bg: #0c0f13; }
+.dark.themed.theme-tango-abyss { --tg-term-bg: #070d10; }
+
+/* The terminal stays dark; a dark theme's terminal uses its own background. */
+.dark.themed {
+    --tg-term-bg: var(--tg-bg);
+    --tg-term-selection: color-mix(in srgb, var(--tg-text) 18%, var(--tg-bg));
+}
+.themed {
+    --tg-line: color-mix(in srgb, var(--tg-text) 14%, var(--tg-bg));
+    --tg-line-subtle: color-mix(in srgb, var(--tg-text) 9%, var(--tg-bg));
+    --tg-field-border: color-mix(in srgb, var(--tg-text) 20%, var(--tg-bg));
+    --tg-bubble: color-mix(in srgb, var(--tg-text) 7%, var(--tg-bg));
+    --tg-pill: color-mix(in srgb, var(--tg-text) 12%, var(--tg-bg));
+    --tg-row-active: color-mix(in srgb, var(--tg-text) 10%, var(--tg-bg));
+    --tg-text-2: color-mix(in srgb, var(--tg-text) 85%, var(--tg-bg));
+    --tg-icon-idle: color-mix(in srgb, var(--tg-text) 30%, var(--tg-bg));
+    --tg-icon-quiet: color-mix(in srgb, var(--tg-text) 28%, var(--tg-bg));
+    --tg-accent-hover: color-mix(in srgb, var(--tg-accent) 88%, var(--tg-bg));
+    --tg-accent-bg: color-mix(in srgb, var(--tg-accent) 14%, transparent);
+    --tg-accent-border: color-mix(in srgb, var(--tg-accent) 40%, transparent);
+    --tg-attention-bg: color-mix(in srgb, var(--tg-attention) 14%, transparent);
+    --ring: var(--tg-text-faint);
 }
 
 @layer base {

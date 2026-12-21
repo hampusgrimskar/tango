@@ -374,7 +374,7 @@ export function OutlinePanel({ nav }: { nav: ConversationNav }) {
   return (
     <section
       aria-label="Outline"
-      className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-background"
+      className="flex h-full w-full min-w-0 flex-col overflow-hidden"
     >
       <header className="flex items-center justify-between gap-2 border-b py-1.5 pr-1 pl-3">
         <h2 className="flex items-center gap-2 font-medium">
@@ -399,7 +399,7 @@ export function OutlinePanel({ nav }: { nav: ConversationNav }) {
             // did (edited files) is in its words below.
             const tone = turn.noReply
               ? "border-destructive data-current:bg-destructive"
-              : "border-tg-attention data-current:bg-tg-attention"
+              : "border-tg-secondary data-current:bg-tg-secondary"
             return (
               <li key={index} className="relative">
                 {/* The line through the circles: from this circle down to the next one. */}
@@ -417,8 +417,8 @@ export function OutlinePanel({ nav }: { nav: ConversationNav }) {
                     if (event.detail > 0) event.currentTarget.blur()
                   }}
                   className={cn(
-                    "group mx-1.5 flex w-[calc(100%-0.75rem)] items-start gap-3 rounded-md px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
-                    isCurrent && "bg-muted"
+                    "group mx-1.5 flex w-[calc(100%-0.75rem)] items-start gap-3 rounded-md px-2 py-1.5 text-left outline-none hover:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-ring/50",
+                    isCurrent && "bg-tg-side-selected"
                   )}
                 >
                   <span

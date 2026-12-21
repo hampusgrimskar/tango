@@ -132,8 +132,8 @@ function FileRow({
         onClick={() => onOpen(false)}
         onDoubleClick={() => onOpen(true)}
         className={cn(
-          "flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
-          shown && "bg-muted",
+          "flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left outline-none hover:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-ring/50",
+          shown && "bg-tg-side-selected",
           touchedAt !== undefined && "change-flash"
         )}
       >
@@ -341,7 +341,7 @@ export function ChangesPanel({
   const bothOpen = (isOpen("changes") || isOpen("stash")) && isOpen("history")
 
   return (
-    <section aria-label="Git" className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-background">
+    <section aria-label="Git" className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b py-1 pr-1 pl-1.5">
         <div className="flex min-w-0 items-center gap-2">{repo}</div>
         <div className="ml-auto flex items-center gap-0.5">

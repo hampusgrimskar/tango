@@ -107,8 +107,8 @@ export function StashTab({
                   setConfirmDrop(null)
                 }}
                 className={cn(
-                  "flex w-full min-w-0 flex-col rounded-md px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
-                  isSelected && "bg-muted"
+                  "flex w-full min-w-0 flex-col rounded-md px-2 py-1 text-left outline-none hover:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-ring/50",
+                  isSelected && "bg-tg-side-selected"
                 )}
               >
                 <span className={cn("truncate", isSelected && "font-medium")}>

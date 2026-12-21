@@ -486,7 +486,7 @@ export function FilesPanel({ roots, listings, onList, files, repos, onOpen, show
   const item = target ? items.find((i) => i.path === target.path) : undefined
 
   return (
-    <section aria-label="Files" className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-background">
+    <section aria-label="Files" className="flex h-full w-full min-w-0 flex-col overflow-hidden">
       <header className="flex items-center gap-2 border-b py-1 pr-1 pl-3">
         <span className="font-medium">Files</span>
         <Button
@@ -761,8 +761,8 @@ function Row({
         onClick={() => (folder ? folder.onToggle() : onOpen?.(false))}
         onDoubleClick={() => (folder ? undefined : onOpen?.(true))}
         className={cn(
-          "flex h-8 w-full min-w-0 items-center gap-1 pr-2 text-left outline-none hover:bg-muted focus:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
-          selected && "bg-muted",
+          "flex h-8 w-full min-w-0 items-center gap-1 pr-2 text-left outline-none hover:bg-tg-side-hover focus:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
+          selected && "bg-tg-side-selected",
           root && "font-medium"
         )}
         style={{ paddingLeft: 8 + depth * 14 }}

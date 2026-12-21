@@ -2,6 +2,7 @@ import * as React from "react"
 
 import { actionForEvent, hasCommandModifier, isEditableTarget, resolveKeybinds } from "@/lib/keybinds"
 import { getSetting, setSetting, useSetting } from "@/lib/settings"
+import { extraTheme, type ExtraThemeId } from "@/lib/themes"
 
 /**
  * "rounded-*": the same colours, with the main area as a rounded island (`islands:` in CSS).
@@ -15,10 +16,13 @@ export type Theme =
   | "rounded-light"
   | "darcula"
   | "rounded-darcula"
+  | ExtraThemeId
 type ResolvedTheme = "dark" | "light"
 
 /** The light or dark base of a theme other than "system". */
 function baseOf(theme: Exclude<Theme, "system">): ResolvedTheme {
+  const extra = extraTheme(theme)
+  if (extra) return extra.base
   return theme === "light" || theme === "rounded-light" ? "light" : "dark"
 }
 
@@ -90,6 +94,17 @@ export function ThemeProvider({
       root.classList.add(resolvedTheme)
       root.classList.toggle("islands", nextTheme.startsWith("rounded-"))
       root.classList.toggle("darcula", nextTheme.endsWith("darcula"))
+      // An extra theme (lib/themes.ts): `themed` derives the tokens, `theme-<id>` has the palette.
+      // "System" (also the first launch, with no theme stored) is Tango Heaven by day and Tango Abyss by night.
+      const extraId =
+        nextTheme === "system"
+          ? resolvedTheme === "dark"
+            ? "tango-abyss"
+            : "tango-heaven"
+          : extraTheme(nextTheme)?.id
+      for (const name of [...root.classList]) if (name.startsWith("theme-")) root.classList.remove(name)
+      root.classList.toggle("themed", extraId !== undefined)
+      if (extraId) root.classList.add(`theme-${extraId}`)
 
       if (restoreTransitions) {
         restoreTransitions()
@@ -130,8 +145,11 @@ export function ThemeProvider({
       }
 
       const currentTheme = getSetting("theme") ?? defaultTheme
+      const extra = extraTheme(currentTheme)
       const nextTheme: Theme =
-        currentTheme === "rounded-dark" || currentTheme === "rounded-darcula"
+        extra
+          ? extra.base === "dark" ? "light" : "dark"
+          : currentTheme === "rounded-dark" || currentTheme === "rounded-darcula"
           ? "rounded-light"
           : currentTheme === "rounded-light"
             ? "rounded-dark"

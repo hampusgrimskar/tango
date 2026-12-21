@@ -61,6 +61,7 @@ async function startAppServer(token: string) {
     staticDir: path.resolve(import.meta.dirname, "../../web/dist"),
     token,
     warmAgents: true,
+    cleanWorktrees: true,
     // An installed app has no folder it was started in.
     ...(app.isPackaged ? { cwd: os.homedir() } : {}),
   }
@@ -200,7 +201,7 @@ app.whenReady().then(async () => {
   if (app.isPackaged) useShellPath()
   copyOldDataDir()
   const token = await loadOrCreateToken()
-  server = devServerUrl ? await startServer({ port: 3001, token, warmAgents: true }) : await startAppServer(token)
+  server = devServerUrl ? await startServer({ port: 3001, token, warmAgents: true, cleanWorktrees: true }) : await startAppServer(token)
 
   // The UI reads the token from the URL fragment (never sent to the server in requests).
   const url = `${devServerUrl ?? server.url}/#token=${token}`

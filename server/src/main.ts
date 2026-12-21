@@ -9,7 +9,7 @@ const staticDir = existsSync(webDist) ? webDist : undefined
 const port = Number(process.env.PORT ?? 3001)
 if (copyOldDataDir()) console.log("Copied ~/.my-code to ~/.tango")
 const token = await loadOrCreateToken()
-const server = await startServer({ port, staticDir, token, warmAgents: true })
+const server = await startServer({ port, staticDir, token, warmAgents: true, cleanWorktrees: true })
 
 console.log(`Server listening on ${server.url}`)
 if (!staticDir) {

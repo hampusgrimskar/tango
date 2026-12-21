@@ -104,6 +104,14 @@ export interface SavedSession {
   turnStarted?: number | null
 }
 
+/** An archived session kept its worktrees (they had changes or unpushed commits), for a toast. */
+export interface WorktreeNotice {
+  /** A new one replaces the one before. */
+  id: number
+  text: string
+}
+let noticeCount = 0
+
 /** A tool call as the server reports it (server/src/tool-calls.ts). */
 export interface ToolCallInfo {
   id: string
@@ -506,6 +514,8 @@ type ServerMessage =
   | { type: "path_op"; op: PathOpResult["op"]; path: string; dir?: boolean; to?: string; error?: string }
   | { type: "file_saved"; path: string; mtime?: number; error?: string; conflict?: boolean }
   | { type: "branch_result"; branch?: string; error?: string }
+  | { type: "worktree_mode"; enabled: boolean }
+  | { type: "worktree_check"; branch: string; problems: string[] }
   | { type: "commit_result"; hash?: string; subject?: string; error?: string }
   | { type: "discard_result"; files?: string[]; error?: string }
   | { type: "stashes"; stashes?: StashInfo[]; error?: string }
@@ -783,6 +793,10 @@ export function useAgent() {
   const [opening, setOpening] = useState(false)
   /** Why a connector could not start, by connector id; cleared when it starts. */
   const [startErrors, setStartErrors] = useState<Record<string, string>>({})
+  /** New sessions start in new git worktrees of the project's repositories (the server's choice, per connection). */
+  const [worktreeMode, setWorktreeMode] = useState(false)
+  /** The server's latest word on a session's worktrees (after an archive, or a removal), for a toast. */
+  const [worktreeNotice, setWorktreeNotice] = useState<WorktreeNotice | null>(null)
   /** The agent's working directory, as reported by the server. */
   const [cwd, setCwdState] = useState<string | null>(null)
   // Whether prompts tell the agent about the blocks that show as buttons, fields and a title
@@ -950,6 +964,8 @@ export function useAgent() {
           post({ type: "set_auto_approve", ...autoApproveRules() })
           setConnectors(message.connectors)
           setCwdState(message.cwd)
+          // A new connection starts without worktrees.
+          setWorktreeMode(false)
           folder = message.cwd
           const before = resume
           resume = null
@@ -1074,6 +1090,15 @@ export function useAgent() {
           }
           break
         }
+        case "worktree_mode":
+          setWorktreeMode(message.enabled)
+          break
+        case "worktree_check":
+          setWorktreeNotice({
+            id: ++noticeCount,
+            text: `Kept the worktrees of ${message.branch}: ${message.problems.join(", ")}`,
+          })
+          break
         case "branch_result":
           setBranchCreate((prev) =>
             message.error
@@ -1731,6 +1756,10 @@ export function useAgent() {
   const deleteSession = useCallback((connectorId: string, sessionId: string) => {
     post({ type: "delete_session", connectorId, sessionId })
   }, [])
+  /** New sessions start in new worktrees, or not; the new session on screen starts again. */
+  const setWorktree = useCallback((enabled: boolean) => {
+    if (post({ type: "set_worktree", enabled })) setWorktreeMode(enabled)
+  }, [])
 
   /** Asks for the diff of a changed file; the reply arrives as "diff". */
   const requestDiff = useCallback((path: string) => {
@@ -1924,6 +1953,9 @@ export function useAgent() {
     pending,
     opening,
     startErrors,
+    worktreeMode,
+    setWorktree,
+    worktreeNotice,
     setOption,
     answerPermission,
     cwd,

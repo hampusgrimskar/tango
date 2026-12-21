@@ -37,7 +37,7 @@ export function Toast({ toast, onDismiss, inline = false }: { toast: ToastInfo |
       )}
     >
       {toast.icon && <span className="flex shrink-0 text-muted-foreground [&_svg]:size-4">{toast.icon}</span>}
-      <span className="min-w-0 flex-1 truncate">{toast.text}</span>
+      <span className="min-w-0 flex-1 truncate" title={toast.text}>{toast.text}</span>
       {toast.undo && (
         <button
           type="button"

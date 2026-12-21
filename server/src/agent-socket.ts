@@ -61,6 +61,17 @@ import type { AppSettings, SettingsStore } from "./settings-store.js"
 import { compactTranscript, userTurns, type TranscriptStore } from "./transcript-store.js"
 import { removeProjectFiles, writeProjectFiles } from "./project-files.js"
 import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type ProjectStore } from "./project-store.js"
+import {
+  checkWorktrees,
+  createWorktrees,
+  readWorktree,
+  removeWorktrees,
+  restoreWorktrees,
+  WORKTREES_DIR,
+  WorktreeError,
+  worktreeOf,
+  type Worktree,
+} from "./worktrees.js"
 
 /**
  * Messages on /ws (JSON).
@@ -183,7 +194,13 @@ import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type Proje
  *   { type: "rename_session", connectorId, sessionId, title }   the user's own name for it
  *   { type: "archive_session", connectorId, sessionId, archived }   move it to the Archived group
  *                                              of the sidebar (true) or back out of it (false); a
- *                                              turn that ends takes it out of Archived too
+ *                                              turn that ends takes it out of Archived too; one with
+ *                                              worktrees loses them when nothing would be lost
+ *                                              (made again when it opens), else "worktree_check"
+ *   { type: "set_worktree", enabled }          new sessions start in new worktrees of the
+ *                                              project's repositories (worktrees.ts), made with
+ *                                              their first prompt (the session starts again in
+ *                                              them first); answered with "worktree_mode"
  *   { type: "delete_session", connectorId, sessionId }   remove it from the list and, if the agent
  *                                              can, from the agent's history; a reply it runs is
  *                                              stopped; the one on screen is replaced by a new one
@@ -343,6 +360,9 @@ import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type Proje
  *                                              switch_branch
  *   { type: "branch_result", branch }          the branch was created; or { error } (invalid or
  *                                              taken name, ...): an answer, not an "error" message
+ *   { type: "worktree_mode", enabled }         whether new sessions start in new worktrees (off
+ *                                              again when a prompt could not make them)
+ *   { type: "worktree_check", branch, problems }   an archived session kept its worktrees: why
  *   { type: "sync_result", action: "fetch"|"pull"|"push", message }   it worked (git's last line); or
  *                                              { action, error }: an answer, not an "error" message
  *   { type: "user_text", text, images? }       user message chunk (only in a replay)
@@ -404,6 +424,7 @@ export type ClientMessage =
   | { type: "fork"; point: number }
   | { type: "rename_session"; connectorId: string; sessionId: string; title: string }
   | { type: "archive_session"; connectorId: string; sessionId: string; archived: boolean }
+  | { type: "set_worktree"; enabled: boolean }
   | { type: "delete_session"; connectorId: string; sessionId: string }
   | { type: "switch_branch"; branch: string }
   | { type: "create_branch"; name: string }
@@ -557,6 +578,17 @@ export function folderNote(folder: string) {
   )
 }
 
+/** Put before the first prompt of a session that works in new worktrees (worktrees.ts). */
+export function worktreeNote(tree: Worktree) {
+  const lines = tree.repos.map((r) => `- ${r.path} (a worktree of ${r.repo})`).join("\n")
+  return (
+    `<tango-context>This session works in new git worktrees, all on the branch ${tree.branch}:\n${lines}\n` +
+    "Make your changes there. The original folders are other work; leave them alone. A new worktree " +
+    "has only the files git tracks: no installed dependencies, build output or ignored files such as " +
+    ".env. Install or copy what you need before you build or test.</tango-context>\n\n"
+  )
+}
+
 /**
  * The project's extra folders changed since the session was created, and its agent does not tell
  * its model (Connector.foldersOnlyAtStart): they are in its tools, by these paths.
@@ -610,6 +642,14 @@ interface Slot {
   handoverNote: string | null
   /** The extra folders it started with (ACP additionalDirectories). */
   folders: string[]
+  /** The project folder it belongs to (the connection's cwd when it started; its agent's cwd may be a worktree). */
+  root: string
+  /** The worktrees it works in instead of the project's repositories (worktrees.ts). */
+  worktree?: Worktree
+  /** Its worktrees are new: the agent is told so with the next prompt (worktreeNote). */
+  worktreeNote?: boolean
+  /** It was archived while open: its worktrees go when it closes, if nothing would be lost. */
+  removeOnClose?: boolean
   /** Its model does not know its extra folders (see foldersNote): told with the next prompt. */
   foldersNote: string[] | null
   /** It starts in a project's own folder, Tango's: every prompt says so (projectNote). */
@@ -769,6 +809,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   let closed = false
   /** The connector whose start a folder change called off: it starts again in the new folder. */
   let interruptedStart: string | null = null
+  /** New sessions start in new worktrees of the project's repositories (set_worktree). */
+  let worktreeWanted = false
   /** Unanswered permission requests by id; calling one answers it (null = cancel). */
   const pendingPermissions = new Map<string, (optionId: string | null) => void>()
   let nextPermissionId = 1
@@ -789,6 +831,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
    * repoDir). Set back to null when the folder or the conversation changes.
    */
   let selectedRepo: string | null = null
+  /** The worktrees whose repositories the Git panel shows (the session on screen's), if any. */
+  let gitTree: string | undefined
   /** The repositories of the folder, looked up once per folder (refresh_repos looks again). */
   let workspaceRepos: { folder: string; repos: Promise<string[]> } | null = null
   /** The repository of each folder of a changed file, so a tool call costs no git call twice. */
@@ -809,16 +853,19 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
    * folder linked to its project, as git names their roots.
    */
   function scanWorkspace(force = false) {
-    if (force || !workspaceRepos || workspaceRepos.folder !== cwd) {
+    // The session on screen may work in worktrees of the repositories: those are its.
+    const tree = view?.worktree
+    const key = `${cwd}\n${tree?.id ?? ""}`
+    if (force || !workspaceRepos || workspaceRepos.folder !== key) {
       const folder = cwd
       const repos = (async () => {
         const found: Array<string | null> = []
-        for (const dir of [folder, ...(await projectFolders(folder))]) {
+        for (const dir of [folder, ...(await projectFolders(folder))].map((d) => worktreeOf(tree, d))) {
           found.push(await gitRepoRoot(dir), ...(await Promise.all((await findRepos(dir)).map(gitRepoRoot))))
         }
         return [...new Set(found.filter((root): root is string => root !== null))]
       })()
-      workspaceRepos = { folder, repos }
+      workspaceRepos = { folder: key, repos }
     }
     return workspaceRepos.repos
   }
@@ -831,7 +878,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   /** Where the Git panel's git commands run: the picked repository, else the folder's, else the first one known. */
   async function repoDir() {
     if (selectedRepo) return selectedRepo
-    return (await gitRepoRoot(cwd)) ?? (await knownRepos())[0] ?? cwd
+    return (await gitRepoRoot(worktreeOf(view?.worktree, cwd))) ?? (await knownRepos())[0] ?? cwd
   }
 
   /**
@@ -1156,7 +1203,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         const roots = await knownRepos()
         const repos = (await Promise.all(roots.map(gitRepoSummary))).filter((r): r is RepoSummary => r !== null)
         const selected = await gitRepoRoot(await repoDir())
-        const folderRepo = await gitRepoRoot(folder)
+        const folderRepo = await gitRepoRoot(worktreeOf(view?.worktree, folder))
         if (folder !== cwd || picked !== selectedRepo || socket.readyState !== socket.OPEN) continue
         const message = { type: "repos", repos, selected, folderRepo }
         const json = JSON.stringify(message)
@@ -1513,7 +1560,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     const project = (await projectStore.list()).find((p) => p.id === projectId)
     if (!project || project.root !== cwd) return
     const log = view?.log ?? []
-    const next = await ensureSession(previous.connector.id, previous.id, true)
+    // Its worktrees stay its own (not removed with the slot that closes).
+    const tree = view?.worktree
+    if (view) view.worktree = undefined
+    const next = await ensureSession(previous.connector.id, previous.id, true, tree)
     // The same conversation: what is on screen stays (it was not sent again).
     if (view) view.log = log
     await restoreSelection(previous, next)
@@ -1551,6 +1601,86 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     if (slot === view) {
       view = undefined
       session = undefined
+    }
+    // Archived while it was open: its worktrees may go now.
+    if (slot.removeOnClose && slot.session) {
+      const { connector, id } = slot.session
+      void removeArchivedWorktree(connector.id, id).catch((error) => console.error("Could not remove the worktrees:", error))
+    }
+    releaseWorktree(slot.worktree, slot)
+  }
+
+  /**
+   * Worktrees go when nothing uses them: no stored session (e.g. one that never got a prompt) and
+   * no open slot but `leaving`. Safe without a check: git refuses to remove a worktree with
+   * changes, and keeps a branch with commits no other branch has.
+   */
+  function releaseWorktree(tree: Worktree | undefined, leaving?: Slot) {
+    if (!tree) return
+    void (async () => {
+      if ((await sessionStore.list()).some((s) => s.worktree?.id === tree.id)) return
+      if ([...background, ...(view ? [view] : [])].some((s) => s !== leaving && s.worktree?.id === tree.id)) return
+      await removeWorktrees(tree)
+    })().catch((error) => console.error(`Could not remove the worktrees in ${tree.dir}:`, error))
+  }
+
+  /**
+   * What keeps a session's worktrees from being removed (worktrees.ts, checkWorktrees), also that
+   * its reply still runs or another session works in them. Empty: nothing.
+   */
+  async function worktreeProblems(connectorId: string, sessionId: string, tree: Worktree) {
+    const problems: string[] = []
+    const slot = [...background, ...(view ? [view] : [])].find(
+      (s) => s.session?.connector.id === connectorId && s.session.id === sessionId
+    )
+    if (slot?.busy) problems.push("its reply is still running")
+    const others = (await sessionStore.list()).some(
+      (s) => s.worktree?.id === tree.id && !(s.connectorId === connectorId && s.sessionId === sessionId)
+    )
+    if (others) problems.push("another session works in them")
+    return problems.length > 0 ? problems : checkWorktrees(tree)
+  }
+
+  /**
+   * An archived session's worktrees go when nothing would be lost: no changes, and every commit
+   * also on another branch (pushed, or merged). The record stays: opening the session again makes
+   * them again (restoreWorktrees). What keeps them is told ("worktree_check").
+   */
+  async function removeArchivedWorktree(connectorId: string, sessionId: string) {
+    const stored = await sessionStore.get(connectorId, sessionId)
+    const tree = readWorktree(stored?.worktree)
+    if (!stored?.archived || !tree) return
+    const problems = await worktreeProblems(connectorId, sessionId, tree)
+    if (problems.length > 0) {
+      send({ type: "worktree_check", branch: tree.branch, problems })
+      return
+    }
+    const kept = await removeWorktrees(tree)
+    console.log(`Removed the worktrees of ${tree.branch}${kept.length ? ` (branch kept in ${kept.join(", ")})` : ""}`)
+  }
+
+  /** The projects folder of the app settings (worktrees go in its WORKTREES_DIR). */
+  async function projectsParent() {
+    const folder = (await settingsStore.get()).projectsFolder
+    if (folder === undefined) return projectStore.folder
+    return folder === "~" || folder.startsWith("~/") ? path.join(homeDir, folder.slice(1)) : folder
+  }
+
+  /**
+   * New worktrees of the repositories among the project root and its linked folders, for a new
+   * session's first prompt; the project's name names their folder. When the project has no
+   * repository or git fails, the toggle goes off and the prompt is refused (the user wanted the
+   * work kept apart).
+   */
+  async function makeWorktree() {
+    try {
+      const name = (await projectStore.forRoot(cwd))?.name ?? path.basename(cwd)
+      return await createWorktrees(await projectsParent(), folderNameOf(name), [cwd, ...(await projectFolders(cwd))])
+    } catch (error) {
+      if (!(error instanceof WorktreeError)) throw error
+      worktreeWanted = false
+      send({ type: "worktree_mode", enabled: false })
+      throw new UserError(`Could not make the worktrees: ${error.message}`)
     }
   }
 
@@ -1645,7 +1775,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
    * the agent with that saved session. `quiet`: its replayed history is not sent (it is already
    * on screen).
    */
-  async function ensureSession(connectorId: unknown, openId?: string, quiet = false) {
+  async function ensureSession(connectorId: unknown, openId?: string, quiet = false, carried?: Worktree) {
     const connector = connectors.find((c) => c.id === connectorId)
     if (!connector) throw new UserError(`Unknown connector "${String(connectorId)}"`)
     if (openId === undefined && session?.connector.id === connector.id) return session
@@ -1655,7 +1785,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     let started: AgentSession | undefined
     const controller = new AbortController()
     starting = { controller, connectorId: connector.id }
-    const slot: Slot = { session: undefined, log: [], asks: new Map(), folderNote: null, handoverFrom: null, handoverNote: null, folders: [], foldersNote: null, busy: false, queue: [], state: new Map(), repos: [], files: new Map(), missing: new Set(), turnStarted: 0 }
+    const slot: Slot = { session: undefined, log: [], asks: new Map(), folderNote: null, handoverFrom: null, handoverNote: null, folders: [], root: cwd, foldersNote: null, busy: false, queue: [], state: new Map(), repos: [], files: new Map(), missing: new Set(), turnStarted: 0 }
     view = slot
     const stored = openId === undefined ? undefined : await sessionStore.get(connector.id, openId)
     slot.handoverFrom = stored?.handoverFrom ?? null
@@ -1663,19 +1793,39 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     slot.files = readWorkFiles(stored?.files)
     void sendFiles(true)
     // The project's own folder is brought up to date for the agent first (project-files.ts).
-    slot.folders = await projectFolders(cwd)
+    const linked = await projectFolders(cwd)
     slot.ownFolder = (await projectStore.forRoot(cwd))?.own === true
-    await prepareProjectFolder(cwd, slot.folders)
-    // Another conversation: the Git panel shows its default repository again.
-    if (selectedRepo !== null) {
+    await prepareProjectFolder(cwd, linked)
+    // Its worktrees: those it had, or those it takes over (new ones are made at its first prompt).
+    // Those removed when it was archived are made again.
+    let tree = carried ?? readWorktree(stored?.worktree)
+    if (tree) {
+      const gone = await Promise.all(tree.repos.map((r) => stat(r.path).then((s) => !s.isDirectory(), () => true)))
+      if (gone.some(Boolean)) {
+        try {
+          tree = await restoreWorktrees(tree)
+        } catch (error) {
+          if (view === slot) view = undefined
+          if (starting?.controller === controller) starting = null
+          throw new UserError(`Could not make the worktrees of this session again: ${error instanceof Error ? error.message : String(error)}`)
+        }
+        if (stored) await sessionStore.update(connector.id, stored.sessionId, { worktree: tree })
+      }
+    }
+    slot.worktree = tree
+    const agentCwd = worktreeOf(tree, cwd)
+    slot.folders = linked.map((folder) => worktreeOf(tree, folder))
+    // Another conversation: the Git panel shows its default repository again (its worktree's).
+    if (selectedRepo !== null || tree || gitTree) {
       selectedRepo = null
+      gitTree = tree?.id
       void sendGit()
       void sendChanges(true)
     } else void sendRepos()
     try {
       session = await AgentSession.start(
         connector,
-        cwd,
+        agentCwd,
         (event) => {
           // The agent's own session titles are not used: a session is "New session" until a reply
           // names it in a ```title block (or the user renames it).
@@ -1735,6 +1885,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     } catch (error) {
       if (view === slot) view = undefined
       session = undefined
+      // New worktrees nobody got to use go again.
+      releaseWorktree(slot.worktree, slot)
       if (error instanceof UserError || error instanceof StartCancelled) throw error
       throw new StartError(connector.id, error instanceof Error ? error.message : String(error))
     } finally {
@@ -1749,7 +1901,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       throw new StartCancelled()
     }
     // Moved (now or earlier): its context names another folder, so tell it with the next prompt.
-    if (stored && stored.createdIn !== cwd) slot.folderNote = cwd
+    if (stored && stored.createdIn !== agentCwd) slot.folderNote = agentCwd
     if (stored && connector.foldersOnlyAtStart && !sameFolders(stored.createdWith ?? [], slot.folders)) {
       slot.foldersNote = slot.folders
     }
@@ -1820,6 +1972,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
           stopReason = "end_turn"
         } else {
           const note = slot.folderNote
+          const tree = slot.worktreeNote ? slot.worktree : undefined
           const handover = slot.handoverNote
           const folders = slot.foldersNote
           const logStart = slot.log.length
@@ -1833,6 +1986,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
             (handover ?? "") +
               (choices ? choicesNote() : "") +
               (note ? folderNote(note) : "") +
+              (tree && !isCommand ? worktreeNote(tree) : "") +
               (folders ? foldersNote(folders) : "") +
               (commits.length > 0 ? commitNote(commits) : "") +
               // Not before a slash command, which must start the prompt.
@@ -1847,6 +2001,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
             await sessionStore.update(active.connector.id, active.id, { handoverFrom: undefined })
           }
           if (slot.folderNote === note) slot.folderNote = null
+          if (tree && !isCommand) slot.worktreeNote = false
           if (slot.foldersNote === folders) slot.foldersNote = null
           // The agent may name the conversation in a ```title block of its reply.
           const reply = slot.log
@@ -1937,13 +2092,29 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       if (typeof text !== "string" || (!text.trim() && images.length === 0)) {
         throw new UserError("Expected { type: 'prompt', connectorId, text }")
       }
-      const active = await ensureSession(connectorId)
-      const slot = view!
+      let active = await ensureSession(connectorId)
+      let slot = view!
       if (slot.busy) {
         if (slot.queue.length >= MAX_QUEUED) throw new UserError("Too many messages are waiting")
         slot.queue.push({ id: `q${nextQueuedId++}`, text, images })
         queueChanged(slot)
         return
+      }
+      // The first prompt of a new session with the toggle on: it moves to new worktrees first (its
+      // folder is fixed when the agent starts it), with the same settings. The empty one goes.
+      if (worktreeWanted && !slot.worktree && !(await sessionStore.get(active.connector.id, active.id))) {
+        const tree = await makeWorktree()
+        const previous = active
+        const log = slot.log
+        endSession()
+        void previous.deleteFromAgent().catch(() => {
+          // The agent may not have kept an empty session at all.
+        })
+        active = await ensureSession(previous.connector.id, undefined, false, tree)
+        slot = view!
+        slot.log = log
+        slot.worktreeNote = true
+        await restoreSelection(previous, active)
       }
       // The first prompt makes it a session worth listing (empty ones are not stored).
       const added = await sessionStore.add({
@@ -1951,9 +2122,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         sessionId: active.id,
         // A session that moved to this agent before its first prompt keeps the id the UI has.
         ...(uiIdOf(active) !== active.id ? { tangoId: uiIdOf(active) } : {}),
-        cwd: active.cwd,
+        cwd: slot.root,
         createdIn: active.cwd,
         createdWith: slot.folders,
+        ...(slot.worktree ? { worktree: slot.worktree } : {}),
         title: null,
         updatedAt: new Date().toISOString(),
         ...(active.config.options.length > 0
@@ -1975,6 +2147,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       // A new message to an archived session takes it out of Archived.
       if ((await sessionStore.get(active.connector.id, active.id))?.archived) {
         await sessionStore.update(active.connector.id, active.id, { archived: false })
+        slot.removeOnClose = false
       }
       slot.busy = true
       slot.turnStarted = Date.now()
@@ -2058,14 +2231,18 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       const left = view!
       const log = left.log
       const stored = await sessionStore.get(previous.connector.id, previous.id)
+      // The next agent takes its worktrees over: they do not go with this session.
+      const tree = left.worktree
+      const treeNote = left.worktreeNote
+      left.worktree = undefined
       endSession()
       let next: AgentSession
       try {
-        next = await ensureSession(connector.id)
+        next = await ensureSession(connector.id, undefined, false, tree)
       } catch (error) {
         if (error instanceof StartCancelled || error instanceof UserError) throw error
         // The new agent did not start: the conversation goes on with the one it had.
-        const again = await ensureSession(previous.connector.id, stored ? previous.id : undefined, stored !== undefined)
+        const again = await ensureSession(previous.connector.id, stored ? previous.id : undefined, stored !== undefined, tree)
         if (view) view.log = log
         await restoreSelection(previous, again)
         send({
@@ -2079,6 +2256,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       slot.log = [...log]
       slot.repos = left.repos
       slot.files = left.files
+      slot.worktreeNote = treeNote
       void sendFiles(true)
       // The UI keeps the id it knows the session by.
       uiIds.set(next, uiIdOf(previous))
@@ -2089,7 +2267,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         await sessionStore.replace(previous.connector.id, previous.id, {
           connectorId: next.connector.id,
           sessionId: next.id,
-          cwd: next.cwd,
+          cwd: slot.root,
           createdIn: next.cwd,
           createdWith: slot.folders,
           handoverFrom: previous.connector.name,
@@ -2143,6 +2321,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         if (!name.trim()) throw new UserError("A project needs a name")
         const folderName = folderNameOf(name)
         if (folderName === PROJECT_FILES_DIR) throw new UserError(`"${PROJECT_FILES_DIR}" is the name of the folder of Tango's project files`)
+        if (folderName === WORKTREES_DIR) throw new UserError(`"${WORKTREES_DIR}" is the name of the folder of Tango's worktrees`)
         made = path.join(base, folderName)
         // Never a folder that is there already (it may hold the user's files).
         if (await stat(made).then(() => true, () => false)) throw new UserError(`${made} exists already`)
@@ -2230,6 +2409,28 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       const stored = await storedByUiId(connectorId, sessionId)
       await sessionStore.update(stored?.connectorId ?? connectorId, stored?.sessionId ?? sessionId, { archived })
       await sendSessions()
+      if (!stored?.worktree) return
+      // Done with it: its worktrees go if nothing would be lost. One still open goes when it closes
+      // (the UI opens another); one that replies is taken out of Archived when its turn ends.
+      const slot = [...background, ...(view ? [view] : [])].find(
+        (s) => s.session?.connector.id === stored.connectorId && s.session.id === stored.sessionId
+      )
+      if (slot) {
+        slot.removeOnClose = archived && !slot.busy
+        return
+      }
+      if (archived) {
+        void removeArchivedWorktree(stored.connectorId, stored.sessionId).catch((error) =>
+          console.error("Could not remove the worktrees:", error)
+        )
+      }
+    },
+
+    async set_worktree({ enabled }) {
+      if (typeof enabled !== "boolean") throw new UserError("Expected { type: 'set_worktree', enabled }")
+      // Only a flag: the worktrees are made with the first prompt of a new session.
+      worktreeWanted = enabled
+      send({ type: "worktree_mode", enabled })
     },
 
     async delete_session({ connectorId, sessionId }) {
@@ -2247,6 +2448,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       // An open one is closed and deleted by its own process (on a shared one, in that order).
       const live = openSlots.find((slot) => slot.session)?.session
       for (const slot of openSlots) closeSlot(slot)
+      // Its worktrees go too, unless another session uses them (a fork) or they have changes.
+      if (openSlots.length === 0) releaseWorktree(readWorktree(stored.worktree))
       const connector = connectors.find((c) => c.id === stored.connectorId)
       // Not waited for: an agent can take seconds to start.
       if (live) {
@@ -2289,8 +2492,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         show(live)
         selectedRepo = null
         void sendFiles(true)
-        if (live.session.cwd !== cwd) {
-          cwd = live.session.cwd
+        if (live.root !== cwd) {
+          cwd = live.root
           void syncProjectWatch()
           send({ type: "cwd", path: cwd })
         }
@@ -2373,10 +2576,12 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       await sessionStore.add({
         connectorId,
         sessionId,
-        cwd: source.cwd,
+        cwd: view?.root ?? source.cwd,
         createdIn: stored?.createdIn ?? source.cwd,
         // A fork copies the conversation, and with it the folders its context names.
         ...(stored?.createdWith ? { createdWith: stored.createdWith } : {}),
+        // It works in the same worktrees.
+        ...(stored?.worktree ? { worktree: stored.worktree } : {}),
         title: stored?.title ? `${stored.title} (fork)` : null,
         updatedAt: new Date().toISOString(),
         // Kiro keeps the messages' ids in the fork.

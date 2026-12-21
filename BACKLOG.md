@@ -42,6 +42,11 @@ its change in context above Allow/Deny. The prompt box has a `/` command menu, `
 - Not checked: a real Kiro or Claude Code session (does the agent now write the block?), the replay hiding in the browser.
 - Next step: run the app, open a new session with Kiro and with Claude Code, count how many get a title over ~10 new sessions. If misses remain: a hidden follow-up turn asking only for the title (decided order: stronger note first, follow-up second, a `set_title` tool or a separate small model after that).
 
+**Tool-call group redesign** (user, 2026-12-21). Branch not committed yet.
+- Done: one summary line in every state (`components/tool-group.tsx`): "Working · 1m 24s · counts" with the teal spinner, "Waiting for you" with the amber dot, "Worked for 2m 10s · counts", "Stopped after 48s" with a red X; a 1 s clock (`lib/use-now.ts`, wall-clock from the first call, frozen when it ends; tool entries now carry `started` / `ended`); the latest 3 steps under it while it runs (current step with live time, a slow step named in the line after 30 s); opened: all steps, thoughts behind "Show thinking (n)", consecutive edits of one file merged, durations from 5 s, "Approved by you" / "Denied by you" badges and no shield, red icon with the error's first line for failed steps; step kind in `text-faint`, sans, mono only for paths and commands (`tool-call-entry.tsx`); polite live region for state changes only; still dot under reduced motion (`components/running-icon.tsx`). Checked with a temporary page of made-up groups (removed) in light and dark: running, fresh step, waiting, finished, expanded, stopped, replayed. Typecheck and lint clean.
+- Not checked: a real long agent run (no layout jump on finish, a real approval inside a group, Kiro and Claude Code titles in the "Search" rows), the subagent panel, reduced motion, a screen reader.
+- Open: a single tool call is still a lone row until the second one arrives, then becomes a group (a jump); a finished group with failed steps keeps the check icon and shows "N failed" in red (the spec only shows red for stopped); fetches and other tool kinds are counted too ("1 fetch", "2 other calls").
+
 ## Next up
 
 Ordered by priority. Pick from the top unless the user says otherwise.

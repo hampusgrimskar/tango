@@ -233,6 +233,10 @@ export function App() {
   // The last entry that is neither a tool call nor a thought: a run of tool calls after it is
   // still going while the reply runs, and folds once the agent writes after it (ToolGroup).
   const lastText = entries.findLastIndex((entry) => entry.role !== "tool" && entry.role !== "thought")
+  // The newest entry that waits for the user's answer (an approval): the run before it shows "Waiting for you".
+  const pendingFrom = entries.findLastIndex(
+    (entry) => (entry.role === "tool" && entry.permission?.answer === null) || (entry.role === "permission" && entry.answer === null)
+  )
   // Entries from this index on arrived while the conversation was on screen: they rise and fade in
   // (.chat-enter). A replayed history does not (null while it replays).
   const [live, setLive] = useState({ conversation: agent.conversation, from: agent.opening ? null : 0 })
@@ -944,6 +948,7 @@ export function App() {
                         <ToolGroup
                           entries={item.indices.map((i) => entries[i] as GroupEntry)}
                           live={running && first > lastText}
+                          waiting={running && first > lastText && pendingFrom > (item.indices.at(-1) ?? 0)}
                           animate={live.from !== null}
                           onAnswerPermission={agent.answerPermission}
                         />

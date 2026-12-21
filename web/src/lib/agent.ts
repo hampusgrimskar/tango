@@ -565,6 +565,12 @@ export type ChatEntry = (
       role: "tool"
       call: ToolCallInfo
       permission: { request: PermissionInfo; answer: string | null } | null
+      /**
+       * When the call was first seen and when it stopped running (ms), for the time a group of
+       * calls shows; null when replayed from a saved session (and `ended` while it runs).
+       */
+      started: number | null
+      ended: number | null
     }
   /** A subagent started here; its state and conversation are in `subagents` under this id. */
   | { role: "subagent"; id: string }
@@ -682,10 +688,18 @@ function addThought(entries: ChatEntry[], text: string, now: number | null): Cha
   return [...entries, { role: "thought", text, started: now, updated: now }]
 }
 
-function upsertToolCall(entries: ChatEntry[], call: ToolCallInfo): ChatEntry[] {
+/** `now`: the time of this update (ms), null while a history replays. */
+function upsertToolCall(entries: ChatEntry[], call: ToolCallInfo, now: number | null): ChatEntry[] {
+  const running = call.status === "pending" || call.status === "in_progress"
   const index = entries.findIndex((e) => e.role === "tool" && e.call.id === call.id)
-  if (index === -1) return [...entries, { role: "tool", call, permission: null }]
-  return entries.map((e, i) => (i === index && e.role === "tool" ? { ...e, call } : e))
+  if (index === -1) {
+    return [...entries, { role: "tool", call, permission: null, started: now, ended: running ? null : now }]
+  }
+  return entries.map((e, i) =>
+    i === index && e.role === "tool"
+      ? { ...e, call, ended: running ? null : (e.ended ?? (e.started === null ? null : now)) }
+      : e
+  )
 }
 
 /** Shown inside the tool call it is about; on its own if that is unknown. */
@@ -1340,7 +1354,8 @@ export function useAgent() {
             diffs,
             truncated: message.truncated,
           }
-          change(message.subagent, (prev) => upsertToolCall(prev, call))
+          const now = runningRef.current ? Date.now() : null
+          change(message.subagent, (prev) => upsertToolCall(prev, call, now))
           break
         }
         case "subagent": {

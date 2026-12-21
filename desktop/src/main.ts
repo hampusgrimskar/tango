@@ -154,7 +154,7 @@ app.whenReady().then(async () => {
   // The folder picker uses the system's own dialog in the desktop app.
   ipcMain.handle("pick-directory", async (event, defaultPath: unknown) => {
     const options: Electron.OpenDialogOptions = {
-      properties: ["openDirectory"],
+      properties: ["openDirectory", "treatPackageAsDirectory"],
       ...(typeof defaultPath === "string" ? { defaultPath } : {}),
     }
     const win = BrowserWindow.fromWebContents(event.sender)

@@ -66,7 +66,6 @@ C. **Sessions list in fixed groups** (user, 2026-12-20), in place of Recent plus
    and where an idle session that is neither unread nor archived goes outside Projects.
 D. **Speech to text** in the prompt box (user, 2026-12-20). Not decided: the browser's speech
    recognition, the system's (macOS dictation), or a local model.
-
 E. **Debugging API and skill** (user, 2026-12-20): an API in Tango for debugging code (for example
    starting a program under a debugger, setting breakpoints, stepping, reading variables), and a skill
    that tells agents how to use it. Not decided: which debug protocol (DAP is the usual one), which

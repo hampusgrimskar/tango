@@ -79,7 +79,7 @@ export function SidePanel({
                       aria-label={name}
                       onClick={() => onView(id)}
                       className={cn(
-                        "relative flex h-9 w-8 shrink-0 items-center justify-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 islands:h-8 islands:rounded-lg",
+                        "relative flex h-9 w-8 shrink-0 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 islands:h-8 islands:rounded-lg",
                         // Like the tabs: the open view has a teal underline on the divider (normal
                         // themes), or a neutral grey pill with a teal icon (Rounded themes).
                         view === id

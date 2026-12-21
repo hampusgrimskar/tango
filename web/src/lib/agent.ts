@@ -43,6 +43,12 @@ export interface SessionInfo {
   images?: boolean
 }
 
+/** The settings an agent's session reported last (the server keeps them for the next start). */
+export interface Remembered {
+  options: ConfigOption[]
+  images: boolean
+}
+
 /**
  * Model and effort: changed often, so in the prompt bar, and clear from the value alone. The
  * agent's other settings (Mode, Fast mode, ...) are in the settings dialog and need their name
@@ -532,6 +538,10 @@ type ServerMessage =
   | { type: "error"; message: string; connectorId?: string; resetsAt?: string }
   | { type: "quota"; connectorId: string; pools: QuotaPool[] }
   | { type: "models"; agents: Record<string, ChoiceList> }
+  /** Each agent's settings as its session last reported them, by connector id. */
+  | { type: "remembered"; connectors: Record<string, Remembered> }
+  /** After "conversation" of a saved session: its settings, before its agent has loaded it. */
+  | { type: "session_settings"; connectorId: string; sessionId: string; settings: Remembered | null }
   | { type: "agents"; agents: Record<string, ChoiceList> }
   | { type: "lists_refreshed"; connectorId: string; error?: string }
 
@@ -740,6 +750,17 @@ export function useAgent() {
   const connectorIdRef = useRef<string | null>(null)
   /** Settings of the session for the selected connector; null while it starts. */
   const [session, setSession] = useState<SessionInfo | null>(null)
+  /**
+   * The settings each agent's session reported last, by connector id (the server keeps them): the
+   * pickers show them while a new session starts, and a change made meanwhile reaches the new
+   * session in order (the server handles messages in turn).
+   */
+  const [remembered, setRemembered] = useState<Record<string, Remembered>>({})
+  /**
+   * While a saved session loads: its own settings as Tango last saw them (null: none are known).
+   * undefined when no saved session is loading. The agent's own come with the "session" message.
+   */
+  const [savedSettings, setSavedSettings] = useState<Remembered | null | undefined>(undefined)
   /**
    * The server has a session for the selected connector (it then restarts it after a folder
    * change). False after a connector failed to start: a folder change then brings no session.
@@ -955,6 +976,7 @@ export function useAgent() {
             setEntries((prev) => [...prev, { role: "notice", text: CUT_OFF_NOTICE }])
           }
           setSession({ connectorId, sessionId, options, images })
+          setSavedSettings(undefined)
           if (favouriteDueRef.current === connectorId) {
             // A fresh session starts with the agent's own default model; if that is not a
             // favourite, use the first favourite the agent offers. The answer comes as "session".
@@ -1223,6 +1245,8 @@ export function useAgent() {
               ? { connectorId: connectorIdRef.current, sessionId: message.sessionId }
               : null
           setSession(null)
+          // A saved session's own settings follow ("session_settings"); a new one has none yet.
+          setSavedSettings(message.sessionId ? null : undefined)
           setPending(true)
           setOpening(message.sessionId !== null)
           setEntries([])
@@ -1463,6 +1487,12 @@ export function useAgent() {
         case "models":
           setModels(message.agents)
           break
+        case "remembered":
+          setRemembered(message.connectors)
+          break
+        case "session_settings":
+          setSavedSettings(message.settings)
+          break
         case "agents":
           setAgentLists(message.agents)
           break
@@ -1487,6 +1517,7 @@ export function useAgent() {
           setStopping(false)
           setPending(false)
           setOpening(false)
+          setSavedSettings(undefined)
           break
         }
       }
@@ -1512,6 +1543,7 @@ export function useAgent() {
       setStopping(false)
       setPending(false)
       setOpening(false)
+      setSavedSettings(undefined)
       // Answers that will never come.
       setSyncResult((prev) => (prev.status === "working" ? { status: "idle" } : prev))
       setCommit((prev) => (prev.status === "committing" ? { status: "idle", count: prev.count } : prev))
@@ -1590,13 +1622,15 @@ export function useAgent() {
   // brings the real state, also when the agent refused or one change changed other options.
   const setOption = useCallback((optionId: string, value: string) => {
     if (!post({ type: "set_option", optionId, value })) return
-    setSession(
-      (prev) =>
-        prev && {
-          ...prev,
-          options: prev.options.map((o) => (o.id === optionId ? { ...o, currentId: value } : o)),
-        }
-    )
+    const withValue = <T extends { options: ConfigOption[] } | null>(prev: T): T =>
+      prev && {
+        ...prev,
+        options: prev.options.map((o) => (o.id === optionId ? { ...o, currentId: value } : o)),
+      }
+    setSession(withValue)
+    const id = connectorIdRef.current
+    if (id) setRemembered((prev) => (prev[id] ? { ...prev, [id]: withValue(prev[id]) } : prev))
+    setSavedSettings((prev) => (prev ? withValue(prev) : prev))
   }, [])
 
   /** Stops the running reply (ACP session/cancel); the server answers with turn_end. */
@@ -1849,6 +1883,8 @@ export function useAgent() {
     selectConnector,
     switchConnector,
     session,
+    remembered,
+    savedSettings,
     pending,
     opening,
     startErrors,

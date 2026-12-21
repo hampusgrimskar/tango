@@ -8,6 +8,7 @@ import {
   QuotaExceeded,
   StartCancelled,
   UserError,
+  type ConfigOption,
   type Image,
   type MessageId,
   type PermissionRequest,
@@ -54,6 +55,7 @@ import type { ToolCallInfo } from "./tool-calls.js"
 import { handoverNote } from "./handover.js"
 import { uiId, type SessionStore, type WorkFile } from "./session-store.js"
 import type { ChoiceCache } from "./model-cache.js"
+import type { SessionOptionsStore } from "./session-options-store.js"
 import type { AppSettings, SettingsStore } from "./settings-store.js"
 import { compactTranscript, userTurns, type TranscriptStore } from "./transcript-store.js"
 import { removeProjectFiles, writeProjectFiles } from "./project-files.js"
@@ -444,6 +446,8 @@ export interface AgentSocketOptions {
   /** Each agent's model list and its global agent configs, for the settings. */
   modelCache: ChoiceCache
   agentCache: ChoiceCache
+  /** Each agent's last reported settings, shown by the pickers while a new session starts. */
+  optionsStore: SessionOptionsStore
   /** Where agents are asked for their global agent configs (refresh_lists). Defaults to ~. */
   homeDir?: string
   /** The app settings (settings.json). */
@@ -724,7 +728,7 @@ const MAX_QUEUED = 10
  * another agent, session or folder.
  */
 export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions) {
-  const { connectors, sessionStore, modelCache, agentCache, settingsStore, transcriptStore, projectStore } = options
+  const { connectors, sessionStore, modelCache, agentCache, optionsStore, settingsStore, transcriptStore, projectStore } = options
   const homeDir = options.homeDir ?? os.homedir()
   let cwd = options.cwd
   /**
@@ -1298,6 +1302,16 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   async function sendAgents() {
     send({ type: "agents", agents: await agentCache.all() })
   }
+  /** Sends each agent's last reported settings: the pickers show them while a new session starts. */
+  async function sendRemembered() {
+    send({ type: "remembered", connectors: await optionsStore.all() })
+  }
+  async function rememberOptions(active: AgentSession) {
+    const { options } = active.config
+    if (options.length > 0 && (await optionsStore.set(active.connector.id, { options, images: active.canImage }))) {
+      await sendRemembered()
+    }
+  }
 
   /** Saves the session's model list when it differs from the saved one, and reports it. */
   async function cacheModels(active: AgentSession) {
@@ -1316,6 +1330,14 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     const quota = quotas.get(active.connector.id)
     if (quota) send(quota)
     void cacheModels(active).catch((error) => console.error("Could not save the model list:", error))
+    void rememberOptions(active).catch((error) => console.error("Could not save the session settings:", error))
+    // A listed session keeps its own settings too (not one that has had no prompt: it is not stored).
+    const { options } = active.config
+    if (options.length > 0) {
+      void sessionStore
+        .update(active.connector.id, active.id, { settings: { options, images: active.canImage } })
+        .catch((error) => console.error("Could not save the session's settings:", error))
+    }
   }
 
   /** The connectors whose lists are being asked for (refresh_lists). */
@@ -1758,7 +1780,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
    * value. Options that may bring their own model or effort go first (an agent brings its
    * model), then the model, which decides the effort levels, then effort.
    */
-  async function restoreSelection(previous: AgentSession, next: AgentSession) {
+  async function restoreSelection(previous: { config: { options: ConfigOption[] } }, next: AgentSession) {
     const rank = (category: string | null) =>
       category === "thought_level" ? 2 : category === "model" ? 1 : 0
     const wanted = previous.config.options
@@ -1929,6 +1951,9 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         createdWith: slot.folders,
         title: null,
         updatedAt: new Date().toISOString(),
+        ...(active.config.options.length > 0
+          ? { settings: { options: active.config.options, images: active.canImage } }
+          : {}),
       })
       if (added) await sendSessions()
       // The record of the conversation so far for an agent that took it over: with its first prompt
@@ -1992,8 +2017,16 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       // A session stays in its project (its folders and instructions are that project's): another
       // folder starts a new session, with the same connector, agent and model, so the pickers do
       // not reset.
+      // One that never got a prompt is not in Tango's list, and the agent would keep it as an empty
+      // "New Session": deleted in the background once its process is closed; nothing waits for it.
+      const unprompted = !(await sessionStore.get(previous.connector.id, previous.id))
       endSession()
       send({ type: "conversation", sessionId: null })
+      if (unprompted) {
+        void AgentSession.deleteSaved(previous.connector, previous.cwd, previous.id).catch(() => {
+          // The agent may not have kept an empty session at all.
+        })
+      }
       await restoreSelection(previous, await ensureSession(previous.connector.id))
     },
 
@@ -2269,13 +2302,19 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         void sendChanges(true)
       }
       send({ type: "conversation", sessionId: shownId })
+      // Its own settings show at once, before the agent has loaded it (null: none are known yet).
+      // A copy: the agent's own report, once it has loaded the session, replaces the stored ones.
+      const saved = stored.settings ? structuredClone(stored.settings) : undefined
+      send({ type: "session_settings", connectorId, sessionId: shownId, settings: saved ?? null })
       // Its copy shows at once; the agent then starts and replays the history out of sight.
       const cached = await transcriptStore.read(connectorId, sessionId)
       if (cached?.length) {
         send({ type: "history", messages: cached })
         send({ type: "history_shown" })
       }
-      await ensureSession(connectorId, sessionId, Boolean(cached?.length))
+      const loaded = await ensureSession(connectorId, sessionId, Boolean(cached?.length))
+      // Tango's record decides, not whatever the agent had kept: what differs goes to the agent.
+      if (saved && loaded.id === sessionId) await restoreSelection({ config: { options: saved.options } }, loaded)
       // Used elsewhere since the copy was made (more user messages): the agent's history replaces it.
       // An agent that replays nothing keeps the copy (it may have lost its history): the copy goes on
       // as the conversation's log, and is stored again. So does a session that moved from another
@@ -2456,6 +2495,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     void sendSessions().then(sendProjects)
     void sendModels()
     void sendAgents()
+    void sendRemembered()
   })
   // Changed by another window (of this server): the same settings everywhere.
   const stopSettings = settingsStore.subscribe((settings) => send({ type: "settings", settings }))

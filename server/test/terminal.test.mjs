@@ -24,6 +24,7 @@ describe("terminal", () => {
       sessionsFile: path.join(dir, "sessions.json"),
       modelsFile: path.join(dir, "models.json"),
       agentsFile: path.join(dir, "agents.json"),
+      optionsFile: path.join(dir, "options.json"),
       settingsFile: path.join(dir, "settings.json"),
     })
   })

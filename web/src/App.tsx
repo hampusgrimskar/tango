@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { ArrowDownIcon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowDownIcon } from "lucide-react"
 
 import { AgentChoice } from "@/components/agent-choice"
 import { AppSettings, type SettingsTab } from "@/components/app-settings"
@@ -30,7 +30,7 @@ import { TangoSpinner } from "@/components/tango-spinner"
 import { subagentTitle } from "@/components/subagent-card"
 import { CHAT, closeTab, evenSplit, focusPane, hideTab, layoutBoxes, keepTab, moveTab, newTabs, openKeptTab, openTab, previewTab, diffTab, fileTab, paneIds, paneOf, resizeSplit, showTab, splitTab, subagentTab, terminalTab, type DiffSource, type Divider, type Rect, type Side, type Tab, type TabsState } from "@/lib/tabs"
 import { blockPicker, emptySelection, signatureOf, type CommitSelection } from "@/lib/commit-selection"
-import { SessionSidebar } from "@/components/session-sidebar"
+import { SessionSidebar, yourTurn } from "@/components/session-sidebar"
 import { SubagentPanel } from "@/components/subagent-panel"
 import { ToolGroup } from "@/components/tool-group"
 import { TerminalPanel } from "@/components/terminal-panel"
@@ -45,6 +45,7 @@ import {
   type ChangedFile,
   type ChatEntry as Entry,
   type CommitPart,
+  type SavedSession,
   workingDiffKey,
   commitDiffKey,
 } from "@/lib/agent"
@@ -53,7 +54,8 @@ import { commitMessagePrompt, extractCommitMessage } from "@/lib/commit-message"
 import { groupToolCalls, type GroupEntry } from "@/lib/tool-groups"
 import { useSetting } from "@/lib/settings"
 import { cn } from "@/lib/utils"
-import { actionForEvent, hasCommandModifier, isEditableTarget, useKeybinds } from "@/lib/keybinds"
+import { actionForEvent, formatBinding, hasCommandModifier, isEditableTarget, useKeybinds } from "@/lib/keybinds"
+import { Toast, type ToastInfo } from "@/components/toast"
 
 /** How far from the end of the conversation (px) the "Go to bottom" button shows. */
 const GO_TO_BOTTOM_DISTANCE = 200
@@ -153,6 +155,45 @@ export function App() {
   const saved = session
     ? agent.sessions.find((s) => s.id === session.sessionId)
     : undefined
+  // A message with Undo after archiving.
+  const [toast, setToast] = useState<ToastInfo | null>(null)
+  const toastCount = useRef(0)
+  /** Archives sessions (the user is done with them) or brings them back; archiving can be undone. */
+  // The session asked to open, shown in the tab and the list at once: the server confirms it only
+  // once the agent has loaded it. Dropped once it has.
+  const [target, setTarget] = useState<{ connectorId: string; sessionId: string } | null>(null)
+  if (target && session?.sessionId === target.sessionId) setTarget(null)
+  const openSession = (connectorId: string, sessionId: string) => {
+    setTarget({ connectorId, sessionId })
+    agent.openSession(connectorId, sessionId)
+  }
+  const archiveSessions = (sessions: SavedSession[], archived: boolean) => {
+    if (sessions.length === 0) return
+    for (const s of sessions) agent.archiveSession(s.connectorId, s.id, archived)
+    // The open session was archived: on to the top of Your turn, and a new session when Your turn
+    // has no other.
+    if (archived && saved && sessions.some((s) => s.id === saved.id)) {
+      const gone = new Set(sessions.map((s) => s.id))
+      const next = yourTurn(agent.sessions).find((s) => !gone.has(s.id))
+      if (next) openSession(next.connectorId, next.id)
+      else {
+        setTarget(null)
+        agent.newSession()
+      }
+    }
+    setToast(
+      archived
+        ? {
+            id: ++toastCount.current,
+            text: sessions.length === 1 ? `Archived \u201c${sessions[0].title || "New session"}\u201d` : `Archived ${sessions.length} sessions`,
+            icon: <ArchiveIcon aria-hidden />,
+            undo: () => {
+              for (const s of sessions) agent.archiveSession(s.connectorId, s.id, false)
+            },
+          }
+        : null
+    )
+  }
   const canCompact = agent.commands.some((c) => c.name === "compact") && !running
   const subagentList = Object.values(agent.subagents)
   // A subagent's question holds up the reply too.
@@ -480,6 +521,14 @@ export function App() {
       setTabsState(showTab(tabs, pane.ids[(index + step + pane.ids.length) % pane.ids.length]))
       return
     }
+    if (action === "archive") {
+      // Not while it works or waits: the reply that ends takes it out of Archived again.
+      if (!saved || saved.state === "running" || saved.state === "waiting") return
+      event.preventDefault()
+      event.stopPropagation()
+      archiveSessions([saved], saved.archived !== true)
+      return
+    }
     const available =
       action === "terminal" ||
       (action === "git" && hasRepo) ||
@@ -716,6 +765,7 @@ export function App() {
   return (
     // Relative image paths in replies are resolved against the conversation's folder.
     <AutoApproveContext value={autoApproveContext}>
+      {!sidebarOpen && <Toast toast={toast} onDismiss={() => setToast(null)} />}
     <FolderContext value={cwd}>
     <div className="flex h-svh flex-col bg-sidebar text-sm">
     <TitleBar
@@ -751,12 +801,12 @@ export function App() {
               sessions={agent.sessions}
               projects={agent.projects}
               connectors={agent.connectors}
-              current={session}
+              current={target ?? session}
               cwd={cwd}
               // Also while a reply runs: that session works on in the background.
               disabled={!connected}
               onNew={agent.newSession}
-              onOpen={agent.openSession}
+              onOpen={openSession}
               footer={
                 <AppSettings
                   open={appSettingsOpen}
@@ -773,7 +823,10 @@ export function App() {
                   onRefreshLists={agent.refreshLists}
                 />
               }
+              notice={sidebarOpen && <Toast inline toast={toast} onDismiss={() => setToast(null)} />}
+              searchKey={keybinds.search ? formatBinding(keybinds.search) : null}
               onRename={agent.renameSession}
+              onArchive={archiveSessions}
               onDelete={agent.deleteSession}
             />
           </div>
@@ -791,10 +844,25 @@ export function App() {
               className="absolute z-40 border-b border-tg-line bg-background px-2 islands:border-b-0 islands:px-1.5"
               chat={{
                 // The open session's name and agent; a double click renames it.
-                title: saved?.title || "New session",
-                connectorId: saved?.connectorId ?? agent.connector?.id ?? null,
+                // The session being opened at once, else the open one.
+                title: (target ? agent.sessions.find((s) => s.id === target.sessionId) : saved)?.title || "New session",
+                connectorId: target?.connectorId ?? saved?.connectorId ?? agent.connector?.id ?? null,
                 onRename: saved ? (title) => agent.renameSession(saved.connectorId, saved.id, title) : undefined,
               }}
+              trailing={
+                pane.ids.includes(CHAT) && saved ? (
+                  <button
+                    type="button"
+                    aria-label={saved.archived ? "Unarchive session" : "Archive session"}
+                    title={`${saved.archived ? "Unarchive" : "Archive"} session${keybinds.archive ? ` (${formatBinding(keybinds.archive)})` : ""}`}
+                    disabled={saved.state === "running" || saved.state === "waiting"}
+                    onClick={() => archiveSessions([saved], saved.archived !== true)}
+                    className="flex size-6 shrink-0 items-center justify-center self-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-40"
+                  >
+                    {saved.archived ? <ArchiveRestoreIcon className="size-4" aria-hidden /> : <ArchiveIcon className="size-4" aria-hidden />}
+                  </button>
+                ) : undefined
+              }
               ids={pane.ids}
               items={tabItems}
               active={pane.active}

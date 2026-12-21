@@ -178,6 +178,9 @@ import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type Proje
  *                                              agent (ACP session/fork), which is stored and opened
  *                                              like open_session; not while it replies
  *   { type: "rename_session", connectorId, sessionId, title }   the user's own name for it
+ *   { type: "archive_session", connectorId, sessionId, archived }   move it to the Archived group
+ *                                              of the sidebar (true) or back out of it (false); a
+ *                                              turn that ends takes it out of Archived too
  *   { type: "delete_session", connectorId, sessionId }   remove it from the list and, if the agent
  *                                              can, from the agent's history; a reply it runs is
  *                                              stopped; the one on screen is replaced by a new one
@@ -219,7 +222,7 @@ import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type Proje
  *                                              (category: ACP "mode", "model", "thought_level",
  *                                              ... or null); none = the agent offers none
  *   { type: "sessions", sessions: [{ connectorId, id, cwd, title, updatedAt, preview, branch,
- *     contextPercent, unread, state }] }
+ *     contextPercent, unread, archived, turnStarted, state }] }
  *                                              the sessions started in Tango, of all connectors,
  *                                              newest first (cwd = where it opens; title = from
  *                                              a ```title block or the user, null until then; preview =
@@ -227,7 +230,7 @@ import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type Proje
  *                                              branch when its last turn ended, contextPercent =
  *                                              how full its context window was last, each null if
  *                                              unknown; unread = a turn ended while another session
- *                                              was on screen, and it has not been opened since;
+ *                                              was on screen, and it has not been opened since; archived = the user archived it; turnStarted = when its running reply started (ms), else null;
  *                                              state =
  *                                              "running" while it replies, "waiting" while it
  *                                              waits for a permission answer, "error" when its
@@ -397,6 +400,7 @@ export type ClientMessage =
   | { type: "open_session"; connectorId: string; sessionId: string }
   | { type: "fork"; point: number }
   | { type: "rename_session"; connectorId: string; sessionId: string; title: string }
+  | { type: "archive_session"; connectorId: string; sessionId: string; archived: boolean }
   | { type: "delete_session"; connectorId: string; sessionId: string }
   | { type: "switch_branch"; branch: string }
   | { type: "create_branch"; name: string }
@@ -1373,6 +1377,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         branch: s.branch ?? null,
         contextPercent: s.usage?.percent ?? null,
         unread: s.unread === true,
+        archived: s.archived === true,
+        turnStarted: slot?.busy ? slot.turnStarted : null,
         // Live sessions: replying, or waiting for the user's answer to a permission request; else
         // "error" when its last turn failed.
         state: slot?.asks.size ? "waiting" : slot?.busy ? "running" : s.failed ? "error" : null,
@@ -1872,6 +1878,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         ...(slot.files.size ? { files: [...slot.files.values()] } : {}),
         // Done out of sight: marked in the list until the user opens it.
         unread: slot !== view,
+        archived: false,
         failed,
       })
       saveTranscript(slot)
@@ -1935,6 +1942,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       // (the reply ended meanwhile) it has not shown yet.
       if (queued) emit(slot, { type: "queued_sent", text, ...attachments })
       else slot.log.push({ type: "user_text", text, ...attachments })
+      // A new message to an archived session takes it out of Archived.
+      if ((await sessionStore.get(active.connector.id, active.id))?.archived) {
+        await sessionStore.update(active.connector.id, active.id, { archived: false })
+      }
       slot.busy = true
       slot.turnStarted = Date.now()
       updatePolling()
@@ -2160,6 +2171,15 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         title: title.trim().slice(0, 200),
         renamed: true,
       })
+      await sendSessions()
+    },
+
+    async archive_session({ connectorId, sessionId, archived }) {
+      if (typeof connectorId !== "string" || typeof sessionId !== "string" || typeof archived !== "boolean") {
+        throw new UserError("Expected { type: 'archive_session', connectorId, sessionId, archived }")
+      }
+      const stored = await storedByUiId(connectorId, sessionId)
+      await sessionStore.update(stored?.connectorId ?? connectorId, stored?.sessionId ?? sessionId, { archived })
       await sendSessions()
     },
 

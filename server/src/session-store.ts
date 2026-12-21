@@ -40,6 +40,8 @@ export interface StoredSession {
   files?: WorkFile[]
   /** A turn ended while the user was in another session, and it has not been opened since. */
   unread?: boolean
+  /** The user archived it (the sidebar's Archived group); its next turn's end takes it back out. */
+  archived?: boolean
   /** Its last turn ended with an error (the sidebar marks it; the next turn that ends well clears it). */
   failed?: boolean
   /**
@@ -140,7 +142,7 @@ export class SessionStore {
     changes: Partial<
       Pick<
         StoredSession,
-        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "branch" | "messageIds" | "repos" | "files" | "unread" | "failed" | "handoverFrom"
+        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "branch" | "messageIds" | "repos" | "files" | "unread" | "archived" | "failed" | "handoverFrom"
       >
     >
   ) {

@@ -761,7 +761,7 @@ function Row({
         onClick={() => (folder ? folder.onToggle() : onOpen?.(false))}
         onDoubleClick={() => (folder ? undefined : onOpen?.(true))}
         className={cn(
-          "flex h-6 w-full min-w-0 items-center gap-1 pr-2 text-left outline-none hover:bg-muted focus:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
+          "flex h-8 w-full min-w-0 items-center gap-1 pr-2 text-left outline-none hover:bg-muted focus:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
           selected && "bg-muted",
           root && "font-medium"
         )}

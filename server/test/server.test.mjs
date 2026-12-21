@@ -111,6 +111,7 @@ describe("auth", () => {
     assert.deepEqual(message.connectors, [
       { id: "kiro", name: "Kiro CLI", agentOption: "mode" },
       { id: "claude", name: "Claude Code", agentOption: "agent" },
+      { id: "opencode", name: "OpenCode" },
     ])
   })
 

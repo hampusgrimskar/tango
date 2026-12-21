@@ -13,6 +13,7 @@ export type KeybindAction =
   | "previousTab"
   | "nextTab"
   | "closeTab"
+  | "archive"
   | "theme"
 
 export interface KeybindInfo {
@@ -32,6 +33,7 @@ export const KEYBIND_ACTIONS: KeybindInfo[] = [
   { id: "previousTab", name: "Previous tab", description: "In the pane you are in; from the first, the last." },
   { id: "nextTab", name: "Next tab", description: "In the pane you are in; from the last, the first." },
   { id: "closeTab", name: "Close tab", description: "The tab shown in the pane you are in; not the chat." },
+  { id: "archive", name: "Archive session", description: "Marks the open session as done; again to bring it back." },
   { id: "theme", name: "Switch light and dark", description: "Not while typing in a field." },
 ]
 
@@ -62,6 +64,7 @@ export const DEFAULT_KEYBINDS: Record<KeybindAction, Binding> = {
   previousTab: isMac ? "Meta+ArrowLeft" : "Ctrl+PageUp",
   nextTab: isMac ? "Meta+ArrowRight" : "Ctrl+PageDown",
   closeTab: `${MOD}+KeyW`,
+  archive: `${MOD}+KeyE`,
   theme: "KeyD",
 }
 

@@ -275,12 +275,15 @@ export function SessionSidebar({
                     const isCurrent = session.id === openId
                     // A session in Recents is also in its folder: each row has its own menu.
                     const key = `${id}\u0000${session.connectorId}/${session.id}`
-                    // The open row has the faint teal of a selected tab; one waiting for an answer is
-                    // faintly amber; hover (and an open menu) is grey, except on the open row.
+                    // The open row is grey with a teal bar on its left edge; one waiting for an answer
+                    // is faintly amber; hover (and an open menu) is grey.
                     const waiting = session.state === "waiting"
                     const finished = !session.state && session.unread === true
                     return (
                       <li key={key} className="group relative">
+                        {isCurrent && (
+                          <span aria-hidden className="pointer-events-none absolute inset-y-2 left-0.5 w-[3px] rounded-full bg-tg-accent" />
+                        )}
                         <button
                           type="button"
                           title={`${title} (${agentName})`}
@@ -293,7 +296,7 @@ export function SessionSidebar({
                           className={cn(
                             "flex w-full min-w-0 items-start gap-2 px-4 py-2 text-left outline-none islands:rounded-md islands:px-2 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
                             isCurrent
-                              ? "bg-tg-accent-bg"
+                              ? "bg-tg-row-active"
                               : menuFor === key
                                 ? "bg-sidebar-accent"
                                 : cn(
@@ -321,7 +324,8 @@ export function SessionSidebar({
                             <span
                               className={cn(
                                 "truncate",
-                                waiting || finished ? "font-semibold" : isCurrent && "font-medium",
+                                // Bold only for what needs you: a finished session, one waiting for approval.
+                                (waiting || finished) && "font-semibold",
                                 !disabled && "group-focus-within:pr-6 group-hover:pr-6",
                                 menuFor === key && "pr-6"
                               )}
@@ -330,13 +334,13 @@ export function SessionSidebar({
                             </span>
                             {/* What it is doing now, else its last activity; then where. The agent is in
                                 the tooltip (its logo is by the open session's model picker). Each state has its own words besides the mark
-                                left of the title; working and the open session have the line in accent
+                                left of the title; a working one has the line in accent
                                 text, waiting a hand and amber words. */}
                             <span
                               className={cn(
                                 "flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground",
-                                // The open session and a working one: the line in the accent text.
-                                (isCurrent || session.state === "running") && "text-tg-accent-text"
+                                // A working one: the line in the accent text.
+                                session.state === "running" && "text-tg-accent-text"
                               )}
                             >
                               <span className="sr-only">{agentName},</span>
@@ -366,10 +370,9 @@ export function SessionSidebar({
                               {recent && (
                                 <span
                                   title={session.cwd}
-                                  className="flex max-w-24 shrink-0 items-center gap-0.5"
+                                  className="flex min-w-0 max-w-28 items-center gap-1"
                                 >
                                   <span aria-hidden>·</span>
-                                  <FolderIcon className="ml-1 size-3 shrink-0" aria-hidden />
                                   <span className="sr-only">project</span>
                                   <span className="truncate">{placeName(session.cwd)}</span>
                                 </span>

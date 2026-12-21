@@ -286,7 +286,11 @@ export function PromptInput({
         </ul>
       )}
       <InputGroup
-        className={cn(dragging && "border-ring ring-3 ring-ring/50")}
+        // The outline is teal while the box has the focus (the group's own focus style is neutral).
+        className={cn(
+          "has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-tg-accent has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-tg-accent/25",
+          dragging && "border-tg-accent ring-3 ring-tg-accent/25"
+        )}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes("Files")) return
           event.preventDefault()

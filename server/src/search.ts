@@ -45,6 +45,8 @@ const CONCURRENCY = 8
 /** The notes Tango puts before a prompt (see choicesNote and folderNote in agent-socket.ts). */
 // my-code-context: the tag before the rename to Tango, still in older sessions.
 const NOTES = /^(?:<(tango|my-code)-context>[\s\S]*?<\/\1-context>\s*)+/
+/** The title note put after the user's text (titleNote in agent-socket.ts). */
+const TRAILING_NOTE = /\s*<(tango|my-code)-context>(?:(?!<(?:tango|my-code)-context>)[\s\S])*?<\/\1-context>\s*$/
 
 interface Message {
   role: "user" | "agent"
@@ -88,7 +90,7 @@ export function messageOf(connectorId: string, line: string): Message | null {
   }
   if (!Array.isArray(parts)) return null
   let text = parts.filter((part): part is string => typeof part === "string").join("\n")
-  if (role === "user") text = text.replace(NOTES, "")
+  if (role === "user") text = text.replace(NOTES, "").replace(TRAILING_NOTE, "")
   return text.trim() ? { role, text } : null
 }
 

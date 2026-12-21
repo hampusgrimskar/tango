@@ -328,11 +328,23 @@ const app = acp
     cancelled = false
     const sent = params.prompt.map((block) => (block.type === "text" ? block.text : "")).join("")
     // Tango's notes on behaviour and the Files panel come with every prompt; the commands below are read without it.
-    const text = sent.replace(/<tango-context>(?:How to work and reply|Tango, the app)[\s\S]*?<\/tango-context>\n\n/g, "")
+    const text = sent
+      .replace(/<tango-context>(?:How to work and reply|Tango, the app)[\s\S]*?<\/tango-context>\n\n/g, "")
+      // The note about the title comes after the user's text (titleNote in agent-socket.ts).
+      .replace(/\n\n<tango-context>This conversation (?:has no name yet|is named )[\s\S]*?<\/tango-context>$/, "")
     if (text === "files-note") {
       await client.notify(acp.methods.client.session.update, {
         sessionId: params.sessionId,
         update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: [sent.includes("Write every reply following these rules") && "behaviour", sent.includes("has a Files panel") && "files", sent.includes("started you in the project's own folder") && "project"].filter(Boolean).join(" ") || "no notes" } },
+      })
+      return { stopReason: "end_turn" }
+    }
+    // "title-note": replies which note about the title came with the prompt, at its end.
+    if (text === "title-note") {
+      const which = /<tango-context>This conversation has no name yet[\s\S]*<\/tango-context>$/.test(sent) ? "new" : /<tango-context>This conversation is named "([^"]*)"[\s\S]*<\/tango-context>$/.exec(sent)?.[1] ?? "none"
+      await client.notify(acp.methods.client.session.update, {
+        sessionId: params.sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `title note: ${which}` } },
       })
       return { stopReason: "end_turn" }
     }

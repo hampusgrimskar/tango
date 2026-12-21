@@ -586,6 +586,8 @@ export type Status = "connecting" | "connected" | "offline" | "no token"
  */
 // my-code-context: the tag before the rename to Tango, still in older sessions.
 const FOLDER_NOTE = /^(?:<(tango|my-code)-context>[\s\S]*?<\/\1-context>\s*)+/
+/** The title note put after the user's text (titleNote in server/src/agent-socket.ts). */
+const TRAILING_NOTE = /\s*<(tango|my-code)-context>(?:(?!<(?:tango|my-code)-context>)[\s\S])*?<\/\1-context>\s*$/
 
 /**
  * Put before an answer picked in a choices card, so a replayed history still tells it from a typed
@@ -646,11 +648,11 @@ function addUserText(entries: ChatEntry[], chunk: string): ChatEntry[] {
   const answer = notes?.replace(/my-code-context>/g, "tango-context>")
   const choice = answer?.includes(CHOICE_ANSWER.trim()) || answer?.includes(INPUT_ANSWER.trim()) ? { choice: true } : {}
   if (last?.role === "user") {
-    const text = (last.text + chunk).replace(FOLDER_NOTE, "")
+    const text = (last.text + chunk).replace(FOLDER_NOTE, "").replace(TRAILING_NOTE, "")
     const notice = commitMessageNotice(text)
     return [...entries.slice(0, -1), notice ? { role: "notice", text: notice } : { ...last, text, ...choice }]
   }
-  const text = chunk.replace(FOLDER_NOTE, "")
+  const text = chunk.replace(FOLDER_NOTE, "").replace(TRAILING_NOTE, "")
   const notice = commitMessageNotice(text)
   return [...entries, notice ? { role: "notice", text: notice } : { role: "user", text, ...choice }]
 }

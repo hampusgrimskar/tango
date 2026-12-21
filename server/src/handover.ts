@@ -22,6 +22,8 @@ const MAX_RESULT_CHARS = 400
 /** The notes Tango puts before a prompt (see choicesNote and folderNote in agent-socket.ts). */
 // my-code-context: the tag before the rename to Tango, still in older sessions.
 const NOTES = /^(?:<(tango|my-code)-context>[\s\S]*?<\/\1-context>\s*)+/
+/** The title note put after the user's text (titleNote in agent-socket.ts). */
+const TRAILING_NOTE = /\s*<(tango|my-code)-context>(?:(?!<(?:tango|my-code)-context>)[\s\S])*?<\/\1-context>\s*$/
 /** Blocks of a reply that the UI shows as a title or quick replies, not as text. */
 const UI_BLOCKS = /^```(?:title|replies)[^\n]*\n[\s\S]*?^```[ \t]*$\n?/gm
 
@@ -101,7 +103,7 @@ function blocks(messages: ReadonlyArray<Message>): Block[] {
     switch (message.type) {
       case "user_text":
       case "queued_sent": {
-        const text = str(message.text).replace(NOTES, "").trim()
+        const text = str(message.text).replace(NOTES, "").replace(TRAILING_NOTE, "").trim()
         const images = Array.isArray(message.images) ? message.images.length : 0
         const marks = " [image]".repeat(images)
         if (!text && !marks) break

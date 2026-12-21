@@ -2247,7 +2247,7 @@ describe("agent socket", () => {
       const reply = textOf(c.messages)
       assert.ok(reply.startsWith("echo: <tango-context>The user reads this conversation in Tango"), reply)
       assert.ok(reply.includes("```choices\n{"), reply)
-      for (const block of ["input", "replies", "title"]) assert.ok(reply.includes("```" + block + "\n"), block)
+      for (const block of ["input", "replies"]) assert.ok(reply.includes("```" + block + "\n"), block)
       assert.ok(new RegExp(`</tango-context>\\s*${text} \\(`).test(reply), reply)
     }
     send(c, { type: "set_choices", enabled: false })
@@ -2255,6 +2255,27 @@ describe("agent socket", () => {
     c.prompt("three")
     await c.until((m) => m.type === "turn_end")
     assert.match(textOf(c.messages), /^echo: three \(/)
+    c.socket.close()
+  })
+
+  test("every prompt ends with a note about the title, also with interactive replies off", async () => {
+    const c = await open(server)
+    send(c, { type: "start", connectorId: "fake" })
+    const { sessionId } = await c.until((m) => m.type === "session")
+    // Interactive replies are off on a new connection: the title note comes all the same.
+    c.messages.length = 0
+    c.prompt("title-note")
+    await c.until((m) => m.type === "turn_end")
+    assert.match(textOf(c.messages), /title note: new/)
+    // Once a reply has named the session, the note names it and only allows a change.
+    c.messages.length = 0
+    c.prompt("reply: Done.\n\n```title\nFix the cache\n```")
+    await c.until((m) => m.type === "sessions" && m.sessions.find((s) => s.id === sessionId)?.title === "Fix the cache")
+    await c.until((m) => m.type === "turn_end")
+    c.messages.length = 0
+    c.prompt("title-note")
+    await c.until((m) => m.type === "turn_end")
+    assert.match(textOf(c.messages), /title note: Fix the cache/)
     c.socket.close()
   })
 

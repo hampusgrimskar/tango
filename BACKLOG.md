@@ -3,7 +3,7 @@
 The single source of truth for where this project stands. Read it at the start of every
 session and update it before you finish (see "Working with the backlog" in AGENTS.md).
 
-Last updated: 2026-12-20
+Last updated: 2026-12-21
 
 ## Project goal
 
@@ -36,18 +36,15 @@ its change in context above Allow/Deny. The prompt box has a `/` command menu, `
 
 ## In progress
 
-_Nothing in progress._
+**A0. Reliable session titles** (user, 2026-12-20). Branch not committed yet.
+- Found: the transcripts in `~/.tango/transcripts` have a ```title block in 6 of 20 sessions (Kiro 5 of 16, Claude Code 1 of 4; rough, some sessions predate the note). Causes: the title was item 4 of 4 in the interactive-replies note, which says "use a block only when it helps", sat before the user's text, and was sent only while Interactive replies was on. The agent's own titles stay dropped (user: they are bad); the first prompt is no fallback either (user: a poor title).
+- Done so far: the title has its own notes, sent after the user's text with every prompt (not before a slash command), whether or not Interactive replies is on: `server/prompts/title-new.md` (no title yet: the reply must end with a ```title block) and `title-current.md` (names the title, a new block only when the topic changed); `titleNote()` in `agent-socket.ts`; the title item left `interactive-replies.md` and `choicesNote()` lost its argument; the trailing note is hidden in replayed history (`handover.ts`, `search.ts`, `web/src/lib/agent.ts`, new `TRAILING_NOTE`); fake agent command `title-note`; tests added. Server tests: 237 of 238 pass (the known Kiro fork test fails). Web typecheck (`tsc -b`) and lint clean.
+- Not checked: a real Kiro or Claude Code session (does the agent now write the block?), the replay hiding in the browser.
+- Next step: run the app, open a new session with Kiro and with Claude Code, count how many get a title over ~10 new sessions. If misses remain: a hidden follow-up turn asking only for the title (decided order: stronger note first, follow-up second, a `set_title` tool or a separate small model after that).
 
 ## Next up
 
 Ordered by priority. Pick from the top unless the user says otherwise.
-
-A0. **Reliable session titles** (user, 2026-12-20, to be done first): many sessions never get a title
-   because the agent does not write the ```title block Tango asks for (the instruction is in
-   `server/prompts/interactive-replies.md`; the server stores the block in `server/src/reply-title.ts`;
-   the sidebar then shows "New session"). Find out how often and with which agent it is missed, then
-   make it dependable: for example ask for the title in a short follow-up call, or make one
-   (`session_info_update` from the agent, a small model) when the first reply had none. Not decided.
 
 A. **OpenCode connector** (user, 2026-12-20): a third agent next to Kiro CLI and Claude Code. Check
    first how OpenCode speaks ACP (its own `opencode acp` command, or an adapter package).

@@ -129,11 +129,28 @@ function ToolGroupView({ entries, live, waiting = false, idle, animate = false, 
   const thinking = live && !waiting && lastEntry?.role === "thought" ? lastEntry : null
   // The agent thinks after the last step: from the time that step ended.
   const idleSince = idle ? (toolEntries.at(-1)?.ended ?? null) : null
+  // The last time the agent thought without text (the idle row): from when it began to when it ended.
+  const [idleRun, setIdleRun] = useState<{ since: number | null; until: number | null } | null>(null)
+  if (idle && !thinking && (idleRun === null || idleRun.until !== null)) setIdleRun({ since: idleSince, until: null })
+  // It ends when the next tool call or thought starts (else at the clock's last tick).
+  const idleEnd = Math.max(toolEntries.at(-1)?.started ?? -Infinity, entries.findLast((e) => e.role === "thought")?.started ?? -Infinity)
+  if (!idle && idleRun !== null && idleRun.until === null)
+    setIdleRun({ ...idleRun, until: idleRun.since !== null && idleEnd > idleRun.since ? idleEnd : now })
+  // Once the agent stops thinking, its last thinking (a thought, or the idle row) stays as
+  // "Thought for 4s" until the next one replaces it, so the list does not jump between three and
+  // four lines.
+  const thought = entries.findLast((e) => e.role === "thought")
+  const thoughtTook = thought?.started != null && thought.updated !== null ? thought.updated - thought.started : null
+  const idleTook = idleRun?.since != null && idleRun.until !== null ? idleRun.until - idleRun.since : null
+  const idleLater = idleRun?.until != null && (thought === undefined || idleRun.until > (thought.updated ?? -Infinity))
+  const lastThought =
+    thinking || idle || (thought === undefined && idleRun === null) ? null : { took: idleLater ? idleTook : thoughtTook }
   // The last LIVE_STEPS tool calls, then the thinking row as an extra line after them.
   const steps = [
-    ...toolEntries.slice(-LIVE_STEPS).map((entry) => ({ key: entry.call.id, entry, thinking: null as null, idle: false })),
-    ...(thinking ? [{ key: "thinking", entry: null, thinking, idle: false }] : []),
-    ...(idle && !thinking ? [{ key: "idle", entry: null, thinking: null as null, idle: true }] : []),
+    ...toolEntries.slice(-LIVE_STEPS).map((entry) => ({ key: entry.call.id, entry, thinking: null as null, idle: false, done: false })),
+    ...(thinking ? [{ key: "thinking", entry: null, thinking, idle: false, done: false }] : []),
+    ...(idle && !thinking ? [{ key: "thinking", entry: null, thinking: null as null, idle: true, done: false }] : []),
+    ...(lastThought ? [{ key: "thinking", entry: null, thinking: null as null, idle: false, done: true }] : []),
   ]
 
   return (
@@ -183,8 +200,9 @@ function ToolGroupView({ entries, live, waiting = false, idle, animate = false, 
       {/* While it runs: the latest steps. They go when it ends; the summary line does not move. */}
       {live && !open && steps.length > 0 && (
         <div className="mt-2 ml-1.5 flex flex-col gap-1.5 border-l border-tg-line-subtle pl-3">
-          {steps.map(({ key, entry, thinking: thought, idle: isIdle }) => {
+          {steps.map(({ key, entry, thinking: thought, idle: isIdle, done }) => {
             if (!entry) {
+              if (done) return <ThoughtRow key={key} took={lastThought?.took ?? null} />
               // The agent thinks: a brain, "Thinking…" and how long it has gone on.
               const since = isIdle ? idleSince : (thought?.started ?? null)
               return <ThinkingRow key={key} label={isIdle ? (idle ?? "Thinking…") : "Thinking…"} since={since} now={now} />
@@ -283,6 +301,16 @@ function ThinkingRow({ label, since, now }: { label: string; since: number | nul
       {duration !== null && duration >= 1000 && (
         <span className="shrink-0 text-xs text-tg-text-faint tabular-nums">· {formatDuration(duration)}</span>
       )}
+    </div>
+  )
+}
+
+/** The agent's last thinking, once it is over: a brain and "Thought for 4s" ("Thought" when the time is not known). */
+function ThoughtRow({ took }: { took: number | null }) {
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 text-tg-text-muted">
+      <BrainIcon className="size-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0 truncate">{took !== null && took >= 1000 ? `Thought for ${formatDuration(took)}` : "Thought"}</span>
     </div>
   )
 }

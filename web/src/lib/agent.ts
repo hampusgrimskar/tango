@@ -741,6 +741,8 @@ export function useAgent() {
    * change). False after a connector failed to start: a folder change then brings no session.
    */
   const hasSessionRef = useRef(false)
+  /** The connector whose fresh session still gets the first favourite model (see "session"). */
+  const favouriteDueRef = useRef<string | null>(null)
   /** Waiting for the server to start a session or apply a change. */
   const [pending, setPending] = useState(false)
   /** A saved session is being opened: its history follows (the conversation is not new). */
@@ -868,6 +870,7 @@ export function useAgent() {
   /** Selects a connector and starts its session, so its models and settings are known. */
   const selectConnector = useCallback((id: string) => {
     chooseConnector(id)
+    favouriteDueRef.current = id
     if (post({ type: "start", connectorId: id })) setPending(true)
   }, [])
 
@@ -948,6 +951,17 @@ export function useAgent() {
             setEntries((prev) => [...prev, { role: "notice", text: CUT_OFF_NOTICE }])
           }
           setSession({ connectorId, sessionId, options, images })
+          if (favouriteDueRef.current === connectorId) {
+            // A fresh session starts with the agent's own default model; if that is not a
+            // favourite, use the first favourite the agent offers. The answer comes as "session".
+            favouriteDueRef.current = null
+            const model = options.find((o) => o.category === "model")
+            const favourites = getSetting("favouriteModels")?.[connectorId] ?? []
+            if (model && !favourites.includes(model.currentId ?? "")) {
+              const pick = favourites.find((id) => model.choices.some((c) => c.id === id))
+              if (pick) post({ type: "set_option", optionId: model.id, value: pick })
+            }
+          }
           setPending(false)
           setOpening(false)
           setStartErrors((prev) => withoutKey(prev, connectorId))

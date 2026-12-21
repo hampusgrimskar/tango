@@ -60,6 +60,9 @@ export const DEFAULT_CONNECTORS: Connector[] = [
       CLAUDE_CODE_ENABLE_TODO_TOOLS: process.env.CLAUDE_CODE_ENABLE_TODO_TOOLS ?? "1",
     },
   },
+  // OpenCode speaks ACP itself (`opencode acp`, protocol version 1) and uses the provider
+  // logins from `opencode auth login`.
+  { id: "opencode", name: "OpenCode", command: "opencode", args: ["acp"] },
 ]
 
 /** What the UI is allowed to see about a connector (not the command line). */

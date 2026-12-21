@@ -62,11 +62,11 @@ interface TabBarProps {
 
 const tabClass = (selected: boolean) =>
   cn(
-    // Like IntelliJ's: the selected tab has a light fill and a teal underline (one of the few places
-    // the accent shows); the text stays in the normal colour.
-    "relative flex h-7 min-w-0 items-center gap-1.5 rounded-sm text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+    // Like IntelliJ's: the selected tab has a light fill, rounded at the top only, and a teal underline
+    // along its bottom edge (one of the few places the accent shows); the text stays in the normal colour.
+    "relative flex h-7 min-w-0 items-center gap-1.5 rounded-t-md rounded-b-none text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
     selected
-      ? "bg-tg-row-active text-foreground after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:rounded-full after:bg-tg-accent"
+      ? "bg-tg-row-active text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-tg-accent"
       : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
   )
 

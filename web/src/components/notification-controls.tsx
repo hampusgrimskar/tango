@@ -8,7 +8,7 @@ export function NotificationPrompt({ setting }: { setting: NotificationSetting }
   return (
     <div
       role="status"
-      className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-1.5 text-sm"
+      className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-background/80 px-3 py-1.5 text-sm backdrop-blur-sm"
     >
       <BellIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       <span className="min-w-48 flex-1">Get notified when a reply is done or needs your answer?</span>

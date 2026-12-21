@@ -22,7 +22,7 @@ export function PlanButton({ plan, running }: { plan: PlanStep[]; running: boole
           <Button
             variant="ghost"
             size="xs"
-            className="min-w-0 shrink text-muted-foreground hover:text-foreground"
+            className="min-w-0 shrink bg-background/80 text-muted-foreground backdrop-blur-sm hover:text-foreground"
             title="Show the agent's plan"
           />
         }

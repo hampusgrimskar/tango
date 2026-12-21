@@ -257,7 +257,7 @@ export function PromptInput({
       {queue.length > 0 && (
         <ul aria-label="Queued messages" className="mb-1 flex flex-col gap-1">
           {queue.map((item) => (
-            <li key={item.id} className="flex items-center gap-2 rounded-lg border border-dashed px-3 py-1">
+            <li key={item.id} className="flex items-center gap-2 rounded-lg border border-dashed bg-background/80 px-3 py-1 backdrop-blur-sm">
               <span className="shrink-0 text-xs text-muted-foreground">Queued</span>
               <button
                 type="button"
@@ -288,6 +288,8 @@ export function PromptInput({
       <InputGroup
         // The outline is teal while the box has the focus (the group's own focus style is neutral).
         className={cn(
+          // Slightly see-through: the conversation scrolls on under it (App.tsx).
+          "bg-background/80 backdrop-blur-sm",
           "has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-tg-accent has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-tg-accent/25",
           dragging && "border-tg-accent ring-3 ring-tg-accent/25"
         )}

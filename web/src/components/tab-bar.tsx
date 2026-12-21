@@ -60,15 +60,20 @@ interface TabBarProps {
   style?: CSSProperties
 }
 
+/**
+ * The normal themes: tabs sit on the bar's divider, and the selected one has no fill, only a teal
+ * underline on that line. The Rounded themes (`islands:`): tabs are pills; the selected one has a
+ * neutral grey fill and the accent only in its icon. The accent shows in few places.
+ */
 const tabClass = (selected: boolean) =>
   cn(
-    // Islands, like IntelliJ's: the selected tab is a rounded box with a tinted border and fill, in the
-    // accent (one of the few places it shows).
-    "flex h-7 min-w-0 items-center gap-1.5 rounded-sm border text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+    "relative flex h-9 min-w-0 items-center gap-1.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 islands:h-7 islands:rounded-lg",
     selected
-      ? "border-tg-accent-border bg-tg-accent-bg text-tg-accent-text"
-      : "border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+      ? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-tg-accent islands:bg-tg-row-active islands:after:hidden"
+      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
   )
+/** The accent on the selected tab's icon (Rounded themes only). */
+const iconClass = (selected: boolean) => cn("size-3.5 shrink-0", selected && "islands:text-tg-accent")
 
 /** True if the drag carries a tab. */
 const carriesTab = (event: DragEvent) => event.dataTransfer.types.includes(TAB_DRAG_TYPE)
@@ -145,7 +150,7 @@ export function TabBar({ chat, ids, items, active, onSelect, onClose, onKeep, on
           event.preventDefault()
           onDrop(id, at.index)
         }}
-        className="relative flex h-8 min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        className="relative flex min-w-0 flex-1 items-end gap-1 self-stretch overflow-x-auto islands:h-8 islands:items-center islands:self-auto"
       >
         {ids.map((id) => {
           const selected = id === active
@@ -181,7 +186,7 @@ export function TabBar({ chat, ids, items, active, onSelect, onClose, onKeep, on
                 className={cn(tabClass(selected), "max-w-72 min-w-0 shrink-0 px-2 font-medium")}
               >
                 {/* The agent's logo is by the model picker, not here. */}
-                <MessageSquareIcon className="size-3.5 shrink-0" aria-hidden />
+                <MessageSquareIcon className={iconClass(selected)} aria-hidden />
                 <span className="truncate">{chat.title}</span>
               </button>
             )
@@ -211,9 +216,9 @@ export function TabBar({ chat, ids, items, active, onSelect, onClose, onKeep, on
                 className="flex min-w-0 items-center gap-1.5 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 {tab.working ? (
-                  <Spinner className="size-3.5 shrink-0 motion-reduce:animate-none" aria-hidden />
+                  <Spinner className="size-3.5 shrink-0 text-tg-accent motion-reduce:animate-none" aria-hidden />
                 ) : (
-                  <Icon className="size-3.5 shrink-0" aria-hidden />
+                  <Icon className={iconClass(selected)} aria-hidden />
                 )}
                 <span className={cn("truncate", tab.preview && "italic")}>{tab.label}</span>
               </button>
@@ -237,7 +242,7 @@ export function TabBar({ chat, ids, items, active, onSelect, onClose, onKeep, on
           aria-label="New terminal"
           title="New terminal"
           onClick={onNewTerminal}
-          className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="flex size-6 shrink-0 items-center justify-center self-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <PlusIcon className="size-4" aria-hidden />
         </button>

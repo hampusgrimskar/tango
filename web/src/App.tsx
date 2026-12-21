@@ -773,7 +773,7 @@ export function App() {
             <TabBar
               key={pane.id}
               style={barStyle(pane.rect)}
-              className="absolute z-40 bg-background px-2 pt-1.5 pb-0.5 islands:px-1.5 islands:py-0"
+              className="absolute z-40 border-b border-tg-line bg-background px-2 islands:border-b-0 islands:px-1.5"
               chat={{
                 // The open session's name and agent; a double click renames it.
                 title: saved?.title || "New session",

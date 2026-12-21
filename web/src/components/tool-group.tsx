@@ -1,4 +1,4 @@
-import { Fragment, memo, useContext, useState, type ReactNode } from "react"
+import { Fragment, memo, useContext, useEffect, useState, type ReactNode } from "react"
 import { BrainIcon, CheckIcon, ChevronRightIcon, XIcon } from "lucide-react"
 
 import { FolderContext } from "@/components/image-thumb"
@@ -25,6 +25,11 @@ import { cn } from "@/lib/utils"
 
 /** How many of the latest steps show under the summary line while the group runs. */
 const LIVE_STEPS = 3
+/**
+ * How long "Thinking…" stays after the agent stops thinking. A quick tool call stops it for about
+ * 50 ms (measured with Kiro CLI); without the wait the last row would flash on every step.
+ */
+const THINKING_HOLD_MS = 400
 
 interface ToolGroupProps {
   /** A run of tool calls with the thoughts next to them (lib/tool-groups.ts). */
@@ -129,6 +134,17 @@ function ToolGroupView({ entries, live, waiting = false, idle, animate = false, 
   const thinking = live && !waiting && lastEntry?.role === "thought" ? lastEntry : null
   // The agent thinks after the last step: from the time that step ended.
   const idleSince = idle ? (toolEntries.at(-1)?.ended ?? null) : null
+  // The agent thinks now (a thought, or "Thinking…" without text), or stopped less than
+  // THINKING_HOLD_MS ago: the last row stays "Thinking…".
+  const thinkingNow = Boolean(thinking || idle)
+  const [held, setHeld] = useState(thinkingNow)
+  if (thinkingNow && !held) setHeld(true)
+  useEffect(() => {
+    if (thinkingNow) return
+    const timer = setTimeout(() => setHeld(false), THINKING_HOLD_MS)
+    return () => clearTimeout(timer)
+  }, [thinkingNow])
+  const thinkingRow = live && !waiting && (thinkingNow || held)
   // The last time the agent thought without text (the idle row): from when it began to when it ended.
   const [idleRun, setIdleRun] = useState<{ since: number | null; until: number | null } | null>(null)
   if (idle && !thinking && (idleRun === null || idleRun.until !== null)) setIdleRun({ since: idleSince, until: null })
@@ -144,13 +160,12 @@ function ToolGroupView({ entries, live, waiting = false, idle, animate = false, 
   const idleTook = idleRun?.since != null && idleRun.until !== null ? idleRun.until - idleRun.since : null
   const idleLater = idleRun?.until != null && (thought === undefined || idleRun.until > (thought.updated ?? -Infinity))
   const lastThought =
-    thinking || idle || (thought === undefined && idleRun === null) ? null : { took: idleLater ? idleTook : thoughtTook }
+    thinkingRow || (thought === undefined && idleRun === null) ? null : { took: idleLater ? idleTook : thoughtTook }
   // The last LIVE_STEPS tool calls, then the thinking row as an extra line after them.
   const steps = [
-    ...toolEntries.slice(-LIVE_STEPS).map((entry) => ({ key: entry.call.id, entry, thinking: null as null, idle: false, done: false })),
-    ...(thinking ? [{ key: "thinking", entry: null, thinking, idle: false, done: false }] : []),
-    ...(idle && !thinking ? [{ key: "thinking", entry: null, thinking: null as null, idle: true, done: false }] : []),
-    ...(lastThought ? [{ key: "thinking", entry: null, thinking: null as null, idle: false, done: true }] : []),
+    ...toolEntries.slice(-LIVE_STEPS).map((entry) => ({ key: entry.call.id, entry, done: false })),
+    ...(thinkingRow ? [{ key: "thinking", entry: null, done: false }] : []),
+    ...(lastThought ? [{ key: "thinking", entry: null, done: true }] : []),
   ]
 
   return (
@@ -200,12 +215,12 @@ function ToolGroupView({ entries, live, waiting = false, idle, animate = false, 
       {/* While it runs: the latest steps. They go when it ends; the summary line does not move. */}
       {live && !open && steps.length > 0 && (
         <div className="mt-2 ml-1.5 flex flex-col gap-1.5 border-l border-tg-line-subtle pl-3">
-          {steps.map(({ key, entry, thinking: thought, idle: isIdle, done }) => {
+          {steps.map(({ key, entry, done }) => {
             if (!entry) {
               if (done) return <ThoughtRow key={key} took={lastThought?.took ?? null} />
-              // The agent thinks: a brain, "Thinking…" and how long it has gone on.
-              const since = isIdle ? idleSince : (thought?.started ?? null)
-              return <ThinkingRow key={key} label={isIdle ? (idle ?? "Thinking…") : "Thinking…"} since={since} now={now} />
+              // The agent thinks: a brain and "Thinking…" (no time: it starts again at every step,
+              // the summary line has the total).
+              return <ThinkingRow key={key} label={idle && !thinking ? idle : "Thinking…"} since={null} now={now} />
             }
             const isCurrent = callRunning(entry.call)
             const isFailed = callFailed(entry.call)

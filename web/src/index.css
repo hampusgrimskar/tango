@@ -57,6 +57,7 @@
     --color-tg-text-muted: var(--tg-text-muted);
     --color-tg-text-faint: var(--tg-text-faint);
     --color-tg-icon-idle: var(--tg-icon-idle);
+    --color-tg-icon-quiet: var(--tg-icon-quiet);
     --color-tg-accent: var(--tg-accent);
     --color-tg-accent-hover: var(--tg-accent-hover);
     --color-tg-on-accent: var(--tg-on-accent);
@@ -113,6 +114,7 @@
     --tg-text-muted: #69696E;    /* brand #6B6B70: 4.50:1 on row-active */
     --tg-text-faint: #8E8E93;    /* timestamps, paths, the "M" marker */
     --tg-icon-idle: #B8B8BD;     /* inactive session icons */
+    --tg-icon-quiet: #C4C4C9;    /* row buttons at rest, e.g. Archive in Your turn */
 
     /* Accent (petrol teal), for the few places listed in the brand guide only. */
     --tg-accent: #0E7C86;
@@ -232,6 +234,7 @@
     --tg-text-muted: #9A9AA0;
     --tg-text-faint: #808086;
     --tg-icon-idle: #4A4A50;
+    --tg-icon-quiet: #5A5A60;
 
     --tg-accent: #0E7C86;
     --tg-accent-hover: #0C717A;  /* brand #12909B: white on it 3.83:1 */
@@ -281,6 +284,7 @@
     --tg-text-muted: #8c8c8c;
     --tg-text-faint: #808080;
     --tg-icon-idle: #5e6060;
+    --tg-icon-quiet: #5e6060;
     --tg-accent: #4a88c7;
     --tg-accent-hover: #4078b0;
     --tg-on-accent: #ffffff;

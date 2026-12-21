@@ -92,6 +92,10 @@ export interface SavedSession {
   state?: "running" | "waiting" | "error" | null
   /** A turn ended while another session was on screen, and it has not been opened since. */
   unread?: boolean
+  /** The user archived it: the sidebar lists it under Archived only. */
+  archived?: boolean
+  /** While it works: when its reply started (ms since 1970), for "Working · 1m 34s". */
+  turnStarted?: number | null
 }
 
 /** A tool call as the server reports it (server/src/tool-calls.ts). */
@@ -1652,6 +1656,9 @@ export function useAgent() {
   const renameSession = useCallback((connectorId: string, sessionId: string, title: string) => {
     post({ type: "rename_session", connectorId, sessionId, title })
   }, [])
+  const archiveSession = useCallback((connectorId: string, sessionId: string, archived: boolean) => {
+    post({ type: "archive_session", connectorId, sessionId, archived })
+  }, [])
   const deleteSession = useCallback((connectorId: string, sessionId: string) => {
     post({ type: "delete_session", connectorId, sessionId })
   }, [])
@@ -1924,6 +1931,7 @@ export function useAgent() {
     openSession,
     fork,
     renameSession,
+    archiveSession,
     deleteSession,
     entries,
     commands,

@@ -132,6 +132,13 @@ describe("agent socket", () => {
           command: process.execPath,
           args: [fakeAgent, "--v3", "--fork=kiro", `--store=${path.join(state, "sessions.json")}`],
         },
+        {
+          // Can close one session: its sessions share one process.
+          id: "shared",
+          name: "Shared",
+          command: process.execPath,
+          args: [fakeAgent, "--v3", "--close", `--store=${path.join(state, "sessions.json")}`],
+        },
       ],
     })
   })
@@ -155,6 +162,7 @@ describe("agent socket", () => {
       { id: "env", name: "Env" },
       { id: "fork-cursors", name: "Fork at cursors" },
       { id: "fork-kiro", name: "Fork at Kiro ids" },
+      { id: "shared", name: "Shared" },
     ])
     c.socket.close()
   })
@@ -1642,6 +1650,46 @@ describe("agent socket", () => {
     await c.until((m) => m.type === "turn_end")
     assert.match(textOf(c.messages), new RegExp(`session ${first.sessionId}`))
     c.socket.close()
+  })
+
+  test("shared process: sessions of an agent that can close one share its process, each in its folder", async () => {
+    const pidOf = (text) => text.match(/pid (\d+)/)?.[1]
+    const start = async (folder) => {
+      const c = await open(server)
+      send(c, { type: "set_cwd", path: folder })
+      await c.until((m) => m.type === "cwd" && m.path === folder)
+      send(c, { type: "start", connectorId: "shared" })
+      const { sessionId } = await c.until((m) => m.type === "session" && m.connectorId === "shared")
+      return { c, sessionId }
+    }
+    const ask = async (c, text) => {
+      c.messages.length = 0
+      c.prompt(text, "shared")
+      await c.until((m) => m.type === "turn_end")
+      return textOf(c.messages)
+    }
+    const a = await start(path.join(cwd, "a"))
+    const b = await start(path.join(cwd, "b"))
+    assert.notEqual(a.sessionId, b.sessionId)
+    // Both at once: each reply is its own session's, in its own folder, from one process.
+    a.c.messages.length = 0
+    b.c.messages.length = 0
+    a.c.prompt("from a", "shared")
+    b.c.prompt("from b", "shared")
+    await Promise.all([a.c.until((m) => m.type === "turn_end"), b.c.until((m) => m.type === "turn_end")])
+    const [textA, textB] = [textOf(a.c.messages), textOf(b.c.messages)]
+    assert.match(textA, new RegExp(`echo: from a \\(session ${a.sessionId}, cwd ${path.join(cwd, "a")}, pid`))
+    assert.match(textB, new RegExp(`echo: from b \\(session ${b.sessionId}, cwd ${path.join(cwd, "b")}, pid`))
+    assert.ok(!textA.includes("from b") && !textB.includes("from a"))
+    assert.equal(pidOf(textA), pidOf(textB))
+    // Closing one session leaves the process to the others; a later session uses it too.
+    a.c.socket.close()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    assert.equal(pidOf(await ask(b.c, "still here")), pidOf(textA))
+    const later = await start(cwd)
+    assert.match(await ask(later.c, "later"), new RegExp(`cwd ${cwd}, pid ${pidOf(textA)}`))
+    b.c.socket.close()
+    later.c.socket.close()
   })
 
   test("switch_connector: refused for the agent the conversation has", async () => {

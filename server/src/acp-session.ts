@@ -569,7 +569,293 @@ function toConfigOptions(options: acp.SessionConfigOption[]): ConfigOption[] {
 }
 
 /**
- * One ACP agent process with one ACP session, new or opened from the agent's saved sessions.
+ * What one session of an agent process receives: the messages with its own session id or one of
+ * its subagents' (see AgentProcess).
+ */
+interface SessionRoute {
+  /** Whether `sessionId` is one of its subagents (its own id is claimed, see AgentProcess.attach). */
+  owns(sessionId: string): boolean
+  update(params: acp.SessionNotification): void
+  agentSwitched(params: KiroAgentSwitched): void
+  metadata(params: KiroMetadata): void
+  quota(params: unknown): void
+  permission(params: acp.RequestPermissionRequest, signal: AbortSignal): Promise<acp.RequestPermissionResponse>
+}
+
+/** Messages of a session id not claimed yet, kept while a session starts; at most this many per id. */
+const HELD_LIMIT = 1000
+
+/**
+ * One ACP agent process and its connection. It may serve several sessions (an agent that can
+ * close one session, `session/close`, see AgentProcesses): every message from the agent goes to
+ * the session it names. A new session's id is known only once `session/new` answers, and the agent
+ * may send updates for it before that, so messages of unknown ids are held while a session starts
+ * and handed over when it claims its id.
+ */
+export class AgentProcess {
+  readonly connection: acp.ClientConnection
+  /** Rejects when the process cannot start or ends. */
+  readonly exited: Promise<never>
+  /** The agent's `initialize` answer. */
+  readonly ready: Promise<acp.InitializeResponse>
+  /** Known once `ready`: the agent can close one session, so the process can serve several. */
+  shareable = false
+  /** `ready` has settled (shareable is known). */
+  known = false
+  alive = true
+  private readonly child: ReturnType<typeof spawn>
+  private readonly routes = new Set<SessionRoute>()
+  private readonly byId = new Map<string, SessionRoute>()
+  /** Sessions that started but have no id yet: while there are any, unknown ids are held. */
+  private starting = 0
+  private readonly held = new Map<string, Array<(route: SessionRoute) => void>>()
+
+  constructor(readonly connector: Connector, cwd: string) {
+    const child = spawn(connector.command, connector.args, {
+      cwd,
+      env: connector.env ? { ...process.env, ...connector.env } : process.env,
+      stdio: ["pipe", "pipe", "pipe"],
+    })
+    this.child = child
+    child.stderr?.on("data", (data: Buffer) => {
+      process.stderr.write(`[${connector.id}] ${data.toString()}`)
+    })
+    // Fails the pending requests if the process cannot start or dies.
+    this.exited = new Promise<never>((_, reject) => {
+      child.once("error", (error: NodeJS.ErrnoException) =>
+        reject(
+          new Error(
+            error.code === "ENOENT"
+              ? `Could not start "${connector.command}": not installed (not found on PATH)`
+              : `Could not start "${connector.command}": ${error.message}`
+          )
+        )
+      )
+      child.once("exit", (code, signal) =>
+        reject(new Error(`${connector.name} exited (${signal ?? `code ${code}`})`))
+      )
+    })
+    this.exited.catch(() => {
+      this.alive = false
+    })
+
+    const app = acp
+      .client({ name: CLIENT_INFO.name })
+      .onNotification(acp.methods.client.session.update, ({ params }) =>
+        this.deliver(params.sessionId, (route) => route.update(params))
+      )
+      .onNotification(
+        KIRO_AGENT_SWITCHED,
+        (params) => params as KiroAgentSwitched,
+        ({ params }) => this.deliver(params.sessionId, (route) => route.agentSwitched(params))
+      )
+      .onNotification(
+        KIRO_METADATA,
+        (params) => params as KiroMetadata,
+        ({ params }) => this.deliver(params.sessionId, (route) => route.metadata(params))
+      )
+      .onNotification(
+        QUOTA_STATUS_UPDATE,
+        (params) => params,
+        // The plan's limits are the account's, not a session's: every session is told.
+        ({ params }) => {
+          for (const route of this.routes) route.quota(params)
+        }
+      )
+      .onRequest(acp.methods.client.session.requestPermission, async ({ params, signal }) => {
+        const route = this.route(params.sessionId)
+        return route ? route.permission(params, signal) : { outcome: { outcome: "cancelled" } }
+      })
+    this.connection = app.connect(
+      acp.ndJsonStream(
+        Writable.toWeb(child.stdin!) as WritableStream<Uint8Array>,
+        Readable.toWeb(child.stdout!) as ReadableStream<Uint8Array>
+      )
+    )
+    child.once("exit", () => this.connection.close())
+    // Typed as unknown by the SDK here (the untyped overload is picked).
+    this.ready = (
+      Promise.race([
+        this.connection.agent.request(acp.methods.agent.initialize, {
+          protocolVersion: acp.PROTOCOL_VERSION,
+          // Subagents come as child sessions of their own (Claude Code), not mixed into this one.
+          // Session cursors mark where the conversation can be forked (Claude Code).
+          clientCapabilities: { subagents: {}, session: { cursors: {} } },
+          clientInfo: CLIENT_INFO,
+        }),
+        this.exited,
+      ]) as Promise<acp.InitializeResponse>
+    ).then(
+      (init) => {
+        this.shareable = Boolean(init.agentCapabilities?.sessionCapabilities?.close)
+        this.known = true
+        return init
+      },
+      (error) => {
+        this.known = true
+        throw error
+      }
+    )
+    this.ready.catch(() => {}) // observed by the sessions that wait for it
+  }
+
+  /** The session that `sessionId` belongs to: its own id, or one of its subagents. */
+  private route(sessionId: string): SessionRoute | undefined {
+    const own = this.byId.get(sessionId)
+    if (own) return own
+    for (const route of this.routes) if (route.owns(sessionId)) return route
+    return undefined
+  }
+
+  private deliver(sessionId: unknown, handle: (route: SessionRoute) => void) {
+    const route = typeof sessionId === "string" ? this.route(sessionId) : undefined
+    if (route) return handle(route)
+    // No session id (Kiro's metadata may come without one): the sessions still starting get it.
+    if (typeof sessionId !== "string") {
+      for (const r of this.routes) if (![...this.byId.values()].includes(r)) handle(r)
+      return
+    }
+    // Maybe a session that is starting, before session/new answered with its id.
+    if (this.starting === 0) return
+    const list = this.held.get(sessionId) ?? []
+    if (list.length < HELD_LIMIT) list.push(handle)
+    this.held.set(sessionId, list)
+  }
+
+  /**
+   * Adds a session that is starting. `claim` gives it its id (and what was held for that id);
+   * `detach` removes it: nothing more reaches it.
+   */
+  attach(route: SessionRoute) {
+    this.routes.add(route)
+    this.starting++
+    let claimed = false
+    const started = () => {
+      if (claimed) return
+      claimed = true
+      this.starting--
+      if (this.starting === 0) this.held.clear()
+    }
+    return {
+      claim: (sessionId: string) => {
+        this.byId.set(sessionId, route)
+        const held = this.held.get(sessionId) ?? []
+        this.held.delete(sessionId)
+        started()
+        for (const handle of held) handle(route)
+      },
+      detach: () => {
+        this.routes.delete(route)
+        for (const [id, r] of this.byId) if (r === route) this.byId.delete(id)
+        started()
+      },
+    }
+  }
+
+  /** How many sessions use the process. */
+  get sessions() {
+    return this.routes.size
+  }
+
+  kill() {
+    this.alive = false
+    this.connection.close()
+    this.child.kill()
+  }
+}
+
+/**
+ * The agent processes of the server, by connector. An agent that can close one session
+ * (`session/close`) keeps one process for all its sessions, so a new session costs one
+ * `session/new` (about 130 ms) instead of starting the agent (Kiro: about 1.4 s). The session's
+ * folder goes with `session/new`: Kiro's project agents and Claude Code's CLAUDE.md come from
+ * there, not from the folder the process started in. Other agents get a process per session, in
+ * the session's folder, as before.
+ */
+export class AgentProcesses {
+  /** The process each connector's sessions share (or the first one, until its answer tells). */
+  private readonly shared = new Map<string, AgentProcess>()
+  private readonly all = new Set<AgentProcess>()
+  /** Connectors whose agent cannot close a single session: a process per session. */
+  private readonly single = new Set<string>()
+
+  private spawn(connector: Connector, cwd: string) {
+    const proc = new AgentProcess(connector, cwd)
+    this.all.add(proc)
+    const drop = () => {
+      this.all.delete(proc)
+      if (this.shared.get(connector.id) === proc) this.shared.delete(connector.id)
+    }
+    proc.exited.catch(drop)
+    proc.ready.then(
+      () => {
+        if (proc.shareable) return
+        this.single.add(connector.id)
+        if (this.shared.get(connector.id) === proc) this.shared.delete(connector.id)
+      },
+      drop
+    )
+    // Not shared until known: the first session of a connector also finds out whether it can be.
+    if (!this.single.has(connector.id) && !this.shared.get(connector.id)?.alive) this.shared.set(connector.id, proc)
+    return proc
+  }
+
+  /** The process for a new session of the connector in `cwd`: the shared one, or a new one. */
+  async get(connector: Connector, cwd: string): Promise<AgentProcess> {
+    const running = this.shared.get(connector.id)
+    if (running?.alive && !this.single.has(connector.id)) {
+      try {
+        await running.ready
+        if (running.alive && running.shareable) return running
+      } catch {
+        // It did not start: a new one below.
+      }
+    }
+    return this.spawn(connector, cwd)
+  }
+
+  /** The connector's shared process, if it is running and answered `initialize`. */
+  sharedOf(connectorId: string) {
+    const proc = this.shared.get(connectorId)
+    return proc?.alive && proc.known && proc.shareable ? proc : undefined
+  }
+
+  /**
+   * Starts the connector's shared process in `cwd` ahead of its first session, and has it make one
+   * session it then closes and deletes: an agent's first session takes longest (Kiro: about 560 ms
+   * more than later ones). An agent that cannot share its process is stopped again.
+   */
+  async warm(connector: Connector, cwd: string) {
+    if (this.single.has(connector.id) || this.shared.get(connector.id)?.alive) return
+    const proc = this.spawn(connector, cwd)
+    const init = await proc.ready
+    if (!proc.shareable) {
+      if (proc.sessions === 0) proc.kill()
+      return
+    }
+    const { sessionId } = await Promise.race([
+      proc.connection.agent.request(acp.methods.agent.session.new, { cwd, mcpServers: [] }),
+      proc.exited,
+    ])
+    await Promise.race([proc.connection.agent.request(acp.methods.agent.session.close, { sessionId }), proc.exited])
+    if (init.agentCapabilities?.sessionCapabilities?.delete) {
+      await Promise.race([proc.connection.agent.request(acp.methods.agent.session.delete, { sessionId }), proc.exited])
+    }
+  }
+
+  /** Stops every agent process (the server closes). */
+  closeAll() {
+    for (const proc of this.all) proc.kill()
+    this.all.clear()
+    this.shared.clear()
+  }
+}
+
+/** The processes of sessions started without a pool of their own (AgentSession.start). */
+const defaultProcesses = new AgentProcesses()
+
+/**
+ * One ACP session of an agent process (AgentProcess), new or opened from the agent's saved sessions.
  * Prompts sent to the same AgentSession continue the same conversation.
  *
  * We advertise no client capabilities (no fs/*, no terminal/*): the agent runs its tools itself,
@@ -606,12 +892,18 @@ export class AgentSession {
   /** "/compact" is run with Kiro's compact method instead of being sent as a prompt. */
   canCompact = false
 
+  /** The agent can delete saved sessions (`session/delete`). */
+  canDelete = false
+
   private constructor(
     readonly connector: Connector,
-    /** The folder the agent runs in. */
+    /** The folder the agent works in (the session's, given with session/new). */
     readonly cwd: string,
     private readonly connection: acp.ClientConnection,
-    private readonly kill: () => void,
+    /** The process: shared with other sessions of the connector, or this session's own. */
+    private readonly proc: AgentProcess,
+    /** Closes the session, or stops its process when it has one of its own (once). */
+    private readonly end: () => Promise<void>,
     /** The subagents its agent started, by id. */
     private readonly subagents: Map<string, SubagentInfo>,
     private readonly onEvent: (event: AgentEvent) => void,
@@ -631,10 +923,11 @@ export class AgentSession {
   }
 
   /**
-   * Starts the agent in `cwd` with a new session, or with the saved session `openId`
-   * (ACP `session/load`; the agent replays its history as events before this resolves).
-   * Aborting `signal` stops the agent and rejects with StartCancelled. `messageIds`: Kiro's ids of
-   * the saved session's messages, as `messageIds` returned them before (see MessageId).
+   * Starts a session of the connector's agent in `cwd`, new or the saved session `openId`
+   * (ACP `session/load`; the agent replays its history as events before this resolves). The
+   * agent's process comes from `processes`: its shared one when the agent can share one.
+   * Aborting `signal` rejects with StartCancelled and closes what was started. `messageIds`: Kiro's
+   * ids of the saved session's messages, as `messageIds` returned them before (see MessageId).
    */
   static async start(
     connector: Connector,
@@ -645,37 +938,32 @@ export class AgentSession {
     signal?: AbortSignal,
     messageIds: MessageId[] = [],
     /** More folders the agent may work in besides cwd (a project's; ACP additionalDirectories). */
-    additionalDirectories: string[] = []
+    additionalDirectories: string[] = [],
+    processes: AgentProcesses = defaultProcesses
   ): Promise<AgentSession> {
     if (signal?.aborted) throw new StartCancelled()
     // Only when there are some: an agent that does not know the field may refuse it.
     const extra = additionalDirectories.length ? { additionalDirectories } : {}
-    const child = spawn(connector.command, connector.args, {
-      cwd,
-      env: connector.env ? { ...process.env, ...connector.env } : process.env,
-      stdio: ["pipe", "pipe", "pipe"],
+    let cancel: (error: Error) => void = () => {}
+    const aborted = new Promise<never>((_, reject) => {
+      cancel = reject
     })
-    child.stderr.on("data", (data: Buffer) => {
-      process.stderr.write(`[${connector.id}] ${data.toString()}`)
-    })
-
-    // Fails the pending requests if the process cannot start or dies.
-    const exited = new Promise<never>((_, reject) => {
-      child.once("error", (error: NodeJS.ErrnoException) =>
-        reject(
-          new Error(
-            error.code === "ENOENT"
-              ? `Could not start "${connector.command}": not installed (not found on PATH)`
-              : `Could not start "${connector.command}": ${error.message}`
-          )
-        )
-      )
-      child.once("exit", (code, signal) =>
-        reject(new Error(`${connector.name} exited (${signal ?? `code ${code}`})`))
-      )
-    })
-    exited.catch(() => {}) // only observed through Promise.race below
-
+    aborted.catch(() => {}) // only observed through Promise.race below
+    const onAbort = () => cancel(new StartCancelled())
+    signal?.addEventListener("abort", onAbort, { once: true })
+    let proc: AgentProcess
+    try {
+      const getting = processes.get(connector, cwd)
+      // Called off while the shared process starts: a process nobody uses then is stopped.
+      getting.then((p) => signal?.aborted && p.sessions === 0 && p.ready.then(() => !p.shareable && p.kill(), () => p.kill()), () => {})
+      proc = await Promise.race([getting, aborted])
+    } catch (error) {
+      signal?.removeEventListener("abort", onAbort)
+      throw error
+    }
+    const { connection, exited } = proc
+    /** A request that fails when the process ends or the start is called off. */
+    const until = <T>(request: Promise<T>) => Promise.race([request, exited, aborted])
     // Assigned once session/new has answered. Kiro may send its metadata before that, so the
     // latest reasoning info is kept and applied when the session exists.
     let session: AgentSession | undefined
@@ -703,9 +991,10 @@ export class AgentSession {
       if (turns.forkable(forkStyle, turn)) onEvent({ type: "fork_point", point: turn })
     }
 
-    const app = acp
-      .client({ name: CLIENT_INFO.name })
-      .onNotification(acp.methods.client.session.update, ({ params }) => {
+    // What the process hands this session: the messages with its id or a subagent's.
+    const route: SessionRoute = {
+      owns: (id) => subagents.has(id),
+      update: (params) => {
         const { update } = params
         // Updates of a subagent come with its own session id; those of an unknown session are
         // dropped (they would mix into the conversation or change the session's settings).
@@ -882,46 +1171,34 @@ export class AgentSession {
             onEvent({ type: "config_changed", config: session.config })
           }
         }
-      })
-      .onNotification(
-        KIRO_AGENT_SWITCHED,
-        (params) => params as KiroAgentSwitched,
-        ({ params }) => {
-          if (!session || params.sessionId !== session.sessionId || session.standard) return
-          const legacy = session.legacy
-          legacy.currentAgentId = params.agentName
-          if (params.model && params.model !== legacy.currentModelId) {
-            legacy.currentModelId = params.model
-            // Kiro sends no effort metadata after an agent switch (only with the next prompt),
-            // so the old model's levels no longer apply and the new ones are not known yet.
-            legacy.efforts = []
-            legacy.currentEffortId = null
-          }
+      },
+      agentSwitched: (params) => {
+        if (!session || params.sessionId !== session.sessionId || session.standard) return
+        const legacy = session.legacy
+        legacy.currentAgentId = params.agentName
+        if (params.model && params.model !== legacy.currentModelId) {
+          legacy.currentModelId = params.model
+          // Kiro sends no effort metadata after an agent switch (only with the next prompt),
+          // so the old model's levels no longer apply and the new ones are not known yet.
+          legacy.efforts = []
+          legacy.currentEffortId = null
+        }
+        onEvent({ type: "config_changed", config: session.config })
+      },
+      metadata: (params) => {
+        if (!params.reasoning) return
+        if (!session) {
+          earlyReasoning = params.reasoning
+          return
+        }
+        if (params.sessionId !== session.sessionId) return
+        const unsolicited = !session.awaitingReasoning
+        if (session.applyReasoning(params.reasoning) && unsolicited) {
           onEvent({ type: "config_changed", config: session.config })
         }
-      )
-      .onNotification(
-        KIRO_METADATA,
-        (params) => params as KiroMetadata,
-        ({ params }) => {
-          if (!params.reasoning) return
-          if (!session) {
-            earlyReasoning = params.reasoning
-            return
-          }
-          if (params.sessionId !== session.sessionId) return
-          const unsolicited = !session.awaitingReasoning
-          if (session.applyReasoning(params.reasoning) && unsolicited) {
-            onEvent({ type: "config_changed", config: session.config })
-          }
-        }
-      )
-      .onNotification(
-        QUOTA_STATUS_UPDATE,
-        (params) => params,
-        ({ params }) => onEvent({ type: "quota", pools: readQuota(params) })
-      )
-      .onRequest(acp.methods.client.session.requestPermission, async ({ params, signal }) => {
+      },
+      quota: (params) => onEvent({ type: "quota", pools: readQuota(params) }),
+      permission: async (params, signal) => {
         const call = { ...toolCalls.get(params.toolCall.toolCallId), ...params.toolCall }
         const input = call.rawInput as { command?: unknown } | null | undefined
         // The agent's own diff is empty (Kiro) or only a few lines (Claude Code) at this point.
@@ -945,34 +1222,37 @@ export class AgentSession {
         return optionId && params.options.some((o) => o.optionId === optionId)
           ? { outcome: { outcome: "selected", optionId } }
           : { outcome: { outcome: "cancelled" } }
-      })
-
-    const connection = app.connect(
-      acp.ndJsonStream(
-        Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-        Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>
-      )
-    )
-    const kill = () => {
-      connection.close()
-      child.kill()
+      },
     }
-    child.once("exit", () => connection.close())
-    const onAbort = () => kill() // the pending requests then fail with "exited"
-    signal?.addEventListener("abort", onAbort, { once: true })
+
+    const handle = proc.attach(route)
+    /** The session the agent made for this start, once known (to close it again). */
+    let createdId: string | undefined = openId
+    let ending: Promise<void> | null = null
+    const closeCreated = (sessionId: string) =>
+      connection.agent.request(acp.methods.agent.session.close, { sessionId }).then(
+        () => {},
+        () => {}
+      )
+    // Once: a process of its own is stopped; a shared one only closes this session.
+    const end = () =>
+      (ending ??= (async () => {
+        handle.detach()
+        try {
+          await proc.ready
+        } catch {
+          proc.kill()
+          return
+        }
+        if (!proc.shareable) {
+          if (proc.sessions === 0) proc.kill()
+          return
+        }
+        if (createdId) await closeCreated(createdId)
+      })())
 
     try {
-      // Typed as unknown by the SDK here (the untyped overload is picked).
-      const init = (await Promise.race([
-        connection.agent.request(acp.methods.agent.initialize, {
-          protocolVersion: acp.PROTOCOL_VERSION,
-          // Subagents come as child sessions of their own (Claude Code), not mixed into this one.
-          // Session cursors mark where the conversation can be forked (Claude Code).
-          clientCapabilities: { subagents: {}, session: { cursors: {} } },
-          clientInfo: CLIENT_INFO,
-        }),
-        exited,
-      ])) as acp.InitializeResponse
+      const init = await until(proc.ready)
       if (openId !== undefined && !init.agentCapabilities?.loadSession) {
         throw new UserError(`${connector.name} cannot open saved sessions`)
       }
@@ -984,30 +1264,42 @@ export class AgentSession {
         init.agentCapabilities?._meta as { kiro?: { extensionMethods?: unknown } } | null | undefined
       )?.kiro?.extensionMethods
       kiroCompact = Array.isArray(extensions) && extensions.includes(KIRO_COMPACT)
-      const response =
-        openId === undefined
-          ? await Promise.race([
-              connection.agent.request(acp.methods.agent.session.new, { cwd, mcpServers: [], ...extra }),
-              exited,
-            ])
-          : {
+      let response: acp.NewSessionResponse | (acp.LoadSessionResponse & { sessionId: string })
+      if (openId === undefined) {
+        const request = connection.agent.request(acp.methods.agent.session.new, { cwd, mcpServers: [], ...extra })
+        // Called off before it answered: the session it makes is closed again.
+        request.then(
+          (r) => {
+            createdId = r.sessionId
+            if (ending && proc.shareable) void closeCreated(r.sessionId)
+          },
+          () => {}
+        )
+        response = await until(request)
+        // What the agent sent for it meanwhile comes now, before the session exists (as it came
+        // before session/new answered).
+        handle.claim(response.sessionId)
+      } else {
+        handle.claim(openId)
+        response = {
+          sessionId: openId,
+          ...(await until(
+            connection.agent.request(acp.methods.agent.session.load, {
               sessionId: openId,
-              ...(await Promise.race([
-                connection.agent.request(acp.methods.agent.session.load, {
-                  sessionId: openId,
-                  cwd,
-                  mcpServers: [],
-                  // Sent again on every load (Kiro V3 asks for it).
-                  ...extra,
-                }),
-                exited,
-              ])),
-            }
+              cwd,
+              mcpServers: [],
+              // Sent again on every load (Kiro V3 asks for it).
+              ...extra,
+            })
+          )),
+        }
+      }
 
-      session = new AgentSession(connector, cwd, connection, kill, subagents, onEvent, turns, forkStyle)
+      session = new AgentSession(connector, cwd, connection, proc, end, subagents, onEvent, turns, forkStyle)
       session.sessionId = response.sessionId
       rootId = response.sessionId
       session.canLoad = Boolean(init.agentCapabilities?.loadSession)
+      session.canDelete = Boolean(init.agentCapabilities?.sessionCapabilities?.delete)
       session.canImage = Boolean(init.agentCapabilities?.promptCapabilities?.image)
       session.canCompact = kiroCompact
       // The plan's limits (Claude Code); later changes come as quota/status_update.
@@ -1041,7 +1333,7 @@ export class AgentSession {
       if (openId !== undefined && turns.current >= 0) forkPoint(turns.current)
       return session
     } catch (error) {
-      kill()
+      void end()
       throw signal?.aborted ? new StartCancelled() : error
     } finally {
       signal?.removeEventListener("abort", onAbort)
@@ -1049,10 +1341,18 @@ export class AgentSession {
   }
 
   /**
-   * Removes a saved session from the agent's own history (ACP `session/delete`), with a process
-   * of its own. Returns false if the agent cannot delete sessions.
+   * Removes a saved session from the agent's own history (ACP `session/delete`): with the
+   * connector's shared process when one runs, else with a process of its own. Returns false if
+   * the agent cannot delete sessions.
    */
-  static async deleteSaved(connector: Connector, cwd: string, sessionId: string) {
+  static async deleteSaved(connector: Connector, cwd: string, sessionId: string, processes = defaultProcesses) {
+    const shared = processes.sharedOf(connector.id)
+    if (shared) {
+      const init = await shared.ready
+      if (!init.agentCapabilities?.sessionCapabilities?.delete) return false
+      await Promise.race([shared.connection.agent.request(acp.methods.agent.session.delete, { sessionId }), shared.exited])
+      return true
+    }
     const child = spawn(connector.command, connector.args, {
       cwd,
       env: connector.env ? { ...process.env, ...connector.env } : process.env,
@@ -1374,7 +1674,26 @@ export class AgentSession {
     return true
   }
 
+  /** Ends the session: a reply that runs is stopped, and the agent closes it (or its process stops). */
   close() {
-    this.kill()
+    if (this.prompting) void this.cancel().catch(() => {})
+    void this.end()
+  }
+
+  /**
+   * Closes the session and removes it from the agent's saved sessions (one that never got a
+   * prompt). On a shared process the delete follows the close on the same process; otherwise a
+   * process of its own deletes it. Returns false if the agent cannot delete sessions.
+   */
+  async deleteFromAgent() {
+    this.close()
+    await this.end()
+    if (!this.proc.shareable) return AgentSession.deleteSaved(this.connector, this.cwd, this.sessionId)
+    if (!this.canDelete || !this.proc.alive) return false
+    await Promise.race([
+      this.connection.agent.request(acp.methods.agent.session.delete, { sessionId: this.sessionId }),
+      this.proc.exited,
+    ])
+    return true
   }
 }

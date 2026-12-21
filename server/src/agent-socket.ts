@@ -4,6 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import type { WebSocket } from "ws"
 import {
+  AgentProcesses,
   AgentSession,
   QuotaExceeded,
   StartCancelled,
@@ -448,6 +449,8 @@ export interface AgentSocketOptions {
   agentCache: ChoiceCache
   /** Each agent's last reported settings, shown by the pickers while a new session starts. */
   optionsStore: SessionOptionsStore
+  /** The agent processes, shared by the server's connections (one per connector where it can be). */
+  processes?: AgentProcesses
   /** Where agents are asked for their global agent configs (refresh_lists). Defaults to ~. */
   homeDir?: string
   /** The app settings (settings.json). */
@@ -730,6 +733,7 @@ const MAX_QUEUED = 10
 export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions) {
   const { connectors, sessionStore, modelCache, agentCache, optionsStore, settingsStore, transcriptStore, projectStore } = options
   const homeDir = options.homeDir ?? os.homedir()
+  const processes = options.processes ?? new AgentProcesses()
   let cwd = options.cwd
   /**
    * The live agent sessions. The one on screen is `view` (its AgentSession also in `session`);
@@ -1725,7 +1729,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         openId,
         controller.signal,
         readMessageIds(stored?.messageIds),
-        slot.folders
+        slot.folders,
+        processes
       )
     } catch (error) {
       if (view === slot) view = undefined
@@ -2023,7 +2028,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       endSession()
       send({ type: "conversation", sessionId: null })
       if (unprompted) {
-        void AgentSession.deleteSaved(previous.connector, previous.cwd, previous.id).catch(() => {
+        // On a shared process the delete follows the close there (the agent is told in order).
+        void previous.deleteFromAgent().catch(() => {
           // The agent may not have kept an empty session at all.
         })
       }
@@ -2095,7 +2101,17 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       }
       const model = next.config.options.find((o) => o.category === "model")
       try {
-        if (modelId && model?.choices.some((c) => c.id === modelId)) await next.setOption(model.id, modelId)
+        // Tango's own record of this connector's settings decides, with the model that was picked:
+        // the pickers showed them already. A connector never used before has none, only the model is set.
+        const stored = (await optionsStore.all())[connector.id]
+        if (stored) {
+          const options = stored.options.map((o) => (o.category === "model" && modelId ? { ...o, currentId: modelId } : o))
+          await restoreSelection({ config: { options } }, next)
+        }
+        const current = next.config.options.find((o) => o.id === model?.id)
+        if (modelId && model?.choices.some((c) => c.id === modelId) && current?.currentId !== modelId) {
+          await next.setOption(model.id, modelId)
+        }
       } finally {
         sendSession(next)
       }
@@ -2227,13 +2243,20 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       await sessionStore.remove(stored.connectorId, stored.sessionId)
       await transcriptStore.remove(stored.connectorId, stored.sessionId)
       const onScreen = view !== undefined && is(view)
-      for (const slot of [...background, ...(view ? [view] : [])].filter(is)) closeSlot(slot)
+      const openSlots = [...background, ...(view ? [view] : [])].filter(is)
+      // An open one is closed and deleted by its own process (on a shared one, in that order).
+      const live = openSlots.find((slot) => slot.session)?.session
+      for (const slot of openSlots) closeSlot(slot)
       const connector = connectors.find((c) => c.id === stored.connectorId)
       // Not waited for: an agent can take seconds to start.
-      if (connector) {
+      if (live) {
+        void live
+          .deleteFromAgent()
+          .catch((error) => console.error(`Could not delete the session from ${live.connector.name}:`, error))
+      } else if (connector) {
         void resolveDirectory(stored.cwd)
           .catch(() => cwd)
-          .then((folder) => AgentSession.deleteSaved(connector, folder, stored.sessionId))
+          .then((folder) => AgentSession.deleteSaved(connector, folder, stored.sessionId, processes))
           .catch((error) => console.error(`Could not delete the session from ${connector.name}:`, error))
       }
       await sendSessions()
@@ -2700,5 +2723,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     void projectWatch?.close()
     if (view) closeSlot(view)
     for (const slot of [...background]) closeSlot(slot)
+    // Processes of this connection's own (no shared pool given) end with it.
+    if (!options.processes) processes.closeAll()
   })
 }

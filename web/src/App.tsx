@@ -197,7 +197,14 @@ export function App() {
   // What the pickers show: the session's settings. While a saved session loads, its own as Tango
   // saved them (none known: none shown); while a new session starts, the agent's last ones.
   const remembered = agent.connector ? agent.remembered[agent.connector.id] : undefined
-  const shown = session ?? (agent.savedSettings === undefined ? remembered : (agent.savedSettings ?? undefined))
+  const shown =
+    agent.switchingTo?.settings ??
+    session ??
+    (agent.savedSettings === undefined ? remembered : (agent.savedSettings ?? undefined))
+  // The connector the pickers belong to: the one the conversation is moving to, while it moves.
+  const pickerConnector = agent.switchingTo
+    ? (agent.connectors.find((c) => c.id === agent.switchingTo?.connectorId) ?? agent.connector)
+    : agent.connector
   const canCompact = agent.commands.some((c) => c.name === "compact") && !running
   const subagentList = Object.values(agent.subagents)
   // A subagent's question holds up the reply too.
@@ -1126,9 +1133,9 @@ export function App() {
                   cwd={cwd}
                   takesImages={shown?.images ?? false}
                   pickers={{
-                    connectorName: agent.connector?.name ?? null,
-                    connectorId: agent.connector?.id ?? null,
-                    agentOptionId: agent.connector?.agentOption,
+                    connectorName: pickerConnector?.name ?? null,
+                    connectorId: pickerConnector?.id ?? null,
+                    agentOptionId: pickerConnector?.agentOption,
                     options: shown?.options ?? null,
                     onOptionChange: agent.setOption,
                     connectors: agent.connectors,

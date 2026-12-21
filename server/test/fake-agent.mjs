@@ -54,6 +54,11 @@ const QUOTA = [
   },
 ]
 const v3 = process.argv.includes("--v3")
+// --close: can close one session (session/close), so Tango shares one process between sessions.
+// Its replies then name the session's own folder (from session/new) and the process id.
+const canClose = process.argv.includes("--close")
+/** The folder each session was started in (with --close). */
+const sessionCwds = new Map()
 const forkStyle = process.argv.find((a) => a.startsWith("--fork="))?.slice("--fork=".length) ?? null
 let cursorsDeclared = false // the client declared clientCapabilities.session.cursors
 let nextMessage = 1
@@ -132,7 +137,7 @@ const app = acp
         ...(v3
           ? {
               loadSession: true,
-              sessionCapabilities: { list: {}, delete: {}, ...fork },
+              sessionCapabilities: { list: {}, delete: {}, ...fork, ...(canClose ? { close: {} } : {}) },
               // Like Kiro V3: its own compact method.
               _meta: { kiro: { extensionMethods: ["_kiro/session/compact"] } },
               // Like Claude Code: the plan's limits (quota/status).
@@ -146,6 +151,7 @@ const app = acp
   .onRequest(acp.methods.agent.session.new, async ({ params, client }) => {
     const sessionId = v3 ? `v3-${process.pid}-${nextSession++}` : `s${nextSession++}`
     if (params.additionalDirectories?.length) extraDirs.set(sessionId, params.additionalDirectories)
+    if (canClose) sessionCwds.set(sessionId, params.cwd)
     if (v3) {
       const now = new Date().toISOString()
       saveSession({ id: sessionId, cwd: params.cwd, title: "New Session", updatedAt: now, history: [] })
@@ -197,6 +203,7 @@ const app = acp
     const saved = loadStore()[params.sessionId]
     if (!saved) throw new Error(`Session ${params.sessionId} not found`)
     if (params.additionalDirectories?.length) extraDirs.set(saved.id, params.additionalDirectories)
+    if (canClose) sessionCwds.set(saved.id, params.cwd)
     // Like Kiro: the history is replayed as session updates before the answer, starting with
     // its startup tool call.
     const update = (u) => client.notify(acp.methods.client.session.update, { sessionId: saved.id, update: u })
@@ -314,6 +321,10 @@ const app = acp
     (params) => params,
     () => ({ success: true })
   )
+  .onRequest(acp.methods.agent.session.close, async ({ params }) => {
+    sessionCwds.delete(params.sessionId)
+    return {}
+  })
   .onRequest(acp.methods.agent.session.delete, async ({ params }) => {
     const store = loadStore()
     delete store[params.sessionId]
@@ -705,7 +716,8 @@ const app = acp
     }
 
     const dirs = extraDirs.get(params.sessionId)
-    const details = `session ${params.sessionId}, cwd ${process.cwd()}, agent ${agent}, model ${model}, effort ${EFFORTS[model].length ? effort : "none"}${dirs ? `, dirs ${dirs.join("|")}` : ""}`
+    const where = canClose ? `${sessionCwds.get(params.sessionId) ?? "closed"}, pid ${process.pid}` : process.cwd()
+    const details = `session ${params.sessionId}, cwd ${where}, agent ${agent}, model ${model}, effort ${EFFORTS[model].length ? effort : "none"}${dirs ? `, dirs ${dirs.join("|")}` : ""}`
     const reply = ["echo: ", `${text} (${details})`]
     const saved = v3 && loadStore()[params.sessionId]
     const userId = `u${process.pid}-${nextMessage++}`

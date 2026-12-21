@@ -1,4 +1,5 @@
 import type { ChatEntry, ToolCallInfo } from "@/lib/agent"
+import { AUTO_ANSWER } from "@/lib/auto-approve"
 
 export type ToolEntry = Extract<ChatEntry, { role: "tool" }>
 /** What a group holds: tool calls, and the thoughts next to them. */
@@ -57,38 +58,122 @@ export function callRunning(call: ToolCallInfo) {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /**
- * What a group of tool calls did, by kind, in the order the kinds first appear: "Read 2 files,
- * ran 3 commands".
+ * What a group of tool calls did, by kind: "5 edits, 7 commands, 2 searches". Kinds with no call
+ * are left out, thoughts are not counted.
  */
-export function summarizeCalls(calls: ToolCallInfo[]) {
-  const phrase = (kind: string | null, n: number) => {
-    switch (kind) {
-      case "read":
-        return `read ${plural(n, "file", "files")}`
-      case "edit":
-      case "delete":
-      case "move":
-        return `changed ${plural(n, "file", "files")}`
-      case "execute":
-        return `ran ${plural(n, "command", "commands")}`
-      case "search":
-        return plural(n, "search", "searches")
-      case "fetch":
-        return `fetched ${plural(n, "page", "pages")}`
-      default:
-        return `used ${plural(n, "tool", "tools")}`
-    }
+export function countCalls(calls: ToolCallInfo[]) {
+  const counts = { edit: 0, execute: 0, search: 0, read: 0, fetch: 0, other: 0 }
+  for (const { kind } of calls) {
+    if (kind === "edit" || kind === "delete" || kind === "move") counts.edit++
+    else if (kind === "execute") counts.execute++
+    else if (kind === "search") counts.search++
+    else if (kind === "read") counts.read++
+    else if (kind === "fetch") counts.fetch++
+    else counts.other++
   }
-  // Kinds that read the same are counted together (edit, delete, move).
-  const counts = new Map<string, { kind: string | null; n: number }>()
-  for (const call of calls) {
-    const key = phrase(call.kind, 1)
-    const count = counts.get(key)
-    if (count) count.n++
-    else counts.set(key, { kind: call.kind, n: 1 })
+  return [
+    counts.edit && plural(counts.edit, "edit", "edits"),
+    counts.execute && plural(counts.execute, "command", "commands"),
+    counts.search && plural(counts.search, "search", "searches"),
+    counts.read && plural(counts.read, "read", "reads"),
+    counts.fetch && plural(counts.fetch, "fetch", "fetches"),
+    counts.other && plural(counts.other, "other call", "other calls"),
+  ]
+    .filter(Boolean)
+    .join(", ")
+}
+
+/** "8s", "45s", "1m 04s", "12m 30s", "1h 02m". */
+export function formatDuration(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  const pad = (n: number) => String(n).padStart(2, "0")
+  if (seconds < 60) return `${seconds}s`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${pad(seconds % 60)}s`
+  return `${Math.floor(seconds / 3600)}h ${pad(Math.floor((seconds % 3600) / 60))}m`
+}
+
+/** A step shows its time only once it took this long (while it runs, it always does). */
+export const SLOW_STEP_MS = 5000
+/** A running step is named in the group's summary line after this long. */
+export const STUCK_STEP_MS = 30000
+
+/** How long a call took (ms): null while it runs, or without times (a replayed history). */
+export function callDuration(entry: ToolEntry) {
+  return entry.started !== null && entry.ended !== null ? entry.ended - entry.started : null
+}
+
+/**
+ * The group's total time (ms): from its first call (or thought) starting to its last one ending,
+ * or to `now` while it goes on. Wall-clock time, not the sum of the steps. Null without times.
+ */
+export function groupDuration(entries: GroupEntry[], live: boolean, now: number) {
+  let start: number | null = null
+  let end: number | null = null
+  for (const entry of entries) {
+    const from = entry.started
+    const to = entry.role === "tool" ? (entry.ended ?? entry.started) : entry.updated
+    if (from !== null && (start === null || from < start)) start = from
+    if (to !== null && (end === null || to > end)) end = to
   }
-  const text = [...counts.values()].map(({ kind, n }) => phrase(kind, n)).join(", ")
-  return text.charAt(0).toUpperCase() + text.slice(1)
+  if (start === null) return null
+  return Math.max(0, (live ? now : (end ?? start)) - start)
+}
+
+/** The word in front of a step: what kind of tool it is. */
+export function kindLabel(call: ToolCallInfo) {
+  switch (call.kind) {
+    case "execute":
+      return "Shell"
+    case "edit":
+      return "Edit"
+    case "delete":
+      return "Delete"
+    case "move":
+      return "Move"
+    case "read":
+      return "Read"
+    case "search":
+      return "Search"
+    case "fetch":
+      return "Fetch"
+    case "think":
+      return "Think"
+    default:
+      return call.tool ?? "Tool"
+  }
+}
+
+/** A step of the expanded list: one call, or consecutive edits of one file as one row. */
+export type Row = { type: "call"; entry: ToolEntry } | { type: "edits"; path: string; entries: ToolEntry[] }
+
+/** The file an edit changes. */
+const editedPath = (call: ToolCallInfo) => (call.kind === "edit" ? (call.diffs[0]?.path ?? call.path) : null)
+
+/**
+ * The rows of the expanded group: its tool calls in order (thoughts are not rows), consecutive
+ * edits of the same file merged into one row.
+ */
+export function buildRows(entries: GroupEntry[]): Row[] {
+  const rows: Row[] = []
+  for (const entry of entries) {
+    if (entry.role !== "tool") continue
+    const path = editedPath(entry.call)
+    const last = rows.at(-1)
+    if (path && last?.type === "edits" && last.path === path) last.entries.push(entry)
+    else if (path && last?.type === "call" && editedPath(last.entry.call) === path) {
+      rows[rows.length - 1] = { type: "edits", path, entries: [last.entry, entry] }
+    } else rows.push({ type: "call", entry })
+  }
+  return rows
+}
+
+/** "Approved" or "Denied" when the user answered a call's permission request (not an automatic answer). */
+export function userAnswer(permission: ToolEntry["permission"]): "approved" | "denied" | null {
+  if (!permission || permission.answer === null || permission.answer === AUTO_ANSWER || permission.answer === "withdrawn") {
+    return null
+  }
+  const option = permission.request.options.find((o) => o.name === permission.answer)
+  return option?.kind.startsWith("reject") ? "denied" : "approved"
 }
 
 /** A call's line in a few words: the agent's description of a command, else its title. */

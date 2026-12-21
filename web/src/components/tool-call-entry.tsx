@@ -1,13 +1,12 @@
 import { useContext } from "react"
-import { ChevronRightIcon, ShieldCheckIcon, XIcon } from "lucide-react"
+import { ChevronRightIcon, XIcon } from "lucide-react"
 
 import { FolderContext } from "@/components/image-thumb"
 import { PermissionButtons } from "@/components/permission-card"
 import { ProposalPreview } from "@/components/proposal-preview"
-import { Spinner } from "@/components/ui/spinner"
+import { RunningIcon } from "@/components/running-icon"
 import type { PermissionInfo, ToolCallInfo } from "@/lib/agent"
-import { AUTO_ANSWER } from "@/lib/auto-approve"
-import { ToolIcon } from "@/lib/tool-kinds"
+import { callFailed, formatDuration, kindLabel, SLOW_STEP_MS, userAnswer } from "@/lib/tool-groups"
 import { cn } from "@/lib/utils"
 
 function StatusLabel({
@@ -50,7 +49,7 @@ function StatusLabel({
   }
   return (
     <span className="flex items-center gap-1">
-      <Spinner className="size-3.5 text-tg-accent motion-reduce:animate-none" aria-hidden />
+      <RunningIcon className="text-tg-accent" />
       <span className="sr-only">Running</span>
     </span>
   )
@@ -91,7 +90,7 @@ function Diff({ diff }: { diff: ToolCallInfo["diffs"][number] }) {
  * What the tool works on, after its name: the title without what the label already says ("Read
  * BACKLOG.md" after "Read" is "BACKLOG.md"), plus the command or file when the title lacks it.
  */
-function ToolText({ call }: { call: ToolCallInfo }) {
+export function ToolText({ call }: { call: ToolCallInfo }) {
   // Paths inside the conversation's folder are shown relative to it.
   const folder = useContext(FolderContext)
   const short = (text: string) => (folder ? text.replaceAll(folder.replace(/\/$/, "") + "/", "") : text)
@@ -118,16 +117,18 @@ function ToolText({ call }: { call: ToolCallInfo }) {
     detail !== null &&
     !(title ?? "").includes(detail) &&
     !(call.command === null && fileName && (title ?? "").includes(fileName))
+  // Monospace for file paths, commands and code; the rest of a title is plain text.
   if (title === null) {
     return (
-      <span className="min-w-0 truncate font-mono">
+      <span className="min-w-0 truncate font-mono text-[13px]">
         {detail ?? short(call.title)}
       </span>
     )
   }
+  const titleIsPath = fileName !== undefined && fileName !== "" && title.includes(fileName)
   return (
     <span className="flex min-w-0 items-baseline gap-2">
-      <span className="min-w-0 truncate font-mono">{title}</span>
+      <span className={cn("min-w-0 truncate", titleIsPath && "font-mono text-[13px]")}>{title}</span>
       {showDetail && (
         <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
           {detail}
@@ -142,17 +143,25 @@ interface ToolCallEntryProps {
   /** The agent's permission request for this tool call, if it asked. */
   permission: { request: PermissionInfo; answer: string | null } | null
   onAnswer: (permissionId: string, optionId: string) => void
+  /** How long the call took (ms); shown when it was slow. Null when not known. */
+  duration?: number | null
 }
 
-/** One tool call: icon, title and status; output or diff on click; approval buttons if asked. */
+/**
+ * One tool call: its kind, what it does and its status; output or diff on click; approval buttons
+ * if asked. A step the user approved or denied gets a badge; one allowed automatically none.
+ */
 export function ToolCallEntry({
   call,
   permission,
   onAnswer,
+  duration = null,
 }: ToolCallEntryProps) {
   const awaitingAnswer = permission !== null && permission.answer === null
-  // Approved by the user's auto-approve rules: a shield in the header instead of a line below.
-  const autoApproved = permission?.answer === AUTO_ANSWER
+  const answered = userAnswer(permission)
+  const failed = callFailed(call)
+  // What went wrong, in one line.
+  const errorLine = failed ? call.output.split("\n").find((line) => line.trim()) : undefined
   // A command with the agent's description of it: the description is the title, and the command
   // shows when the card is opened.
   const described = call.description !== null && call.command !== null
@@ -161,15 +170,14 @@ export function ToolCallEntry({
 
   const header = (
     <>
-      {call.tool ? (
-        <span className="shrink-0 font-mono text-xs">{call.tool}</span>
-      ) : (
-        <ToolIcon kind={call.kind} className="size-3.5 shrink-0" aria-hidden />
-      )}
+      <span className="w-14 shrink-0 text-tg-text-faint">{kindLabel(call)}</span>
       {described ? (
         <span className="min-w-0 truncate">{call.description}</span>
       ) : (
         <ToolText call={call} />
+      )}
+      {duration !== null && duration >= SLOW_STEP_MS && (
+        <span className="shrink-0 text-xs text-tg-text-faint tabular-nums">· {formatDuration(duration)}</span>
       )}
       {hasDetails && (
         <ChevronRightIcon
@@ -177,14 +185,15 @@ export function ToolCallEntry({
           aria-hidden
         />
       )}
-      {autoApproved && (
+      {answered && (
         <span
-          role="img"
-          aria-label="Approved automatically by your auto-approve settings"
-          title="Approved automatically by your auto-approve settings"
-          className="shrink-0"
+          title={`You answered: ${permission?.answer}`}
+          className={cn(
+            "shrink-0 rounded-sm px-1.5 py-px text-[11px]",
+            answered === "denied" ? "bg-tg-attention-bg text-tg-attention-text" : "bg-tg-pill text-tg-text-muted"
+          )}
         >
-          <ShieldCheckIcon className="size-3.5" aria-hidden />
+          {answered === "denied" ? "Denied by you" : "Approved by you"}
         </span>
       )}
       <span className="ml-auto shrink-0 pl-2 text-xs">
@@ -194,7 +203,7 @@ export function ToolCallEntry({
   )
   // One muted line like a thought ("Thought for 3 s"); a card with an amber border only while it
   // waits for the user's answer.
-  const line = "flex min-w-0 items-center gap-1.5 text-muted-foreground"
+  const line = "flex min-w-0 items-center gap-1.5 text-tg-text-2"
 
   return (
     <div
@@ -238,12 +247,14 @@ export function ToolCallEntry({
         <div className={line}>{header}</div>
       )}
 
+      {errorLine && <div className="truncate pl-[calc(3.5rem+0.375rem)] text-xs text-tg-text-muted">{errorLine}</div>}
+
       {/* What an edit would change, before the user answers. */}
       {awaitingAnswer && permission.request.proposal && (
         <ProposalPreview proposal={permission.request.proposal} />
       )}
 
-      {permission && !autoApproved && (
+      {permission && (awaitingAnswer || permission.answer === "withdrawn") && (
         <div className={cn(!awaitingAnswer && "pl-5 text-xs")}>
           <PermissionButtons
             request={permission.request}

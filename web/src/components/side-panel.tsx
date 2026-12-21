@@ -62,8 +62,8 @@ export function SidePanel({
   const keys = useKeybinds()
   return (
     <aside aria-label="Side panel" className="flex h-full min-w-0 flex-col">
-      <header className="flex h-10 shrink-0 items-center gap-1 px-1.5 py-1">
-        <div role="tablist" aria-label="Side panel views" className="flex min-w-0 flex-1 items-center gap-0.5">
+      <header className="flex h-10 shrink-0 items-end gap-1 border-b border-tg-line px-1.5 islands:items-center islands:border-b-0 islands:py-1">
+        <div role="tablist" aria-label="Side panel views" className="flex min-w-0 flex-1 items-end gap-0.5 islands:items-center">
           {views.map(({ id, hint, badge }) => {
             const { name, icon: Icon } = VIEWS[id]
             const binding = keys[id]
@@ -79,11 +79,12 @@ export function SidePanel({
                       aria-label={name}
                       onClick={() => onView(id)}
                       className={cn(
-                        "relative flex size-8 shrink-0 items-center justify-center rounded-md border outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
-                        // The open view as the selected tab: accent fill, border and icon.
+                        "relative flex h-9 w-8 shrink-0 items-center justify-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 islands:h-8 islands:rounded-lg",
+                        // Like the tabs: the open view has a teal underline on the divider (normal
+                        // themes), or a neutral grey pill with a teal icon (Rounded themes).
                         view === id
-                          ? "border-tg-accent-border bg-tg-accent-bg text-tg-accent-text"
-                          : "border-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+                          ? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-tg-accent islands:bg-tg-row-active islands:text-tg-accent islands:after:hidden"
+                          : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
                       )}
                     />
                   }

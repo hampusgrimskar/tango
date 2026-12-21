@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { ArchiveIcon, ArchiveRestoreIcon, ArrowDownIcon } from "lucide-react"
 
-import { AgentChoice } from "@/components/agent-choice"
+import { NewSession } from "@/components/new-session"
 import { AppSettings, type SettingsTab } from "@/components/app-settings"
 import { SearchPalette } from "@/components/search-palette"
 import { ChatEntry, type SubagentLinks } from "@/components/chat-entry"
@@ -194,6 +194,10 @@ export function App() {
         : null
     )
   }
+  // What the pickers show: the session's settings. While a saved session loads, its own as Tango
+  // saved them (none known: none shown); while a new session starts, the agent's last ones.
+  const remembered = agent.connector ? agent.remembered[agent.connector.id] : undefined
+  const shown = session ?? (agent.savedSettings === undefined ? remembered : (agent.savedSettings ?? undefined))
   const canCompact = agent.commands.some((c) => c.name === "compact") && !running
   const subagentList = Object.values(agent.subagents)
   // A subagent's question holds up the reply too.
@@ -210,7 +214,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   // While an agent starts (pending) the project, the sessions and git stay usable: the server
   // calls the start off when something else is chosen. Only a running reply locks them.
-  const projectPicker = (variant: "status" | "outline") => (
+  const projectPicker = (variant: "status" | "outline" | "pill") => (
     <ProjectPicker
       cwd={cwd}
       projects={agent.projects}
@@ -754,8 +758,10 @@ export function App() {
     [autoApprove, autoApproveConnectorId, setAutoApprove]
   )
 
+  // The context use shows once the conversation has a message: a new session has none to report.
+  const contextUsage = entries.length > 0 ? agent.usage : null
   // The agent's icon in the status bar, in front of its plan limit or context use.
-  const agentMark = agent.connector && (highestLimit(agent.quota) || agent.usage) && (
+  const agentMark = agent.connector && (highestLimit(agent.quota) || contextUsage) && (
     <span title={agent.connector.name} className="flex shrink-0 items-center">
       <AgentIcon connectorId={agent.connector.id} className="size-3.5" />
       <span className="sr-only">{agent.connector.name}</span>
@@ -943,7 +949,7 @@ export function App() {
           {/* The chat: scrolls anywhere in its pane, the scrollbar at its edge; its content and
               the prompt stay a centred column. min-w-0: may shrink below its widest line. */}
           <div {...paneBox(CHAT, "flex flex-col")}>
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 pb-3 pl-6">
+          <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-4 pb-3 pl-6", isNew && "justify-center")}>
             {status === "no token" && (
               <p className={cn("mx-auto w-full max-w-3xl text-muted-foreground", "pr-6")}>
                 Open the link with <span className="font-mono">#token=</span> that the server prints
@@ -991,7 +997,9 @@ export function App() {
               // underneath and come back with the Chat tab.
               inert={panelOpen}
               className={cn(
-                "min-h-0 flex-1 overflow-y-auto transition-[padding,opacity] duration-200 motion-reduce:transition-none",
+                "min-h-0 overflow-y-auto transition-[padding,opacity] duration-200 motion-reduce:transition-none",
+                // A new conversation: the heading and the prompt box sit together in the middle.
+                isNew ? "flex-none" : "flex-1",
                 "pr-6",
                 panelOpen && "opacity-0",
                 // An opened history replays out of sight; it shows once it sits at its end.
@@ -999,21 +1007,20 @@ export function App() {
               )}
             >
               <PinnedPrompt nav={nav} />
-              {/* A new, empty conversation: choose its agent (fixed from the first prompt on). */}
+              {/* A new, empty conversation: the question and the project; the prompt box sits right below. */}
               {isNew && (
-                <div className="mx-auto flex min-h-full w-full max-w-3xl items-center justify-center">
-                  <AgentChoice
+                <div className="mx-auto flex w-full max-w-3xl items-end justify-center">
+                  <NewSession
                     connectors={agent.connectors}
                     selectedId={agent.connector?.id ?? null}
-                    session={session}
                     startErrors={agent.startErrors}
                     disabled={!connected}
                     onSelect={agent.selectConnector}
-                    projectPicker={projectPicker("outline")}
+                    projectPicker={projectPicker("pill")}
                   />
                 </div>
               )}
-              <div ref={contentRef} className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-3 pt-4 [&>*]:[content-visibility:auto] [&>*]:[contain-intrinsic-size:auto_80px]">
+              <div ref={contentRef} className={cn("mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-3", !isNew && "pt-4", "[&>*]:[content-visibility:auto] [&>*]:[contain-intrinsic-size:auto_80px]")}>
                 {/* Tool calls in a row show as one collapsed row (lib/tool-groups.ts). */}
                 {shownItems.slice(renderFrom).map((item) => {
                   // Keyed by the first entry, the same for a tool call and the group it becomes when
@@ -1105,7 +1112,7 @@ export function App() {
                 )}
                 <PromptInput
                   commands={agent.commands}
-                  usage={agent.usage}
+                  usage={contextUsage}
                   quota={agent.quota}
                   choices={agent.choices}
                   onChoicesChange={agent.setChoices}
@@ -1117,17 +1124,17 @@ export function App() {
                   returned={agent.returned}
                   insert={promptInsert}
                   cwd={cwd}
-                  takesImages={session?.images ?? false}
+                  takesImages={shown?.images ?? false}
                   pickers={{
                     connectorName: agent.connector?.name ?? null,
                     connectorId: agent.connector?.id ?? null,
                     agentOptionId: agent.connector?.agentOption,
-                    options: session?.options ?? null,
+                    options: shown?.options ?? null,
                     onOptionChange: agent.setOption,
                     connectors: agent.connectors,
                     models: agent.models,
                     onSwitchConnector: agent.switchConnector,
-                    locked: !connected || running || pending,
+                    locked: !connected || running || (pending && !shown),
                   }}
                   disabled={!connected}
                   running={running}
@@ -1469,7 +1476,7 @@ export function App() {
           {/* This conversation's context window, then the account's plan limit at the edge. The
               agent's icon goes with the limit, or with the context when there is no limit (Kiro). */}
           {!highestLimit(agent.quota) && agentMark}
-          <ContextStatus usage={agent.usage} onOpen={() => setSettingsOpen(true)} />
+          <ContextStatus usage={contextUsage} onOpen={() => setSettingsOpen(true)} />
           {highestLimit(agent.quota) && agentMark}
           <QuotaStatus pools={agent.quota} />
         </>

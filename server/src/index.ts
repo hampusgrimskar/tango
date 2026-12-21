@@ -12,6 +12,7 @@ import { WebSocketServer } from "ws"
 import { handleAgentSocket } from "./agent-socket.js"
 import { SessionStore } from "./session-store.js"
 import { ChoiceCache, DEFAULT_AGENTS_FILE, DEFAULT_MODELS_FILE } from "./model-cache.js"
+import { DEFAULT_OPTIONS_FILE, SessionOptionsStore } from "./session-options-store.js"
 import { SettingsStore } from "./settings-store.js"
 import { TranscriptStore } from "./transcript-store.js"
 import { ProjectStore } from "./project-store.js"
@@ -47,6 +48,8 @@ export interface ServerOptions {
   modelsFile?: string
   /** Where each agent's global agent configs are kept. Defaults to ~/.tango/agents.json. */
   agentsFile?: string
+  /** Where each agent's last settings are kept (default: ~/.tango/session-options.json). */
+  optionsFile?: string
   /** Where agents are asked for their global agent configs. Defaults to the home folder. */
   homeDir?: string
   /** Where the app settings are kept. Defaults to ~/.tango/settings.json. */
@@ -243,6 +246,7 @@ export async function startServer(
   const sessionStore = new SessionStore(options.sessionsFile)
   const modelCache = new ChoiceCache(options.modelsFile ?? DEFAULT_MODELS_FILE)
   const agentCache = new ChoiceCache(options.agentsFile ?? DEFAULT_AGENTS_FILE)
+  const optionsStore = new SessionOptionsStore(options.optionsFile ?? DEFAULT_OPTIONS_FILE)
   const settingsStore = new SettingsStore(options.settingsFile)
   const transcriptStore = new TranscriptStore(options.transcriptsDir)
   const projectStore = new ProjectStore(options.projectsFile, options.projectsDir)
@@ -253,6 +257,7 @@ export async function startServer(
       sessionStore,
       modelCache,
       agentCache,
+      optionsStore,
       settingsStore,
       transcriptStore,
       projectStore,

@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { DATA_DIR } from "./data-dir.js"
 
-import type { MessageId, Usage } from "./acp-session.js"
+import type { ConfigOption, MessageId, Usage } from "./acp-session.js"
 
 /** Where the sessions started in Tango are kept. */
 export const DEFAULT_SESSIONS_FILE = path.join(DATA_DIR, "sessions.json")
@@ -30,6 +30,11 @@ export interface StoredSession {
   usage?: Usage
   /** The opening of its last reply (reply-preview.ts), if it had prose. */
   preview?: string
+  /**
+   * Its settings (model, effort, ...) as they were last: shown at once when it is opened, and
+   * given to the agent again after it loads the session.
+   */
+  settings?: { options: ConfigOption[]; images: boolean }
   /** The git branch of its folder when its last turn ended; null outside a repository. */
   branch?: string | null
   /** Kiro's ids of its user messages, to fork it at one (see MessageId in acp-session.ts). */
@@ -142,7 +147,7 @@ export class SessionStore {
     changes: Partial<
       Pick<
         StoredSession,
-        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "branch" | "messageIds" | "repos" | "files" | "unread" | "archived" | "failed" | "handoverFrom"
+        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "settings" | "branch" | "messageIds" | "repos" | "files" | "unread" | "archived" | "failed" | "handoverFrom"
       >
     >
   ) {

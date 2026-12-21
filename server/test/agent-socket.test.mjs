@@ -82,6 +82,7 @@ describe("agent socket", () => {
       sessionsFile: path.join(state, "tango-sessions.json"),
       modelsFile: path.join(state, "tango-models.json"),
       agentsFile: path.join(state, "tango-agents.json"),
+      optionsFile: path.join(state, "tango-options.json"),
       homeDir: state,
       settingsFile: path.join(state, "tango-settings.json"),
       transcriptsDir: path.join(state, "transcripts"),
@@ -568,6 +569,61 @@ describe("agent socket", () => {
     await c.until((m) => m.type === "turn_end")
     assert.match(textOf(c.messages), /agent fast, model small, effort none\)$/)
     c.socket.close()
+  })
+
+  test("the agent's last settings are remembered and sent to every new connection", async () => {
+    const c = await open(server)
+    send(c, { type: "start", connectorId: "fake" })
+    const session = await c.until((m) => m.type === "session")
+    // Earlier tests left settings of their own: wait for the ones of this session.
+    const first = await c.until(
+      (m) => m.type === "remembered" && JSON.stringify(m.connectors.fake?.options) === JSON.stringify(session.options)
+    )
+    assert.equal(first.connectors.fake.images, true)
+    assert.deepEqual(first.connectors.fake.options, session.options)
+
+    // A change is remembered too (what came before it is not the answer).
+    c.messages.length = 0
+    setOption(c, "model", "small")
+    const changed = await c.until(
+      (m) => m.type === "remembered" && cur({ options: m.connectors.fake?.options ?? [] }, "model") === "small"
+    )
+    assert.equal(changed.connectors.fake.images, true)
+    c.socket.close()
+
+    // Another connection gets them with its first messages, before any session is started.
+    const other = await open(server)
+    const sent = await other.until((m) => m.type === "remembered")
+    assert.equal(cur({ options: sent.connectors.fake.options }, "model"), "small")
+    other.socket.close()
+  })
+
+  test("a saved session shows its own settings before its agent loads it, and the agent gets them", async () => {
+    const c = await open(server)
+    send(c, { type: "start", connectorId: "v3" })
+    const { sessionId } = await c.until((m) => m.type === "session")
+    c.prompt("hi", "v3")
+    await c.until((m) => m.type === "turn_end")
+    c.messages.length = 0
+    setOption(c, "model", "small")
+    await c.until((m) => m.type === "session" && cur(m, "model") === "small")
+    // The change is stored with the session once the server has handled it.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    c.socket.close()
+
+    const d = await open(server)
+    await d.until((m) => m.type === "sessions")
+    d.messages.length = 0
+    send(d, { type: "open_session", connectorId: "v3", sessionId })
+    const at = (type) => d.messages.findIndex((m) => m.type === type)
+    const settings = await d.until((m) => m.type === "session_settings")
+    assert.equal(settings.sessionId, sessionId)
+    assert.equal(settings.settings.images, true)
+    assert.equal(cur({ options: settings.settings.options }, "model"), "small")
+    // The agent's own answer comes after them, and has the same model.
+    const loaded = await d.until((m) => m.type === "session" && cur(m, "model") === "small")
+    assert.ok(at("session_settings") < d.messages.indexOf(loaded))
+    d.socket.close()
   })
 
   test("unknown agents and models are rejected and the session keeps working", async () => {

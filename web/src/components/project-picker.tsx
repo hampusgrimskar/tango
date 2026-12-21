@@ -1,5 +1,18 @@
 import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react"
-import { ChevronDownIcon, FolderIcon, FolderOpenIcon, FoldersIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  FolderPlusIcon,
+  FoldersIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  PlusIcon,
+  SearchIcon,
+  Trash2Icon,
+} from "lucide-react"
 
 import { useFolderPicker } from "@/components/folder-picker"
 import { ProjectFoldersDialog } from "@/components/project-folders-dialog"
@@ -61,8 +74,11 @@ interface ProjectPickerProps {
   onRemoveFolder: (id: string, path: string) => void
   onRename: (id: string, name: string) => void
   onDelete: (id: string) => void
-  /** "outline" on the new-session screen; "status": a small text button for the status bar. */
-  variant: "outline" | "status"
+  /**
+   * "pill" on the new-session screen: a small menu with the latest projects; "outline": a wide
+   * button that opens the chooser; "status": a small text button for the status bar.
+   */
+  variant: "outline" | "status" | "pill"
   className?: string
 }
 
@@ -88,6 +104,8 @@ export function ProjectPicker({
   const current = cwd ? projects.find((p) => p.root === cwd) : undefined
   const label = current?.name ?? (cwd ? folderName(cwd) : "…")
   const [choosing, setChoosing] = useState(false)
+  /** The pill's menu. */
+  const [menuOpen, setMenuOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [highlight, setHighlight] = useState(0)
   /**
@@ -145,16 +163,20 @@ export function ProjectPicker({
   }
   const choose = (project: Project) => {
     setChoosing(false)
+    setMenuOpen(false)
     if (project.root !== cwd) onOpen(project.root)
   }
-  const onListKey = (event: KeyboardEvent) => {
+  // The pill's menu shows the latest four projects; a search shows up to eight matches.
+  const listed = shown.slice(0, query.trim() ? 8 : 4)
+  const activeListed = Math.min(highlight, Math.max(listed.length - 1, 0))
+  const onListKey = (event: KeyboardEvent, list = shown, at = active) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault()
       const step = event.key === "ArrowDown" ? 1 : -1
-      setHighlight((h) => Math.max(0, Math.min(shown.length - 1, Math.min(h, shown.length - 1) + step)))
-    } else if (event.key === "Enter" && shown[active]) {
+      setHighlight((h) => Math.max(0, Math.min(list.length - 1, Math.min(h, list.length - 1) + step)))
+    } else if (event.key === "Enter" && list[at]) {
       event.preventDefault()
-      choose(shown[active])
+      choose(list[at])
     }
   }
 
@@ -183,7 +205,122 @@ export function ProjectPicker({
   const triggerLabel = `Project: ${label}. Change`
   return (
     <>
-      {variant === "status" ? (
+      {variant === "pill" ? (
+        <PopoverPrimitive.Root
+          open={menuOpen}
+          onOpenChange={(open) => {
+            setMenuOpen(open)
+            if (open) {
+              setQuery("")
+              setHighlight(0)
+            }
+          }}
+        >
+          <PopoverPrimitive.Trigger
+            disabled={disabled || !cwd}
+            title={cwd ?? undefined}
+            aria-label={triggerLabel}
+            render={<Button variant="secondary" size="sm" className={cn("max-w-full min-w-0 font-normal", className)} />}
+          >
+            <FolderIcon />
+            <span className="truncate">{label}</span>
+            <ChevronDownIcon className="text-muted-foreground" />
+          </PopoverPrimitive.Trigger>
+          <PopoverPrimitive.Portal>
+            <PopoverPrimitive.Positioner side="bottom" align="center" sideOffset={6} className="isolate z-50 outline-none">
+              <PopoverPrimitive.Popup
+                aria-label="Projects"
+                className="w-80 origin-(--transform-origin) rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+              >
+                <div className="flex items-center gap-2 border-b px-2 pb-1.5">
+                  <SearchIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <input
+                    aria-label="Search projects"
+                    placeholder="Search projects"
+                    value={query}
+                    autoFocus
+                    onChange={(event) => {
+                      setQuery(event.target.value)
+                      setHighlight(0)
+                    }}
+                    onKeyDown={(event) => onListKey(event, listed, activeListed)}
+                    className="h-7 w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                  />
+                </div>
+                <div className="px-2 pt-2 pb-1 text-xs text-muted-foreground">{query.trim() ? "Projects" : "Recent"}</div>
+                <ul role="listbox" aria-label="Projects">
+                  {listed.length === 0 && (
+                    <li className="px-2 py-1.5 text-sm text-muted-foreground">
+                      {projects.length === 0 ? "No projects yet." : "No project matches."}
+                    </li>
+                  )}
+                  {listed.map((p, i) => (
+                    <li key={p.id} role="option" aria-selected={i === activeListed}>
+                      <button
+                        type="button"
+                        title={p.root}
+                        onMouseEnter={() => setHighlight(i)}
+                        onClick={() => choose(p)}
+                        className={cn(
+                          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none",
+                          i === activeListed && "bg-muted"
+                        )}
+                      >
+                        <FolderIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                        <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                        {p.root === cwd ? (
+                          <CheckIcon className="size-4 shrink-0" aria-label="Current" />
+                        ) : (
+                          <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">
+                            {shortPath(p.root.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, "") || "/")}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {!query.trim() && projects.length > listed.length && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      openChooser()
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted"
+                  >
+                    <MoreHorizontalIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <span>All projects ({projects.length})</span>
+                  </button>
+                )}
+                <div role="separator" className="-mx-1 my-1 h-px bg-border" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    // The folder first, then the form with it.
+                    existingPicker.pick(cwd ?? "~", (folder) => setCreating({ kind: "existing", name: "", folder }))
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted"
+                >
+                  <FolderOpenIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span>Open folder…</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    setCreating({ kind: "blank", name: "", location: localStorage.getItem(LOCATION_KEY) ?? projectsFolder })
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted"
+                >
+                  <FolderPlusIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span>New empty project…</span>
+                </button>
+              </PopoverPrimitive.Popup>
+            </PopoverPrimitive.Positioner>
+          </PopoverPrimitive.Portal>
+        </PopoverPrimitive.Root>
+      ) : variant === "status" ? (
         <button
           type="button"
           className={cn(

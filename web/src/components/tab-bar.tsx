@@ -62,12 +62,12 @@ interface TabBarProps {
 
 const tabClass = (selected: boolean) =>
   cn(
-    // Islands, like IntelliJ's: the selected tab is a rounded box with a tinted border and fill, in the
-    // accent (one of the few places it shows).
-    "flex h-7 min-w-0 items-center gap-1.5 rounded-sm border text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+    // Like IntelliJ's: the selected tab has a light fill and a teal underline (one of the few places
+    // the accent shows); the text stays in the normal colour.
+    "relative flex h-7 min-w-0 items-center gap-1.5 rounded-sm text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
     selected
-      ? "border-tg-accent-border bg-tg-accent-bg text-tg-accent-text"
-      : "border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+      ? "bg-tg-row-active text-foreground after:absolute after:inset-x-0 after:-bottom-0.5 after:h-0.5 after:rounded-full after:bg-tg-accent"
+      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
   )
 
 /** True if the drag carries a tab. */

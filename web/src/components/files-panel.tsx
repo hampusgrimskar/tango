@@ -5,10 +5,10 @@ import {
   CopyIcon,
   ExternalLinkIcon,
   FileIcon,
-  FilePlusIcon,
+  FilePlusCornerIcon,
   FolderIcon,
   FolderOpenIcon,
-  FolderPlusIcon,
+  FolderPlusCornerIcon,
   FolderSearchIcon,
   LinkIcon,
   PencilIcon,
@@ -500,7 +500,7 @@ export function FilesPanel({ roots, listings, onList, files, repos, onOpen, show
             if (dir) startCreate(dir, false)
           }}
         >
-          <FilePlusIcon />
+          <FilePlusCornerIcon />
         </Button>
         <Button
           variant="ghost"
@@ -512,7 +512,7 @@ export function FilesPanel({ roots, listings, onList, files, repos, onOpen, show
             if (dir) startCreate(dir, true)
           }}
         >
-          <FolderPlusIcon />
+          <FolderPlusCornerIcon />
         </Button>
         <Button variant="ghost" size="icon-xs" aria-label="Refresh" title="List the open folders again" onClick={refresh}>
           <RefreshCwIcon />
@@ -579,10 +579,10 @@ export function FilesPanel({ roots, listings, onList, files, repos, onOpen, show
           {(!target || target.dir) && menuDir && (
             <>
               <DropdownMenuItem onClick={() => choose(() => startCreate(menuDir, false))}>
-                <FilePlusIcon /> New file…
+                <FilePlusCornerIcon /> New file…
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => choose(() => startCreate(menuDir, true))}>
-                <FolderPlusIcon /> New folder…
+                <FolderPlusCornerIcon /> New folder…
               </DropdownMenuItem>
             </>
           )}

@@ -7,6 +7,7 @@ import { ChoiceSelect } from "@/components/choice-select"
 import { useFolderPicker } from "@/components/folder-picker"
 import { KeybindSettings } from "@/components/keybind-settings"
 import { useTheme, type Theme } from "@/components/theme-provider"
+import { EXTRA_THEMES } from "@/lib/themes"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
@@ -152,6 +153,7 @@ const THEMES = [
   { id: "rounded-light", name: "Rounded Light" },
   { id: "darcula", name: "Darcula" },
   { id: "rounded-darcula", name: "Rounded Darcula" },
+  ...EXTRA_THEMES.map(({ id, name }) => ({ id, name })),
 ]
 
 function GeneralSettings({ notifications }: { notifications: NotificationSetting }) {
@@ -170,7 +172,7 @@ function GeneralSettings({ notifications }: { notifications: NotificationSetting
       : "When a reply is done or needs your answer while the window is not in front."
   return (
     <div className="flex flex-col gap-4">
-      <Row name="Theme" description="System follows the light or dark setting of your computer. Press D to switch.">
+      <Row name="Theme" description="System follows the light or dark setting of your computer: Tango Heaven or Tango Abyss. Press D to switch.">
         <ChoiceSelect
           label="Theme"
           choices={THEMES}

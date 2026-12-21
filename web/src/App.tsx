@@ -773,7 +773,7 @@ export function App() {
     <AutoApproveContext value={autoApproveContext}>
       {!sidebarOpen && <Toast toast={toast} onDismiss={() => setToast(null)} />}
     <FolderContext value={cwd}>
-    <div className="flex h-svh flex-col bg-sidebar text-sm">
+    <div className="flex h-svh flex-col bg-tg-root text-sm">
     <TitleBar
       sidebarOpen={sidebarOpen}
       onToggleSidebar={() => setSidebarOpen((open) => !open)}
@@ -790,7 +790,7 @@ export function App() {
       <div
         inert={!sidebarOpen}
         className={cn(
-          "shrink-0 overflow-hidden border-sidebar-border transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none",
+          "shrink-0 overflow-hidden border-sidebar-border bg-tg-nav transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none",
           sidebarOpen
             ? "w-68 border-r opacity-100 islands:w-64 islands:border-r-0"
             : "w-0 opacity-0 islands:-mr-1.5"

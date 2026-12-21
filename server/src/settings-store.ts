@@ -13,7 +13,7 @@ export const DEFAULT_SETTINGS_FILE = path.join(DATA_DIR, "settings.json")
  * A setting that is not stored yet is missing.
  */
 export interface AppSettings {
-  theme?: "system" | "light" | "dark" | "rounded-dark" | "rounded-light" | "darcula" | "rounded-darcula"
+  theme?: string
   notifications?: "on" | "off"
   autoApprove?: AutoApprove
   /** Starred models by connector id. */
@@ -31,14 +31,19 @@ export interface AppSettings {
   projectsFolder?: string
 }
 
-const THEMES = new Set(["system", "light", "dark", "rounded-dark", "rounded-light", "darcula", "rounded-darcula"])
+// The extra ids are the ones in web/src/lib/themes.ts.
+const THEMES = new Set([
+  "system", "light", "dark", "rounded-dark", "rounded-light", "darcula", "rounded-darcula",
+  "soft-dark", "petrol-dimmed", "nord", "catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato",
+  "catppuccin-mocha", "paper", "rose-pine", "one-dark", "monokai-pro", "ayu-mirage", "github-light", "github-dark", "tango-deep-space", "tango-abyss", "tango-heaven",
+])
 const CODE_SIZES = new Set([8, 9, 10, 11, 12, 13, 14])
 
 /** The known settings of `value` that have the right shape; the rest is dropped. */
 export function readSettings(value: unknown): AppSettings {
   const v = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>
   const settings: AppSettings = {}
-  if (typeof v.theme === "string" && THEMES.has(v.theme)) settings.theme = v.theme as AppSettings["theme"]
+  if (typeof v.theme === "string" && THEMES.has(v.theme)) settings.theme = v.theme
   if (v.notifications === "on" || v.notifications === "off") settings.notifications = v.notifications
   const rules = v.autoApprove === undefined ? null : parseAutoApprove(v.autoApprove)
   if (rules) settings.autoApprove = rules

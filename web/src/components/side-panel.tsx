@@ -33,7 +33,7 @@ export function SidePanelToggle({ open, onToggle }: { open: boolean; onToggle: (
     <Button
       variant="ghost"
       size="icon-sm"
-      className="shrink-0 hover:bg-sidebar-accent"
+      className="shrink-0 hover:bg-tg-nav-hover"
       aria-label={open ? "Hide the side panel" : "Show the side panel"}
       aria-expanded={open}
       title={open ? "Hide the side panel" : "Show the side panel"}
@@ -62,7 +62,7 @@ export function SidePanel({
   const keys = useKeybinds()
   return (
     <aside aria-label="Side panel" className="flex h-full min-w-0 flex-col">
-      <header className="flex h-10 shrink-0 items-end gap-1 border-b border-tg-line px-1.5 islands:items-center islands:border-b-0 islands:py-1">
+      <header className="flex h-10 shrink-0 items-end gap-1 border-b border-tg-line bg-tg-side-head px-1.5 islands:items-center islands:border-b-0 islands:py-1">
         <div role="tablist" aria-label="Side panel views" className="flex min-w-0 flex-1 items-end gap-0.5 islands:items-center">
           {views.map(({ id, hint, badge }) => {
             const { name, icon: Icon } = VIEWS[id]
@@ -84,7 +84,7 @@ export function SidePanel({
                         // themes), or a neutral grey pill with a teal icon (Rounded themes).
                         view === id
                           ? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-tg-accent islands:bg-tg-row-active islands:text-tg-accent islands:after:hidden"
-                          : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+                          : "text-muted-foreground hover:bg-tg-nav-hover hover:text-foreground"
                       )}
                     />
                   }
@@ -108,7 +108,7 @@ export function SidePanel({
           })}
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-hidden bg-background islands:rounded-xl islands:border">{children}</div>
+      <div className="min-h-0 flex-1 overflow-hidden bg-tg-side islands:rounded-xl islands:border">{children}</div>
     </aside>
   )
 }
@@ -136,8 +136,8 @@ export function SubagentList({
             aria-current={subagent.id === selected ? "true" : undefined}
             onClick={() => onOpen(subagent.id)}
             className={cn(
-              "flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
-              subagent.id === selected && "bg-muted"
+              "flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-ring/50",
+              subagent.id === selected && "bg-tg-side-selected"
             )}
           >
             <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center">

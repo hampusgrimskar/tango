@@ -182,7 +182,7 @@ export function HistoryTab({
                 type="button"
                 onClick={() => setHash(c.hash)}
                 style={{ height: ROW_HEIGHT }}
-                className="flex w-full min-w-0 items-center gap-1 rounded-md pr-2 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="flex w-full min-w-0 items-center gap-1 rounded-md pr-2 text-left outline-none hover:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 <CommitRow commit={c} width={log.width} current={false} />
               </button>
@@ -200,7 +200,7 @@ export function HistoryTab({
           <div className="shrink-0 border-b p-1">
             <div
               style={{ height: ROW_HEIGHT }}
-              className="flex min-w-0 items-center gap-1 rounded-md bg-muted pr-1"
+              className="flex min-w-0 items-center gap-1 rounded-md bg-tg-side-selected pr-1"
             >
               <CommitRow commit={commit} width={log.width} current />
               <Button

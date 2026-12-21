@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react"
 
 import { readAutoApprove, type AutoApproveRules } from "@/lib/auto-approve"
+import { extraTheme, type ExtraThemeId } from "@/lib/themes"
 
 /**
  * The app's own settings (the settings dialog), kept by the server in ~/.tango/settings.json
@@ -13,7 +14,7 @@ import { readAutoApprove, type AutoApproveRules } from "@/lib/auto-approve"
 export type StoredKeybinds = Record<string, string>
 
 export interface AppSettings {
-  theme?: "system" | "light" | "dark" | "rounded-dark" | "rounded-light" | "darcula" | "rounded-darcula"
+  theme?: "system" | "light" | "dark" | "rounded-dark" | "rounded-light" | "darcula" | "rounded-darcula" | ExtraThemeId
   notifications?: "on" | "off"
   autoApprove?: AutoApproveRules
   /** Starred models by connector id. */
@@ -46,8 +47,9 @@ const CACHE: { [K in Key]-?: { storageKey: string; read: (text: string) => AppSe
       text === "rounded-dark" ||
       text === "rounded-light" ||
       text === "darcula" ||
-      text === "rounded-darcula"
-        ? text
+      text === "rounded-darcula" ||
+      extraTheme(text) !== undefined
+        ? (text as AppSettings["theme"])
         : undefined,
     write: (value) => value,
   },

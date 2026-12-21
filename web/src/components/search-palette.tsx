@@ -12,6 +12,7 @@ import {
 import { AgentIcon } from "@/components/agent-icon"
 import { SETTINGS_TABS, type SettingsTab } from "@/components/app-settings"
 import { useTheme } from "@/components/theme-provider"
+import { EXTRA_THEMES } from "@/lib/themes"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
@@ -229,6 +230,7 @@ function PaletteBody(props: SearchPaletteProps) {
           ["rounded-light", "Rounded Light", SunIcon],
           ["darcula", "Darcula", MoonIcon],
           ["rounded-darcula", "Rounded Darcula", MoonIcon],
+          ...EXTRA_THEMES.map((t) => [t.id, t.name, t.base === "dark" ? MoonIcon : SunIcon] as const),
         ] as const
       ).map(
         ([theme, name, Icon]): Item => ({

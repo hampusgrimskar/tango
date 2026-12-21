@@ -72,7 +72,7 @@ export function SubagentPanel({ subagent, links, onAnswerPermission, onStop }: S
   return (
     <section
       aria-label={`Subagent: ${title}`}
-      className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-background"
+      className="flex h-full w-full min-w-0 flex-col overflow-hidden"
     >
       <header className="flex items-start justify-between gap-2 border-b py-1.5 pr-1 pl-3">
         <div className="flex min-w-0 flex-col gap-0.5 pt-0.5">

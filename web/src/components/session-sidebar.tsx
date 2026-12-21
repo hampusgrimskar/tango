@@ -402,7 +402,7 @@ export function SessionSidebar({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="ml-auto shrink-0 hover:bg-sidebar-accent"
+          className="ml-auto shrink-0 hover:bg-tg-nav-hover"
           aria-label="New session"
           title="New session"
           disabled={disabled}
@@ -535,7 +535,7 @@ export function SessionSidebar({
                           : setOpenProjectId(id === openProjectId ? null : id)
                     }
                     className={cn(
-                      "flex h-8 w-full min-w-0 items-center gap-1.5 px-4 text-left outline-none islands:rounded-md islands:px-2 hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+                      "flex h-8 w-full min-w-0 items-center gap-1.5 px-4 text-left outline-none islands:rounded-md islands:px-2 hover:bg-tg-nav-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
                       indent && "pl-8 islands:pl-6",
                       id === OTHER_ID && "text-tg-text-faint"
                     )}
@@ -604,7 +604,7 @@ export function SessionSidebar({
                         return (
                           <li key={key} className="group relative">
                             {isCurrent && (
-                              <span aria-hidden className="pointer-events-none absolute inset-y-2 left-0.5 w-[3px] rounded-full bg-tg-accent" />
+                              <span aria-hidden className="pointer-events-none absolute inset-y-2 left-0.5 w-[3px] rounded-full bg-tg-accent ambient:inset-y-1.5 ambient:left-0 ambient:rounded-[0_3px_3px_0]" />
                             )}
                             <button
                               type="button"
@@ -618,11 +618,11 @@ export function SessionSidebar({
                               className={cn(
                                 "flex w-full min-w-0 items-start gap-2 px-4 py-1.5 text-left outline-none islands:rounded-md islands:px-2 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
                                 isCurrent
-                                  ? "bg-tg-row-active"
+                                  ? "bg-tg-row-selected"
                                   : menuFor === key
-                                    ? "bg-sidebar-accent"
+                                    ? "bg-tg-nav-hover"
                                     : cn(
-                                        "group-hover:bg-sidebar-accent group-focus-within:bg-sidebar-accent",
+                                        "group-hover:bg-tg-nav-hover group-focus-within:bg-tg-nav-hover",
                                             )
                               )}
                             >

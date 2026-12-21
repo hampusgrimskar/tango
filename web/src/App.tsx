@@ -740,6 +740,24 @@ export function App() {
       glide.frame = 0
     }
   }, [])
+  // The prompt box floats over the end of the conversation, which scrolls on under it: its height
+  // (--prompt-h) is the room the conversation keeps free at its end, and lifts "Go to bottom".
+  // Set on the element, not as state: it changes as the user types and needs no render.
+  // The conversation's scrollbar takes width the prompt box does not have: --scrollbar-w moves
+  // the box's right edge in by as much, so both columns line up.
+  const promptRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = conversationRef.current
+    const prompt = promptRef.current
+    if (!el || !prompt) return
+    const observer = new ResizeObserver(() => {
+      el.style.setProperty("--prompt-h", `${prompt.offsetHeight}px`)
+      prompt.style.setProperty("--scrollbar-w", `${el.offsetWidth - el.clientWidth}px`)
+    })
+    observer.observe(prompt)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
   // The reply whose choices (lib/reply-blocks.ts) can still be answered: the latest one, once it is done
   // and nothing was sent after it.
@@ -1016,6 +1034,8 @@ export function App() {
                 // A new conversation: the heading and the prompt box sit together in the middle.
                 isNew ? "flex-none" : "flex-1",
                 "pr-6",
+                // Room at the end for the prompt box that floats over it.
+                !isNew && "pb-[calc(var(--prompt-h,0px)+1rem)]",
                 panelOpen && "opacity-0",
                 // An opened history replays out of sight; it shows once it sits at its end.
                 settling && "invisible"
@@ -1111,13 +1131,18 @@ export function App() {
             </main>
 
             <div
+              ref={promptRef}
               inert={panelOpen}
               className={cn(
                 "pr-6 transition-opacity duration-200 motion-reduce:transition-none",
+                // Floats over the end of the conversation (the pane box is its containing block);
+                // clicks between its parts reach the conversation and its scrollbar.
+                !isNew && "pointer-events-none absolute inset-x-0 bottom-3 z-10 pr-[calc(0.75rem+var(--scrollbar-w,0px))] pl-3 *:pointer-events-auto",
                 panelOpen && "opacity-0"
               )}
             >
-              <div className="mx-auto w-full max-w-3xl">
+              {/* Over a conversation the box reaches 0.75rem past the chat column on each side. */}
+              <div className={cn("mx-auto w-full", isNew ? "max-w-3xl" : "max-w-[calc(48rem+1.5rem)]")}>
                 {notifications.undecided && entries.length > 0 && (
                   <NotificationPrompt setting={notifications} />
                 )}

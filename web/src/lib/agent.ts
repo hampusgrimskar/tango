@@ -762,6 +762,15 @@ export function useAgent() {
    */
   const [savedSettings, setSavedSettings] = useState<Remembered | null | undefined>(undefined)
   /**
+   * While the conversation moves to another connector: that connector and its stored settings, with
+   * the model that was picked. The pickers show them at once; the new agent's own come with "session".
+   */
+  const [switchingTo, setSwitchingTo] = useState<{ connectorId: string; settings: Remembered } | null>(null)
+  const switchingRef = useRef(switchingTo)
+  useEffect(() => {
+    switchingRef.current = switchingTo
+  }, [switchingTo])
+  /**
    * The server has a session for the selected connector (it then restarts it after a folder
    * change). False after a connector failed to start: a folder change then brings no session.
    */
@@ -977,6 +986,7 @@ export function useAgent() {
           }
           setSession({ connectorId, sessionId, options, images })
           setSavedSettings(undefined)
+          setSwitchingTo((prev) => (prev?.connectorId === connectorId ? null : prev))
           if (favouriteDueRef.current === connectorId) {
             // A fresh session starts with the agent's own default model; if that is not a
             // favourite, use the first favourite the agent offers. The answer comes as "session".
@@ -1518,6 +1528,7 @@ export function useAgent() {
           setPending(false)
           setOpening(false)
           setSavedSettings(undefined)
+          setSwitchingTo(null)
           break
         }
       }
@@ -1542,6 +1553,7 @@ export function useAgent() {
       setRunning(false)
       setStopping(false)
       setPending(false)
+      setSwitchingTo(null)
       setOpening(false)
       setSavedSettings(undefined)
       // Answers that will never come.
@@ -1627,6 +1639,16 @@ export function useAgent() {
         ...prev,
         options: prev.options.map((o) => (o.id === optionId ? { ...o, currentId: value } : o)),
       }
+    // While the conversation moves to another connector the pickers show that connector's settings:
+    // the change belongs to them, and the server applies it after the switch (messages in order).
+    const target = switchingRef.current
+    if (target) {
+      setSwitchingTo((prev) => prev && { ...prev, settings: withValue(prev.settings) })
+      setRemembered((prev) =>
+        prev[target.connectorId] ? { ...prev, [target.connectorId]: withValue(prev[target.connectorId]) } : prev
+      )
+      return
+    }
     setSession(withValue)
     const id = connectorIdRef.current
     if (id) setRemembered((prev) => (prev[id] ? { ...prev, [id]: withValue(prev[id]) } : prev))
@@ -1669,9 +1691,22 @@ export function useAgent() {
    * Moves the conversation to another agent, with one of its models: a new agent session of that
    * connector, the same conversation on screen. "connector_changed" and "session" answer.
    */
-  const switchConnector = useCallback((connectorId: string, modelId: string) => {
-    if (post({ type: "switch_connector", connectorId, modelId })) setPending(true)
-  }, [])
+  const switchConnector = useCallback(
+    (connectorId: string, modelId: string) => {
+      if (!post({ type: "switch_connector", connectorId, modelId })) return
+      setPending(true)
+      // Tango's own record of that connector's settings, with the model picked, shown at once. A
+      // connector never used before has none: the pickers keep the old ones until its session is up.
+      const stored = remembered[connectorId]
+      if (stored) {
+        const options = stored.options.map((o) =>
+          o.category === "model" && o.choices.some((c) => c.id === modelId) ? { ...o, currentId: modelId } : o
+        )
+        setSwitchingTo({ connectorId, settings: { ...stored, options } })
+      }
+    },
+    [remembered]
+  )
 
   /** Opens a saved session with its own connector; the server replays its history. */
   const openSession = useCallback((connectorId: string, sessionId: string) => {
@@ -1885,6 +1920,7 @@ export function useAgent() {
     session,
     remembered,
     savedSettings,
+    switchingTo,
     pending,
     opening,
     startErrors,

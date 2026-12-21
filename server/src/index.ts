@@ -7,8 +7,10 @@ import {
   type ServerResponse,
 } from "node:http"
 import type { AddressInfo } from "node:net"
+import os from "node:os"
 import path from "node:path"
 import { WebSocketServer } from "ws"
+import { AgentProcesses } from "./acp-session.js"
 import { handleAgentSocket } from "./agent-socket.js"
 import { SessionStore } from "./session-store.js"
 import { ChoiceCache, DEFAULT_AGENTS_FILE, DEFAULT_MODELS_FILE } from "./model-cache.js"
@@ -61,6 +63,11 @@ export interface ServerOptions {
   projectsDir?: string
   /** Where the agents keep their session history, for searching it. Defaults to their own folders. */
   historyRoots?: Partial<HistoryRoots>
+  /**
+   * Start each connector's agent process when the server starts (with one session made and closed
+   * again), so the first session does not wait for it. Off by default (tests).
+   */
+  warmAgents?: boolean
 }
 
 export interface RunningServer {
@@ -250,6 +257,8 @@ export async function startServer(
   const settingsStore = new SettingsStore(options.settingsFile)
   const transcriptStore = new TranscriptStore(options.transcriptsDir)
   const projectStore = new ProjectStore(options.projectsFile, options.projectsDir)
+  // One process per connector for all connections' sessions (where the agent can share one).
+  const processes = new AgentProcesses()
   wss.on("connection", (socket) => {
     handleAgentSocket(socket, {
       connectors,
@@ -261,6 +270,7 @@ export async function startServer(
       settingsStore,
       transcriptStore,
       projectStore,
+      processes,
       ...(options.homeDir ? { homeDir: options.homeDir } : {}),
     })
   })
@@ -274,6 +284,15 @@ export async function startServer(
   })
 
   const actualPort = (server.address() as AddressInfo).port
+  // Only once listening: a server that could not take its port starts no agents.
+  if (options.warmAgents) {
+    const home = options.homeDir ?? os.homedir()
+    for (const connector of connectors) {
+      void processes.warm(connector, home).catch((error) =>
+        console.error(`Could not start ${connector.name} ahead:`, error instanceof Error ? error.message : error)
+      )
+    }
+  }
 
   return {
     port: actualPort,
@@ -281,6 +300,7 @@ export async function startServer(
     close: () =>
       new Promise((resolve) => {
         for (const client of [...wss.clients, ...termWss.clients]) client.terminate()
+        processes.closeAll()
         wss.close()
         termWss.close()
         server.close(() => resolve())

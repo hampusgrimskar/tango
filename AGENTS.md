@@ -24,6 +24,40 @@ Assume you have no memory of earlier sessions; the backlog is the memory.
 - Node 24. If `node`/`npm` is not on PATH, prefix commands with `export PATH=$(ls -d ~/.nvm/versions/node/v24.*/bin | tail -1):$PATH;`.
 - Run everything from the repo root.
 
+## Terms
+
+- A **connector** is a kind of coding agent Tango can run (Kiro CLI, Claude Code), defined in
+  `server/src/connectors.ts`. An **agent** is a running instance of a connector. Do not use
+  "agent" for "connector".
+
+## Agent processes and sessions
+
+How the server runs connectors (`server/src/acp-session.ts`):
+
+- `AgentProcesses` is one pool for the whole server, created in `startServer` (`server/src/index.ts`)
+  and passed to every WebSocket connection (`agent-socket.ts`).
+- A connector whose agent advertises `session/close` gets **one process for all its sessions**
+  (`AgentProcess`). A new session is one `session/new` on that process, about 130 ms. Kiro CLI and
+  Claude Code both do this.
+- A connector without `session/close` gets a process per session, started in the session's folder.
+- The session's folder goes with `session/new` / `session/load`, not with the process: Kiro reads
+  project agents and Claude Code reads `CLAUDE.md` from there.
+- `AgentProcess` has one ACP client. It routes `session/update`, Kiro notifications and permission
+  requests by session id to the session (or its subagent) that owns it. Updates for an id nobody has
+  claimed yet are held while a session starts, and handed over when `session/new` returns the id.
+  Quota updates go to every session of the process.
+- `AgentSession.close()` sends `session/close` on a shared process and stops the process only when
+  the session had one of its own. `deleteFromAgent()` deletes an unprompted session after its close,
+  on the same process.
+- A process that exits is dropped from the pool; the next session starts a new one. Every session
+  of that process fails with it.
+- `startServer({ warmAgents: true })` (set in `server/src/main.ts` and `desktop/src/main.ts`, off in
+  tests) starts each connector's process once the server listens, and makes and deletes one session
+  on it, because an agent's first session is its slowest.
+- Settings the pickers show do not wait for a process: Tango stores each connector's last settings
+  (`session-options-store.ts`) and each saved session's own, shows those at once and applies them to
+  the agent's session when it is up.
+
 ## Seeing and driving the running app
 
 Use the `playwright-cli` skill (`.kiro/skills/playwright-cli`). The CLI is installed locally, so

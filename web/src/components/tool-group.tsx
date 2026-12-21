@@ -279,7 +279,7 @@ function ThinkingRow({ label, since, now }: { label: string; since: number | nul
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-tg-text">
       <BrainIcon className="size-3.5 shrink-0 text-tg-accent" aria-hidden />
-      <span className="shimmer min-w-0 truncate text-tg-text-muted [--shimmer-color:var(--tg-text-2)] motion-reduce:shimmer-none">{label}</span>
+      <span className="shimmer min-w-0 truncate text-muted-foreground motion-reduce:shimmer-none">{label}</span>
       {duration !== null && duration >= 1000 && (
         <span className="shrink-0 text-xs text-tg-text-faint tabular-nums">· {formatDuration(duration)}</span>
       )}

@@ -547,6 +547,17 @@ export function App() {
     (last?.role === "tool" && (last.call.status === "pending" || last.call.status === "in_progress")) ||
     // A working subagent's card shows what it does.
     (last?.role === "subagent" && agent.subagents[last.id] && isSubagentActive(agent.subagents[last.id]))
+  // No "Thinking…" while the agent waits for an answer, thinks visibly or is already writing.
+  const showThinking = running && !waitingForAnswer && !toolRunning && last?.role !== "agent" && last?.role !== "thought"
+  const thinkingLabel = agent.stopping ? "Stopping…" : "Thinking…"
+  // After a run of tool calls it is the last row of that run's list, not a line of its own.
+  const lastItem = shownItems.at(-1)
+  const thinkingInGroup =
+    showThinking &&
+    lastItem?.type === "tools" &&
+    last?.role === "tool" &&
+    lastItem.indices.at(-1) === entries.length - 1 &&
+    lastItem.indices[0] > lastText
 
   // Follow new messages while the user is at the bottom; leave them alone if they scrolled up.
   const conversationRef = useRef<HTMLElement>(null)
@@ -934,7 +945,7 @@ export function App() {
                   />
                 </div>
               )}
-              <div ref={contentRef} className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-3 [&>*]:[content-visibility:auto] [&>*]:[contain-intrinsic-size:auto_80px]">
+              <div ref={contentRef} className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-3 pt-4 [&>*]:[content-visibility:auto] [&>*]:[contain-intrinsic-size:auto_80px]">
                 {/* Tool calls in a row show as one collapsed row (lib/tool-groups.ts). */}
                 {shownItems.slice(renderFrom).map((item) => {
                   // Keyed by the first entry, the same for a tool call and the group it becomes when
@@ -949,6 +960,7 @@ export function App() {
                           entries={item.indices.map((i) => entries[i] as GroupEntry)}
                           live={running && first > lastText}
                           waiting={running && first > lastText && pendingFrom > (item.indices.at(-1) ?? 0)}
+                          idle={thinkingInGroup && item === lastItem ? thinkingLabel : undefined}
                           animate={live.from !== null}
                           onAnswerPermission={agent.answerPermission}
                         />
@@ -978,9 +990,9 @@ export function App() {
                   )
                 })}
                 {/* No "Thinking…" while the agent waits for an answer, thinks visibly or is already writing. */}
-                {running && !waitingForAnswer && !toolRunning && last?.role !== "agent" && last?.role !== "thought" && (
+                {showThinking && !thinkingInGroup && (
                   <div className="chat-enter">
-                    <ThinkingIndicator label={agent.stopping ? "Stopping…" : "Thinking…"} />
+                    <ThinkingIndicator label={thinkingLabel} />
                   </div>
                 )}
               </div>

@@ -33,6 +33,11 @@ interface ToolGroupProps {
   live: boolean
   /** The agent waits for the user (an approval) right after this run. */
   waiting?: boolean
+  /**
+   * The agent is thinking after the last step, with no thought text to show: the text of that row
+   * ("Thinking…"), shown as the last step of the list.
+   */
+  idle?: string
   /** Entries that arrive while the group is on screen rise and fade in (.chat-enter), as other
    * messages do; not while a history is replayed. */
   animate?: boolean
@@ -63,13 +68,14 @@ export const ToolGroup = memo(
   (a, b) =>
     a.live === b.live &&
     a.waiting === b.waiting &&
+    a.idle === b.idle &&
     a.animate === b.animate &&
     a.onAnswerPermission === b.onAnswerPermission &&
     a.entries.length === b.entries.length &&
     a.entries.every((entry, i) => entry === b.entries[i])
 )
 
-function ToolGroupView({ entries, live, waiting = false, animate = false, onAnswerPermission }: ToolGroupProps) {
+function ToolGroupView({ entries, live, waiting = false, idle, animate = false, onAnswerPermission }: ToolGroupProps) {
   const toolEntries = entries.filter((e): e is ToolEntry => e.role === "tool")
   const calls = toolEntries.map((e) => e.call)
   const thoughts = entries.filter((e) => e.role === "thought")
@@ -121,10 +127,14 @@ function ToolGroupView({ entries, live, waiting = false, animate = false, onAnsw
   // The steps under the summary while it runs: the latest few, the newest one the current step.
   const lastEntry = entries.at(-1)
   const thinking = live && !waiting && lastEntry?.role === "thought" ? lastEntry : null
+  // The agent thinks after the last step: from the time that step ended.
+  const idleSince = idle ? (toolEntries.at(-1)?.ended ?? null) : null
+  // The last LIVE_STEPS tool calls, then the thinking row as an extra line after them.
   const steps = [
-    ...toolEntries.map((entry) => ({ key: entry.call.id, entry, thinking: null as null })),
-    ...(thinking ? [{ key: "thinking", entry: null, thinking }] : []),
-  ].slice(-LIVE_STEPS)
+    ...toolEntries.slice(-LIVE_STEPS).map((entry) => ({ key: entry.call.id, entry, thinking: null as null, idle: false })),
+    ...(thinking ? [{ key: "thinking", entry: null, thinking, idle: false }] : []),
+    ...(idle && !thinking ? [{ key: "idle", entry: null, thinking: null as null, idle: true }] : []),
+  ]
 
   return (
     <div
@@ -173,12 +183,16 @@ function ToolGroupView({ entries, live, waiting = false, animate = false, onAnsw
       {/* While it runs: the latest steps. They go when it ends; the summary line does not move. */}
       {live && !open && steps.length > 0 && (
         <div className="mt-2 ml-1.5 flex flex-col gap-1.5 border-l border-tg-line-subtle pl-3">
-          {steps.map(({ key, entry, thinking: thought }) => {
-            const isCurrent = entry ? callRunning(entry.call) : true
-            const isFailed = entry ? callFailed(entry.call) : false
-            const started = entry ? entry.started : (thought?.started ?? null)
-            const took = entry ? callDuration(entry) : null
-            const duration = isCurrent ? (started === null ? null : now - started) : took
+          {steps.map(({ key, entry, thinking: thought, idle: isIdle }) => {
+            if (!entry) {
+              // The agent thinks: a brain, "Thinking…" and how long it has gone on.
+              const since = isIdle ? idleSince : (thought?.started ?? null)
+              return <ThinkingRow key={key} label={isIdle ? (idle ?? "Thinking…") : "Thinking…"} since={since} now={now} />
+            }
+            const isCurrent = callRunning(entry.call)
+            const isFailed = callFailed(entry.call)
+            const took = callDuration(entry)
+            const duration = isCurrent ? (entry.started === null ? null : now - entry.started) : took
             return (
               <div key={key} className={cn("flex min-w-0 items-center gap-1.5", isCurrent ? "text-tg-text" : "text-tg-text-muted")}>
                 {isCurrent ? (
@@ -188,8 +202,8 @@ function ToolGroupView({ entries, live, waiting = false, animate = false, onAnsw
                 ) : (
                   <CheckIcon className="size-3.5 shrink-0 text-tg-text-muted" aria-hidden />
                 )}
-                <span className="w-14 shrink-0 text-tg-text-faint">{entry ? kindLabel(entry.call) : "Think"}</span>
-                {entry ? <StepText entry={entry} /> : <span className="min-w-0 truncate">Thinking…</span>}
+                <span className="w-14 shrink-0 text-tg-text-faint">{kindLabel(entry.call)}</span>
+                <StepText entry={entry} />
                 {duration !== null && duration >= (isCurrent ? 1000 : SLOW_STEP_MS) && (
                   <span className="shrink-0 text-xs text-tg-text-faint tabular-nums">· {formatDuration(duration)}</span>
                 )}
@@ -230,6 +244,7 @@ function ToolGroupView({ entries, live, waiting = false, animate = false, onAnsw
                   </div>
                 )
               })}
+              {idle && live && !thinking && <ThinkingRow label={idle} since={idleSince} now={now} />}
               {thoughts.length > 0 && (
                 <div className="flex flex-col gap-1.5">
                   <button
@@ -253,6 +268,20 @@ function ToolGroupView({ entries, live, waiting = false, animate = false, onAnsw
             </div>
           </div>
         </div>
+      )}
+    </div>
+  )
+}
+
+/** The agent is thinking: a brain, "Thinking…" and, after a second, how long it has gone on. */
+function ThinkingRow({ label, since, now }: { label: string; since: number | null; now: number }) {
+  const duration = since === null ? null : now - since
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 text-tg-text">
+      <BrainIcon className="size-3.5 shrink-0 text-tg-accent" aria-hidden />
+      <span className="shimmer min-w-0 truncate text-tg-text-muted [--shimmer-color:var(--tg-text-2)] motion-reduce:shimmer-none">{label}</span>
+      {duration !== null && duration >= 1000 && (
+        <span className="shrink-0 text-xs text-tg-text-faint tabular-nums">· {formatDuration(duration)}</span>
       )}
     </div>
   )

@@ -16,10 +16,10 @@ import {
 import type { TerminalPlace, TerminalPlaces } from "@/lib/terminal-places"
 import { cn } from "@/lib/utils"
 
-/** A repository or a folder; amber when it is not a worktree Tango made for the session. */
+/** A repository or a folder; amber when it is not a worktree Tango made for the session. The highlight of a menu item recolours an icon's lines, hence `*:`. */
 export function PlaceIcon({ place }: { place: TerminalPlace }) {
   const Icon = place.repo ? GitBranchIcon : FolderIcon
-  return <Icon className={cn("size-3.5 shrink-0", place.original ? "text-tg-attention-text!" : "text-muted-foreground")} aria-hidden />
+  return <Icon className={cn("size-3.5 shrink-0", place.original ? "text-tg-attention-text! *:text-tg-attention-text!" : "text-muted-foreground")} aria-hidden />
 }
 
 function PlaceItem({ place, onOpen }: { place: TerminalPlace; onOpen: (place: TerminalPlace) => void }) {

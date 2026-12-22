@@ -21,6 +21,9 @@
 // replies "after cancel". "subagent-background": like Claude Code moving a subagent to the
 // background on its own, the launch's "Async agent launched…" answer comes as the child's message
 // first (claude-agent-acp 0.117), the real result later.
+// "kiro-subagent" runs a helper agent the way Kiro CLI 3.10 does: a tool call of kind
+// "agent-subtask", its own tool call, permission request and text on the session itself, tagged
+// with `_meta.kiro.agentSubtaskId`, and its result as the tool call's rawOutput.
 // --fork=cursors (with --v3): forks sessions like Claude Code's adapter, at session cursors it
 // announces to a client that declares `session.cursors` (one after each reply, and in a replay one
 // before each user message after the first and one at the end); messages carry ids.
@@ -450,6 +453,35 @@ const app = acp
       for (const on of [child, root]) await message(on, `result-${child}`, child, root, "It is read in config.ts.")
       await update(root, { sessionUpdate: "subagent_update", sessionId: child, state: { state: "idle", stopReason: "end_turn" } })
       await say("The helper found it.")
+      return { stopReason: "end_turn" }
+    }
+
+    if (text === "kiro-subagent") {
+      // Like Kiro CLI 3.10: no ACP subagents. The subagent is a tool call of kind "agent-subtask"
+      // on the session itself, and its own work comes on the session too, tagged with its id.
+      const root = params.sessionId
+      const task = { kiro: { kind: "agent-subtask", agentSubtaskId: "task-1" } }
+      const own = { kiro: { agentSubtaskId: "task-1", toolOrigin: "default" } }
+      const update = (u) => client.notify(acp.methods.client.session.update, { sessionId: root, update: u })
+      const rawInput = { name: "general-task-execution", prompt: "Count the lines in notes.txt.", explanation: "Count the lines", contextFiles: [] }
+      const callId = "invoke_subagent_1"
+      await update({ sessionUpdate: "tool_call", toolCallId: callId, title: "Sub-agent: general-task-execution", kind: "other", status: "pending", rawInput, _meta: task })
+      await update({ sessionUpdate: "tool_call_update", toolCallId: callId, status: "in_progress", rawInput, _meta: task })
+      const toolCall = { toolCallId: "run_1", title: "wc -l notes.txt" }
+      await update({ sessionUpdate: "tool_call", ...toolCall, kind: "execute", status: "pending", rawInput: { command: "wc -l notes.txt" }, _meta: own })
+      const response = await client.request(acp.methods.client.session.requestPermission, {
+        sessionId: root,
+        toolCall: { ...toolCall, status: "pending" },
+        options: [
+          { optionId: "accept", name: "Allow", kind: "allow_once" },
+          { optionId: "reject", name: "Deny", kind: "reject_once" },
+        ],
+      })
+      const outcome = response.outcome.outcome === "selected" ? response.outcome.optionId : "cancelled"
+      await update({ sessionUpdate: "tool_call_update", toolCallId: toolCall.toolCallId, status: "completed", _meta: own })
+      await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `3 lines (${outcome})` }, _meta: { kiro: { agentSubtaskId: "task-1" } } })
+      await update({ sessionUpdate: "tool_call_update", toolCallId: callId, status: "completed", rawInput, rawOutput: "notes.txt has 3 lines.", _meta: task })
+      await say("The helper counted 3.")
       return { stopReason: "end_turn" }
     }
 

@@ -10,10 +10,10 @@ export type Viewer =
   | { kind: "file"; path: string }
   | { kind: "subagent"; id: string }
 
-/** A terminal of the drawer, and the folder its shell started in. */
+/** A terminal of the drawer, and the folder its shell started in; null while the user picks it. */
 export interface TerminalInfo {
   id: string
-  cwd: string
+  cwd: string | null
 }
 
 /** What a session shows besides its chat. Each session keeps its own while the window is open. */
@@ -43,6 +43,12 @@ export const addTerminal = (state: ViewState, terminal: TerminalInfo): ViewState
   terminals: [...state.terminals, terminal],
   terminal: terminal.id,
   drawer: true,
+})
+
+/** The folder picked for a terminal: its shell starts there. */
+export const startTerminal = (state: ViewState, id: string, cwd: string): ViewState => ({
+  ...state,
+  terminals: state.terminals.map((t) => (t.id === id ? { ...t, cwd } : t)),
 })
 
 /** Removes a terminal (its shell ends): the next one shows, else the one before, else the drawer closes. */

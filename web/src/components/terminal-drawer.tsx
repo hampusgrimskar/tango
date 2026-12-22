@@ -1,6 +1,8 @@
 import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react"
 
+import { TerminalFolderMenu } from "@/components/terminal-folder-menu"
 import { TerminalPanel } from "@/components/terminal-panel"
+import type { ProjectFolder } from "@/lib/agent"
 import type { TerminalInfo } from "@/lib/views"
 import { cn } from "@/lib/utils"
 
@@ -21,6 +23,10 @@ export function TerminalDrawer({
   onClose,
   onNew,
   onHide,
+  folders,
+  connected,
+  onRequestFolders,
+  onPickFolder,
 }: {
   open: boolean
   terminals: TerminalInfo[]
@@ -31,6 +37,11 @@ export function TerminalDrawer({
   onClose: (id: string) => void
   onNew: () => void
   onHide: () => void
+  /** For a new terminal's menu (TerminalFolderMenu). */
+  folders: ProjectFolder[] | null
+  connected: boolean
+  onRequestFolders: () => void
+  onPickFolder: (id: string, path: string) => void
 }) {
   return (
     <section aria-label="Terminals" data-terminals className={cn("flex h-full min-w-0 flex-col", !open && "hidden")}>
@@ -51,7 +62,7 @@ export function TerminalDrawer({
                 <button
                   type="button"
                   aria-current={selected ? "true" : undefined}
-                  title={terminal.cwd}
+                  title={terminal.cwd ?? "Pick a folder"}
                   onClick={() => onSelect(terminal.id)}
                   className="rounded-md py-1 pr-1 pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
@@ -88,7 +99,18 @@ export function TerminalDrawer({
           const visible = open && terminal.id === active
           return (
             <div key={terminal.id} className={cn("h-full", !visible && "hidden")}>
-              <TerminalPanel cwd={terminal.cwd} visible={visible} />
+              {terminal.cwd !== null ? (
+                <TerminalPanel cwd={terminal.cwd} visible={visible} />
+              ) : (
+                <TerminalFolderMenu
+                  folders={folders}
+                  visible={visible}
+                  connected={connected}
+                  onRequest={onRequestFolders}
+                  onPick={(path) => onPickFolder(terminal.id, path)}
+                  onCancel={() => onClose(terminal.id)}
+                />
+              )}
             </div>
           )
         })}

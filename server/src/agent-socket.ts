@@ -1228,7 +1228,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
    * The Project view's list: the folder and the folders linked to its project, each followed by
    * the repositories under it. A session with worktrees gets its worktrees' paths.
    */
-  async function sendProjectFolders() {
+  async function sendProjectFolders(): Promise<void> {
     const folder = cwd
     const tree = view?.worktree
     const describe = async (listed: string, dir: string, nested: boolean) => {
@@ -1245,7 +1245,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         return Promise.all([describe(listed, dir, false), ...inside.map((child) => describe(listed, child, true))])
       })
     )
-    if (folder === cwd && tree?.id === view?.worktree?.id) send({ type: "project_folders", folder, entries: groups.flat() })
+    if (socket.readyState !== socket.OPEN) return
+    // Another folder or session meanwhile: its list instead, the UI waits for an answer.
+    if (folder !== cwd || tree?.id !== view?.worktree?.id) return sendProjectFolders()
+    send({ type: "project_folders", folder, entries: groups.flat() })
   }
 
   /** Sends the git branch of the repository the panel shows (the agent may switch it during a turn). */

@@ -13,7 +13,16 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-None.
+**Side panel icons always in the top right, and a folder menu for new terminals** (user, 2026-12-22; branch tango/2eca90)
+- Done so far: the side panel's views are icons in the top right corner, there also while the panel
+  is closed (`SideViewButtons` in `side-panel.tsx`, placed by `TitleBarEnd`); a click on the open one
+  closes the panel. The side panel toggle, the terminal
+  toggle and the archive button in the top row are gone.
+- Also done: a new terminal (Cmd/Ctrl+J, "+") starts in the agent's folder, which is the session's
+  worktree; with several folders or repositories a menu in the terminal asks which one
+  (`terminal-folder-menu.tsx`, user's choice). The Project view's terminal buttons skip it.
+- Checked in the browser with a fake agent and throwaway repositories. Not checked: Electron.
+- Next step: the user reviews and merges the PR.
 
 ## Next up
 

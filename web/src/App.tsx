@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { ArchiveIcon, ArrowDownIcon, GitBranchIcon } from "lucide-react"
 
 import { NewSession } from "@/components/new-session"
@@ -25,9 +25,9 @@ import { PromptInput } from "@/components/prompt-input"
 import { RepoChip, RepoSelect } from "@/components/repo-chip"
 import { FilesPanel, type TreeRoot } from "@/components/files-panel"
 import { ProjectPanel } from "@/components/project-panel"
-import { SidePanel, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
+import { SidePanel, SideViewButtons, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
 import { ResizeHandle, SplitHandle, useStoredSplit } from "@/components/resize-handle"
-import { NO_VIEWS, addTerminal, removeTerminal, viewerKey, type DiffSource, type ViewState, type Viewer } from "@/lib/views"
+import { NO_VIEWS, addTerminal, removeTerminal, startTerminal, viewerKey, type DiffSource, type ViewState, type Viewer } from "@/lib/views"
 import { ViewerFrameContext, type ViewerFrame } from "@/lib/viewer-frame"
 import { blockPicker, emptySelection, signatureOf, type CommitSelection } from "@/lib/commit-selection"
 import { SessionSidebar, yourTurn } from "@/components/session-sidebar"
@@ -339,14 +339,14 @@ export function App() {
     return Math.min(Math.max(clientX - box.left, MIN_COLUMN), box.width - MIN_COLUMN) / box.width
   }
   const chatWidth = beside ? `clamp(${MIN_COLUMN}px, ${chatShare * 100}%, calc(100% - ${MIN_COLUMN}px))` : "100%"
-  // A terminal's shell starts when it is added, and runs on while it is hidden.
+  // A terminal's shell starts once it has a folder, and runs on while it is hidden.
   const terminalCount = useRef(0)
-  /** A new terminal in `dir`, shown. */
-  const openTerminalIn = (dir: string) => {
+  /** A new terminal in `dir`, shown; null: its menu asks for the folder, if there are several. */
+  const openTerminalIn = (dir: string | null) => {
     const id = `terminal:${++terminalCount.current}`
     updateViews((v) => addTerminal(v, { id, cwd: dir }))
   }
-  const newTerminal = () => openTerminalIn(cwd ?? "")
+  const newTerminal = () => openTerminalIn(cwd === null ? "" : null)
   const toggleTerminals = () => {
     if (views.terminals.length === 0) newTerminal()
     else updateViews((v) => ({ ...v, drawer: !v.drawer }))
@@ -398,6 +398,10 @@ export function App() {
   // Subagents with subagents.
   const subagentsWorking = subagentList.filter(isSubagentActive).length
   const sideViews: SideViewInfo[] = [
+    // First: it comes and goes, and the icons are aligned right, so the others stay in place.
+    ...(subagentList.length > 0
+      ? [{ id: "subagent" as const, hint: subagentsWorking > 0 ? `${subagentsWorking} of ${subagentList.length} working` : `${subagentList.length} started by the agent`, badge: subagentsWorking }]
+      : []),
     ...(hasRepo
       ? [{ id: "git" as const, hint: changedCount > 0 ? `${changedCount} changed file${changedCount === 1 ? "" : "s"} · history · stash` : "Changes, history and stash", badge: changedCount }]
       : []),
@@ -406,12 +410,9 @@ export function App() {
       : []),
     ...(cwd !== null ? [{ id: "project" as const, hint: "The project's folders and repositories" }] : []),
     ...(hasPrompts ? [{ id: "outline" as const, hint: "The prompts of this conversation (Alt+↑ / ↓)" }] : []),
-    ...(subagentList.length > 0
-      ? [{ id: "subagent" as const, hint: subagentsWorking > 0 ? `${subagentsWorking} of ${subagentList.length} working` : `${subagentList.length} started by the agent`, badge: subagentsWorking }]
-      : []),
   ]
   // The view chosen, or the first one offered if it is not (no repository any more, say).
-  const sideView: SideView = sideViews.some((v) => v.id === sidePanel.view) ? sidePanel.view : (sideViews[0]?.id ?? sidePanel.view)
+  const sideView: SideView = sideViews.some((v) => v.id === sidePanel.view) ? sidePanel.view : (sideViews.find((v) => v.id !== "subagent")?.id ?? sideViews[0]?.id ?? sidePanel.view)
   const sidePanelOpen = sidePanel.open && sideViews.length > 0
   const openSideView = (view: SideView) => {
     if (view === "git") {
@@ -421,7 +422,7 @@ export function App() {
     }
     setSidePanel({ open: true, view })
   }
-  // A shortcut or a status bar chip: opens the side panel on that view; pressed again it closes
+  // Its icon, a shortcut or a status bar chip: opens the side panel on that view; pressed again it closes
   // it. The terminal's opens or hides the drawer (its shells keep running).
   const togglePanel = (panel: SideView | "terminal") => {
     if (panel === "terminal") return toggleTerminals()
@@ -733,7 +734,6 @@ export function App() {
       nav.jumpTo(index)
     },
   }
-  const toggleSidePanel = () => setSidePanel((p) => ({ ...p, open: !p.open }))
   const diffView = (source: DiffSource) => {
     if (source.kind === "commit") {
       return (
@@ -766,7 +766,7 @@ export function App() {
   }
   const viewerFrame: ViewerFrame = {
     start: !sidebarOpen && !beside,
-    end: !sidePanelOpen,
+    end: true,
     beside,
     onBeside: roomForBoth ? toggleBeside : undefined,
     onClose: () => setViewer(null),
@@ -781,7 +781,11 @@ export function App() {
     <div className="relative flex h-svh flex-col bg-tg-root text-sm">
     <TitleBarStart sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((open) => !open)} />
     {/* The sessions, the chat with the viewer and the terminals, and the side panel, edge to edge. */}
-    <div className="flex min-h-0 flex-1 islands:gap-1.5 islands:p-1.5 islands:pb-0">
+    <div
+      // Read by the top row beside the side panel (HeaderRow in components/title-bar.tsx).
+      style={{ "--tg-side-width": sidePanelOpen ? `${sidePanelWidth}px` : "0px" } as CSSProperties}
+      className="flex min-h-0 flex-1 islands:gap-1.5 islands:p-1.5 islands:pb-0"
+    >
       {/* The sessions (the logo and their toggle lie over the top, TitleBarStart). Slides in and out: the width (and the gap,
           via the margin) animate to 0 while the list slides left; closed, it is inert. */}
       <div
@@ -847,16 +851,8 @@ export function App() {
             // The session being opened at once, else the open one.
             title={(target ? agent.sessions.find((s) => s.id === target.sessionId) : saved)?.title || "New session"}
             onRename={saved ? (title) => agent.renameSession(saved.connectorId, saved.id, title) : undefined}
-            archive={
-              saved && {
-                archived: saved.archived === true,
-                disabled: saved.state === "running" || saved.state === "waiting",
-                keys: keybinds.archive ? formatBinding(keybinds.archive) : null,
-                onToggle: () => archiveSessions([saved], saved.archived !== true),
-              }
-            }
             start={!sidebarOpen}
-            end={!sidePanelOpen && !beside}
+            end={!beside}
           />
           <div className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 pb-3 pl-6", isNew && "justify-center")}>
             {/* Messages fade out under the top row, which has no line. */}
@@ -1128,6 +1124,10 @@ export function App() {
             onClose={(id) => updateViews((v) => removeTerminal(v, id))}
             onNew={newTerminal}
             onHide={() => updateViews((v) => ({ ...v, drawer: false }))}
+            folders={agent.projectFolderList?.folder === cwd ? agent.projectFolderList.entries : null}
+            connected={connected}
+            onRequestFolders={agent.requestProjectFolders}
+            onPickFolder={(id, path) => updateViews((v) => startTerminal(v, id, path))}
           />
         </div>
       </div>
@@ -1143,11 +1143,7 @@ export function App() {
         )}
       >
         <div style={{ width: sidePanelWidth }} className="h-full">
-          <SidePanel
-            views={sideViews}
-            view={sideView}
-            onView={(view) => openSideView(view)}
-          >
+          <SidePanel>
             {sideView === "git" &&
               (agent.changes ? (
                       <ChangesPanel
@@ -1267,10 +1263,9 @@ export function App() {
           />
         )}
       </div>
-      <TitleBarEnd
-        terminal={{ open: views.drawer, onToggle: toggleTerminals }}
-        sidePanel={sideViews.length > 0 ? { open: sidePanelOpen, onToggle: toggleSidePanel } : null}
-      />
+      <TitleBarEnd sidePanelOpen={sidePanelOpen}>
+        <SideViewButtons views={sideViews} open={sidePanelOpen ? sideView : null} onToggle={togglePanel} />
+      </TitleBarEnd>
       <SearchPalette
         open={searchOpen}
         onOpenChange={setSearchOpen}

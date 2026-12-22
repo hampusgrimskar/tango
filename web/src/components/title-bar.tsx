@@ -1,15 +1,14 @@
-import { useEffect, type ReactNode } from "react"
-import { PanelLeftIcon, PanelRightIcon, SquareTerminalIcon } from "lucide-react"
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react"
+import { PanelLeftIcon } from "lucide-react"
 
 import { LogoMark } from "@/components/logo"
 import { Button } from "@/components/ui/button"
-import { formatBinding, useKeybinds } from "@/lib/keybinds"
 import { cn } from "@/lib/utils"
 
 /**
  * The top row of the window has no bar of its own: each column (sessions, chat, viewer, side
  * panel) reaches the top in its own colour and starts with a 40 px row. The logo and the sessions
- * toggle lie over its left end (`TitleBarStart`), the terminal and side panel toggles over its
+ * toggle lie over its left end (`TitleBarStart`), the side panel's views over its
  * right end (`TitleBarEnd`); the column under them keeps that room free (`HeaderRow`). In the
  * desktop app the row is the window's title bar: its empty parts move the window, macOS draws its
  * traffic lights at the left, Windows and Linux their buttons at the right.
@@ -25,8 +24,8 @@ const trafficLights = desktop?.platform === "darwin"
 const START_WIDTH = trafficLights ? 200 : 128
 /** The width of the window buttons on Windows and Linux (the window controls overlay); else 0. */
 const WINDOW_BUTTONS = "(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))"
-/** The width TitleBarEnd takes. */
-export const TITLE_BAR_END_WIDTH = `calc(${WINDOW_BUTTONS} + 72px)`
+/** The width TitleBarEnd takes, with 6 px on both sides (it measures itself). */
+export const TITLE_BAR_END_WIDTH = `calc(${WINDOW_BUTTONS} + var(--tg-title-end, 60px) + 12px)`
 
 /** The logo and the sessions toggle. */
 export function TitleBarStart({ sidebarOpen, onToggleSidebar }: { sidebarOpen: boolean; onToggleSidebar: () => void }) {
@@ -56,59 +55,46 @@ export function TitleBarStart({ sidebarOpen, onToggleSidebar }: { sidebarOpen: b
   )
 }
 
-/** The terminal drawer's and the side panel's toggles. */
+/** Holds the side panel's views (`children`). */
 export function TitleBarEnd({
-  terminal,
-  sidePanel,
+  sidePanelOpen,
+  children,
 }: {
-  terminal: { open: boolean; onToggle: () => void }
-  /** Null while the side panel has no views. */
-  sidePanel: { open: boolean; onToggle: () => void } | null
+  sidePanelOpen: boolean
+  children: ReactNode
 }) {
-  const key = useKeybinds().terminal
-  useWindowButtonColors(sidePanel?.open ?? false)
-  const toggle = "text-tg-text-muted hover:bg-tg-nav-hover hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-foreground aria-expanded:hover:bg-tg-nav-hover"
+  useWindowButtonColors(sidePanelOpen)
+  // Its width changes with the views offered and their counts: the rows under it read it from here.
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const measure = () => document.documentElement.style.setProperty("--tg-title-end", `${element.offsetWidth}px`)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
   return (
     <div
+      ref={ref}
       style={{ right: `calc(${WINDOW_BUTTONS} + 6px)` }}
-      className="absolute top-0 z-30 flex h-10 items-center gap-1 [-webkit-app-region:no-drag]"
+      className="absolute top-0 z-30 flex h-10 items-center [-webkit-app-region:no-drag]"
     >
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className={toggle}
-        aria-label={terminal.open ? "Hide the terminal" : "Show the terminal"}
-        aria-expanded={terminal.open}
-        title={`${terminal.open ? "Hide" : "Show"} the terminal${key ? ` (${formatBinding(key)})` : ""}`}
-        onClick={terminal.onToggle}
-      >
-        <SquareTerminalIcon />
-      </Button>
-      {sidePanel && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className={toggle}
-          aria-label={sidePanel.open ? "Hide the side panel" : "Show the side panel"}
-          aria-expanded={sidePanel.open}
-          title={sidePanel.open ? "Hide the side panel" : "Show the side panel"}
-          onClick={sidePanel.onToggle}
-        >
-          <PanelRightIcon />
-        </Button>
-      )}
+      {children}
     </div>
   )
 }
 
 /**
  * The top row of the chat or the viewer. `start` and `end`: it is the leftmost or rightmost
- * column, so TitleBarStart or TitleBarEnd lies over it. Buttons in it need the class `no-drag`.
+ * column left of the side panel, so TitleBarStart or TitleBarEnd lies over it. The open side panel
+ * (`--tg-side-width`, set in App.tsx) takes TitleBarEnd over, or most of it when it is narrow. Buttons in it need the class `no-drag`.
  */
 export function HeaderRow({ start, end, className, children }: { start: boolean; end: boolean; className?: string; children: ReactNode }) {
   return (
     <div
-      style={{ paddingLeft: start ? START_WIDTH : 0, paddingRight: end ? TITLE_BAR_END_WIDTH : 0 }}
+      style={{ paddingLeft: start ? START_WIDTH : 0, paddingRight: end ? `max(0px, ${TITLE_BAR_END_WIDTH} - var(--tg-side-width, 0px))` : 0 }}
       className="h-10 shrink-0 transition-[padding] duration-200 ease-out motion-reduce:transition-none islands:h-7"
     >
       <div className={cn("@container flex h-full min-w-0 items-center gap-2 px-3 select-none [-webkit-app-region:drag]", className)}>

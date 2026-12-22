@@ -10,14 +10,13 @@ Assume you have no memory of earlier sessions; the backlog is the memory.
      something else.
    - Otherwise take the user's request; if there is none, propose the top item from "Next up".
    - Do not re-open anything listed under "Decisions" unless the user asks.
-2. **When you start a task**, move it to "In progress" using the template in the file.
+2. **When you start a task**, move it to "In progress" as its name with a "Done so far" and a
+   "Next step" line.
 3. **While working**, keep "Done so far" and "Next step" current after each meaningful step, so a
    new agent could take over if the session ends abruptly.
-4. **When a task is finished**, move it to "Done" with the date and PR link, update
-   "Current state" if the project changed, and add any new follow-up work to "Next up".
-5. **When a decision is made** (by you or the user), add it to "Decisions" with the reason.
-6. Update "Last updated". Keep entries short and factual; record what was verified, not
-   assumptions. Commit `BACKLOG.md` together with the work it describes.
+4. The backlog is meant to represent the current state of development. It is very important that it does not become a common storage to record information, workarounds, bugs, quirks etc. If you find something that warrants adding a task you must first ask the user about it.
+5. If the backlog is in a stale state or contains information that shouldn't be there, your top priority is to clean it up first.
+6. The "Done" section of the backlog must only record the latest 5 merged PRs that mapped to tasks. If a task was aborted/scraped it shall be removed from the backlog. If there are already five you shall remove the oldest one.
 
 ## Environment
 

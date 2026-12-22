@@ -66,7 +66,7 @@ export function ProjectPanel({
   onRequest: () => void
   onAdd: (id: string, path: string) => void
   onRemove: (id: string, path: string) => void
-  onTerminal: (path: string) => void
+  onTerminal: (entry: ProjectFolder) => void
 }) {
   const add = useAddFolder(project ?? null, onAdd)
   const linkedFolders = project?.folders.join("\n")
@@ -114,7 +114,7 @@ export function ProjectPanel({
                     </span>
                   )}
                 </span>
-                <IconAction label={`Open ${name} in terminal`} hint="Open in terminal" onClick={() => onTerminal(entry.path)}>
+                <IconAction label={`Open ${name} in terminal`} hint="Open in terminal" onClick={() => onTerminal(entry)}>
                   <SquareTerminalIcon />
                 </IconAction>
                 {linked ? (

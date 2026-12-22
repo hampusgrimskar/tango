@@ -27,7 +27,7 @@ import { FilesPanel, type TreeRoot } from "@/components/files-panel"
 import { ProjectPanel } from "@/components/project-panel"
 import { SidePanel, SideViewButtons, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
 import { ResizeHandle, SplitHandle, useStoredSplit } from "@/components/resize-handle"
-import { NO_VIEWS, addTerminal, removeTerminal, startTerminal, viewerKey, type DiffSource, type ViewState, type Viewer } from "@/lib/views"
+import { NO_VIEWS, addTerminal, removeTerminal, startTerminal, viewerKey, type DiffSource, type TerminalInfo, type ViewState, type Viewer } from "@/lib/views"
 import { ViewerFrameContext, type ViewerFrame } from "@/lib/viewer-frame"
 import { blockPicker, emptySelection, signatureOf, type CommitSelection } from "@/lib/commit-selection"
 import { SessionSidebar, yourTurn } from "@/components/session-sidebar"
@@ -341,14 +341,17 @@ export function App() {
   const chatWidth = beside ? `clamp(${MIN_COLUMN}px, ${chatShare * 100}%, calc(100% - ${MIN_COLUMN}px))` : "100%"
   // A terminal's shell starts once it has a folder, and runs on while it is hidden.
   const terminalCount = useRef(0)
-  /** A new terminal in `dir`, shown; null: its menu asks for the folder, if there are several. */
-  const openTerminalIn = (dir: string | null) => {
+  const addTerminalAt = (at: Omit<TerminalInfo, "id">) => {
     const id = `terminal:${++terminalCount.current}`
-    updateViews((v) => addTerminal(v, { id, cwd: dir }))
+    updateViews((v) => addTerminal(v, { id, ...at }))
   }
-  const newTerminal = () => openTerminalIn(cwd === null ? "" : null)
+  /** A new terminal, shown: its menu asks for the folder if there are several, or it starts in startFolder. */
+  const newTerminal = (ask: boolean) => addTerminalAt({ cwd: cwd === null ? "" : null, place: null, ask })
+  const sessionFolders = agent.projectFolderList?.folder === cwd ? agent.projectFolderList.entries : null
+  // The project's root. One that Tango made only holds its own files: then the first folder linked to it.
+  const startFolder = (project?.own && sessionFolders?.find((f) => !f.nested && f.folder !== cwd)) || (sessionFolders?.[0] ?? null)
   const toggleTerminals = () => {
-    if (views.terminals.length === 0) newTerminal()
+    if (views.terminals.length === 0) newTerminal(false)
     else updateViews((v) => ({ ...v, drawer: !v.drawer }))
   }
   const openDiff = (diff: DiffSource) => setViewer({ kind: "diff", diff })
@@ -1122,12 +1125,13 @@ export function App() {
             active={views.terminal}
             onSelect={(id) => updateViews((v) => ({ ...v, terminal: id }))}
             onClose={(id) => updateViews((v) => removeTerminal(v, id))}
-            onNew={newTerminal}
+            onNew={() => newTerminal(true)}
             onHide={() => updateViews((v) => ({ ...v, drawer: false }))}
-            folders={agent.projectFolderList?.folder === cwd ? agent.projectFolderList.entries : null}
+            folders={sessionFolders}
+            startFolder={startFolder}
             connected={connected}
             onRequestFolders={agent.requestProjectFolders}
-            onPickFolder={(id, path) => updateViews((v) => startTerminal(v, id, path))}
+            onPickFolder={(id, place) => updateViews((v) => startTerminal(v, id, place))}
           />
         </div>
       </div>
@@ -1199,11 +1203,11 @@ export function App() {
             {sideView === "project" && (
               <ProjectPanel
                 project={project}
-                entries={agent.projectFolderList?.folder === cwd ? agent.projectFolderList.entries : null}
+                entries={sessionFolders}
                 onRequest={agent.requestProjectFolders}
                 onAdd={agent.addProjectFolder}
                 onRemove={agent.removeProjectFolder}
-                onTerminal={openTerminalIn}
+                onTerminal={(entry) => addTerminalAt({ cwd: entry.path, place: entry, ask: false })}
               />
             )}
             {sideView === "files" && (

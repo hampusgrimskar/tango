@@ -18,9 +18,10 @@ things a browser cannot: starting agent processes, file access, streaming output
   is closed (`SideViewButtons` in `side-panel.tsx`, placed by `TitleBarEnd`); a click on the open one
   closes the panel. The side panel toggle, the terminal
   toggle and the archive button in the top row are gone.
-- Also done: a new terminal (Cmd/Ctrl+J, "+") starts in the agent's folder, which is the session's
-  worktree; with several folders or repositories a menu in the terminal asks which one
-  (`terminal-folder-menu.tsx`, user's choice). The Project view's terminal buttons skip it.
+- Also done: the first terminal starts in the project's root, or in the first linked folder when
+  Tango made the root (user), in the session's worktree. "+" asks in the terminal when there are
+  several folders (`terminal-folder-menu.tsx`). A terminal's tab shows its folder or repository and
+  its worktree's branch; its chevron restarts the shell in another folder (user).
   The server sends the folder list ahead, when a session opens or its project changes, so the menu
   shows at once.
 - Checked in the browser with a fake agent and throwaway repositories. Not checked: Electron.

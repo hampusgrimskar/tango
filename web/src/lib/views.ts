@@ -1,3 +1,5 @@
+import type { ProjectFolder } from "@/lib/agent"
+
 /**
  * The diff of a changed file of a repository (against its last commit), or of a file of a commit
  * or stash (against its parent).
@@ -10,10 +12,21 @@ export type Viewer =
   | { kind: "file"; path: string }
   | { kind: "subagent"; id: string }
 
-/** A terminal of the drawer, and the folder its shell started in; null while the user picks it. */
+/** A terminal of the drawer. */
 export interface TerminalInfo {
   id: string
+  /** The folder its shell started in; null until it is picked. */
   cwd: string | null
+  /** That folder as the session's folder list had it, for the terminal's name; null: not in the list. */
+  place: ProjectFolder | null
+  /** Its menu asks for the folder (the "+"); else it starts in the project's own. */
+  ask: boolean
+}
+
+/** The name of a session's folder or repository. */
+export function folderName(place: ProjectFolder): string {
+  const path = place.nested ? place.path : place.folder
+  return path.split("/").filter(Boolean).pop() || path
 }
 
 /** What a session shows besides its chat. Each session keeps its own while the window is open. */
@@ -45,10 +58,11 @@ export const addTerminal = (state: ViewState, terminal: TerminalInfo): ViewState
   drawer: true,
 })
 
-/** The folder picked for a terminal: its shell starts there. */
-export const startTerminal = (state: ViewState, id: string, cwd: string): ViewState => ({
+/** The folder picked for a terminal: a shell starts there, in place of the one it had. */
+export const startTerminal = (state: ViewState, id: string, place: ProjectFolder): ViewState => ({
   ...state,
-  terminals: state.terminals.map((t) => (t.id === id ? { ...t, cwd } : t)),
+  terminal: id,
+  terminals: state.terminals.map((t) => (t.id === id ? { ...t, cwd: place.path, place } : t)),
 })
 
 /** Removes a terminal (its shell ends): the next one shows, else the one before, else the drawer closes. */

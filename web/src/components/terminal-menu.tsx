@@ -116,7 +116,7 @@ export function TerminalMenu({
         backdrop={!at}
       >
         {/* It always has the focus: no ring. */}
-        <ComboboxInput className="border-transparent! ring-0!" showTrigger={false} placeholder={running?.size ? "Go to terminal in…" : "Open terminal in…"} aria-label="Search folders" />
+        <ComboboxInput className="border-transparent! ring-0!" showTrigger={false} placeholder="Open terminal in…" aria-label="Search folders" />
         <ComboboxEmpty className="absolute inset-x-0 top-11">No folder found.</ComboboxEmpty>
         <ComboboxList
           className="max-h-none"

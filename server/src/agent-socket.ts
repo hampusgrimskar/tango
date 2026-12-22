@@ -27,6 +27,7 @@ import {
   GitError,
   findRepos,
   gitBranch,
+  gitInLinkedWorktree,
   gitBranches,
   gitCommit,
   gitCommitDiff,
@@ -135,6 +136,8 @@ import {
  *                                              stash, branch, commit, ...) at this repository of
  *                                              "repos"; the answer is "git", "changes", "repos".
  *                                              A new folder or conversation goes back to the default
+ *   { type: "get_project_folders" }            the folder and its project's folders, with the
+ *                                              repositories under them (answer "project_folders")
  *   { type: "refresh_repos" }                  look for repositories under the folder again and
  *                                              send "repos" (at once)
  *   { type: "refresh_lists", connectorId }     ask that agent for its models and its global agent
@@ -323,6 +326,9 @@ import {
  *   { type: "commit_diff", hash, path, text, binary, partial }   answer to get_commit_diff, like
  *                                              "diff"; or { hash, path, error }
  *   { type: "cwd", path }                      the directory changed; the session restarts there
+ *   { type: "project_folders", folder, entries: [{ folder, path, nested, repo, branch, worktree }] }
+ *                                              folder = the listed folder, path = where it is for this
+ *                                              session (its worktree), nested = a repository under it
  *   { type: "repos", repos, selected, folderRepo }   the repositories of the conversation: the folder's
  *                                              own, those in the folders one or two levels under
  *                                              it, and those its agent changed files in
@@ -442,6 +448,7 @@ export type ClientMessage =
   | { type: "refresh_changes"; quiet?: boolean }
   | { type: "select_repo"; root: string }
   | { type: "refresh_repos" }
+  | { type: "get_project_folders" }
   | { type: "refresh_lists"; connectorId: string }
   | { type: "set_settings"; settings: AppSettings }
   | { type: "get_log"; all?: boolean }
@@ -1215,6 +1222,30 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     } finally {
       reposBusy = false
     }
+  }
+
+  /**
+   * The Project view's list: the folder and the folders linked to its project, each followed by
+   * the repositories under it. A session with worktrees gets its worktrees' paths.
+   */
+  async function sendProjectFolders() {
+    const folder = cwd
+    const tree = view?.worktree
+    const describe = async (listed: string, dir: string, nested: boolean) => {
+      const repo = (await gitRepoRoot(dir)) !== null
+      const [branch, worktree] = repo ? await Promise.all([gitBranch(dir), gitInLinkedWorktree(dir)]) : [null, false]
+      return { folder: listed, path: dir, nested, repo, branch, worktree }
+    }
+    const folders = [folder, ...(await projectFolders(folder))]
+    const groups = await Promise.all(
+      folders.map(async (listed) => {
+        const dir = worktreeOf(tree, listed)
+        // One that is linked too has its own row.
+        const inside = (await findRepos(dir)).filter((child) => !folders.includes(child))
+        return Promise.all([describe(listed, dir, false), ...inside.map((child) => describe(listed, child, true))])
+      })
+    )
+    if (folder === cwd && tree?.id === view?.worktree?.id) send({ type: "project_folders", folder, entries: groups.flat() })
   }
 
   /** Sends the git branch of the repository the panel shows (the agent may switch it during a turn). */
@@ -2806,6 +2837,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     if (message?.type === "refresh_changes") {
       // `quiet`: the Files panel looking again; only a difference is sent.
       void sendChanges(message.quiet !== true)
+      return
+    }
+    if (message?.type === "get_project_folders") {
+      void sendProjectFolders()
       return
     }
     // Looks for repositories under the folder again (new clones), then sends "repos".

@@ -373,6 +373,14 @@ export async function gitRepoRoot(dir: string): Promise<string | null> {
   return top.ok ? top.stdout.trim() || null : null
 }
 
+/** Whether `dir` is in a linked worktree (`git worktree add`), not the repository's main checkout. */
+export async function gitInLinkedWorktree(dir: string) {
+  const [own, common] = await Promise.all(
+    ["--git-dir", "--git-common-dir"].map((flag) => runRaw(dir, ["rev-parse", "--path-format=absolute", flag]))
+  )
+  return own.ok && common.ok && own.stdout.trim() !== common.stdout.trim()
+}
+
 /** The root of the repository a file is in; the file (and its folder) need not exist yet. */
 export async function gitRepoOf(file: string): Promise<string | null> {
   let dir = path.dirname(file)

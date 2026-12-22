@@ -1,7 +1,6 @@
-import { useState } from "react"
 import { FolderIcon, FolderPlusIcon, XIcon } from "lucide-react"
 
-import { useFolderPicker } from "@/components/folder-picker"
+import { useAddFolder } from "@/components/add-folder"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -27,17 +26,11 @@ interface ProjectFoldersDialogProps {
  * deletes nothing.
  */
 export function ProjectFoldersDialog({ project, onClose, onAdd, onRemove }: ProjectFoldersDialogProps) {
-  /** The folder picked to add, waiting for the user to trust it. */
-  const [trusting, setTrusting] = useState<string | null>(null)
-  const folders = useFolderPicker({
-    title: "Add a folder",
-    description: "Its agents may read and change the files in it. Tango adds nothing to it.",
-    action: "Add this folder",
-  })
+  const add = useAddFolder(project, onAdd)
 
   return (
     <>
-      <Dialog open={project !== null && trusting === null} onOpenChange={(open) => !open && onClose()}>
+      <Dialog open={project !== null && !add.trusting} onOpenChange={(open) => !open && onClose()}>
         {project && (
           <DialogContent className="sm:max-w-lg">
             <DialogHeader>
@@ -79,7 +72,7 @@ export function ProjectFoldersDialog({ project, onClose, onAdd, onRemove }: Proj
             <DialogFooter>
               <Button
                 variant="outline"
-                onClick={() => folders.pick(project.root, (path) => setTrusting(path))}
+                onClick={add.start}
               >
                 <FolderPlusIcon />
                 Add folder…
@@ -90,35 +83,7 @@ export function ProjectFoldersDialog({ project, onClose, onAdd, onRemove }: Proj
         )}
       </Dialog>
 
-      <Dialog open={project !== null && trusting !== null} onOpenChange={(open) => !open && setTrusting(null)}>
-        {project && trusting && (
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Do you trust this folder?</DialogTitle>
-              <DialogDescription>
-                The agents of {project.name} may read and change the files in it, and run commands there.
-              </DialogDescription>
-            </DialogHeader>
-            <p className="truncate font-mono text-xs" title={trusting}>
-              {trusting}
-            </p>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setTrusting(null)}>
-                Cancel
-              </Button>
-              <Button
-                onClick={() => {
-                  onAdd(project.id, trusting)
-                  setTrusting(null)
-                }}
-              >
-                Trust and add
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
-      {folders.dialog}
+      {add.dialogs}
     </>
   )
 }

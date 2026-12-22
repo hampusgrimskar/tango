@@ -19,13 +19,25 @@ None.
 
 Ordered by priority. Pick from the top unless the user says otherwise.
 
-1. **Speech to text** in the prompt box (user, 2026-12-20). Not decided: the browser's speech
+1. **Replace the Files tab with bookmarks** (user, 2026-12-23; see Decisions). Subtasks, in order:
+   1. **Bookmarks tab**: agents bookmark files and folders, shown in a side panel tab to the left of
+      Project, so a spec, plan or image being worked on is one click away. A bookmark belongs to the
+      conversation. The agent ends its reply with a hidden `bookmarks` block, asked for in a two or
+      three line prompt note: only what the user will want to reopen, never source files just because
+      they were edited. The server drops paths that do not exist. The user can add and remove
+      bookmarks too, and the agent does not re-add a removed one. The tab is hidden when empty. A
+      folder is a plain list to expand and open files from: no drag, rename or change marks.
+   2. **Open any file without the Files tab**: search files by name in the search palette, and make
+      file paths in the chat clickable, with a bookmark button in the viewer. Today the Files tab is
+      the only way into the file editor.
+   3. **Delete the Files tab** as soon as the first two are in. The file editor stays.
+2. **Speech to text** in the prompt box (user, 2026-12-20). Not decided: the browser's speech
    recognition, the system's (macOS dictation), or a local model.
-2. **Debugging API and skill** (user, 2026-12-20): an API in Tango for debugging code (for example
+3. **Debugging API and skill** (user, 2026-12-20): an API in Tango for debugging code (for example
    starting a program under a debugger, setting breakpoints, stepping, reading variables), and a skill
    that tells agents how to use it. Not decided: which debug protocol (DAP is the usual one), which
    languages first, and whether the API is an HTTP route of the server, an MCP server, or both.
-3. **Fix the failing server tests** (user, 2026-12-22; low priority): the Kiro fork test failed in
+4. **Fix the failing server tests** (user, 2026-12-22; low priority): the Kiro fork test failed in
    every run recorded for PRs #147 and #150; "a transcript with fewer user messages" failed in 2 of
    4 runs, and the terminal test once under load (it passes alone).
 
@@ -41,6 +53,11 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 Record decisions here so they are not re-discussed. Include the reason.
 
+- **Bookmarks replace the Files tab** (user, 2026-12-23): a good file tree takes much work and gets
+  little use in an agent-first app. Git covers code; bookmarks cover the few files that matter
+  outside it. No more work goes into the Files tab. It is deleted, not hidden, once bookmarks and
+  open by name are in; git history has it if it is missed. Create, rename, move and delete in the UI
+  go with it: the agent or a terminal does them.
 - **Grey is a worktree Tango made for the session, amber is everything else** (user, 2026-12-22), for terminals and in the Project tab: other sessions may work in an amber folder. A fork shares its worktrees and stays grey (user). The folder Tango made for a project is not offered for terminals (user).
 - **No fetch, pull and push buttons in the Git view** (user, 2026-12-22): never used. The server still answers `fetch`, `pull` and `push` (tested, unused by the UI). The ↑ / ↓ counts went with them.
 - **No tabs** (user, 2026-12-22): the tab bar took 40 px and the user only used tabs for a terminal or a diff. A diff opens in place of the chat, with a button for side by side (user); one viewer at a time, no split panes and no kept files (user agreed); the terminal is a drawer at the bottom; the title bar has no colour or line of its own (user). Supersedes "Tabs above the chat and the right pane" and "Tabs belong to their session" (views are still kept per session).

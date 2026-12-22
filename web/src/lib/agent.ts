@@ -761,6 +761,8 @@ export function useAgent() {
   const connectorIdRef = useRef<string | null>(null)
   /** Settings of the session for the selected connector; null while it starts. */
   const [session, setSession] = useState<SessionInfo | null>(null)
+  /** The id of the session on screen, known before its agent has loaded it (then `session` is null); null: a new one without a session yet. */
+  const [shownSessionId, setShownSessionId] = useState<string | null>(null)
   /**
    * The settings each agent's session reported last, by connector id (the server keeps them): the
    * pickers show them while a new session starts, and a change made meanwhile reaches the new
@@ -1001,6 +1003,7 @@ export function useAgent() {
             setEntries((prev) => [...prev, { role: "notice", text: CUT_OFF_NOTICE }])
           }
           setSession({ connectorId, sessionId, options, images })
+          setShownSessionId(sessionId)
           setSavedSettings(undefined)
           setSwitchingTo((prev) => (prev?.connectorId === connectorId ? null : prev))
           if (favouriteDueRef.current === connectorId) {
@@ -1275,6 +1278,7 @@ export function useAgent() {
               ? { connectorId: connectorIdRef.current, sessionId: message.sessionId }
               : null
           setSession(null)
+          setShownSessionId(message.sessionId ?? null)
           // The folders of the one that follows come with it: it may have other worktrees.
           setProjectFolderList(null)
           // A saved session's own settings follow ("session_settings"); a new one has none yet.
@@ -1942,6 +1946,7 @@ export function useAgent() {
     selectConnector,
     switchConnector,
     session,
+    shownSessionId,
     remembered,
     savedSettings,
     switchingTo,

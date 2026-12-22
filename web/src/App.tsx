@@ -250,8 +250,9 @@ export function App() {
   // again brings it back. A conversation without a session yet keys on its number. Terminals belong
   // to their session too; their shells keep running while another session is on screen.
   const [viewsBySession, setViewsBySession] = useState<Record<string, ViewState>>({})
-  // By the session's id alone: it stays when the conversation moves to another agent.
-  const sessionKey = session ? session.sessionId : `new:${agent.conversation}`
+  // By the session's id alone: it stays when the conversation moves to another agent. Known before
+  // the agent has loaded the session, so what was open shows at once.
+  const sessionKey = agent.shownSessionId ?? `new:${agent.conversation}`
   const keysRef = useRef({ session: sessionKey, conversation: `new:${agent.conversation}` })
   useEffect(() => {
     keysRef.current = { session: sessionKey, conversation: `new:${agent.conversation}` }

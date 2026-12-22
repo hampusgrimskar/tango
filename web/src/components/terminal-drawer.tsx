@@ -1,5 +1,5 @@
 import { ChevronDownIcon, FolderIcon, GitBranchIcon, PlusIcon, XIcon } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { MiddleTruncate } from "@/components/middle-truncate"
 import { TerminalPanel } from "@/components/terminal-panel"
@@ -85,6 +85,9 @@ export function TerminalDrawer({
     observer.observe(row)
     return () => observer.disconnect()
   }, [open, active])
+  // The menu stays where it opened: the tab a pick adds moves the "+" while the menu fades out.
+  const plus = useRef<HTMLButtonElement>(null)
+  const [menuAt, setMenuAt] = useState<DOMRect | null>(null)
   const choice = places !== null && places.places.length + places.mains.length > 1
   return (
     <section aria-label="Terminals" data-terminals className={cn("flex h-full min-w-0 flex-col", !open && "hidden")}>
@@ -139,11 +142,17 @@ export function TerminalDrawer({
             <PlusIcon className="size-3.5" aria-hidden />
           </button>
         ) : (
-          <DropdownMenu onOpenChange={(opened) => opened && onRequestFolders()}>
-            <DropdownMenuTrigger aria-label="New terminal" title="New terminal" className={cn(iconButton, "aria-expanded:bg-muted aria-expanded:text-foreground")}>
+          <DropdownMenu
+            onOpenChange={(opened) => {
+              if (!opened) return
+              setMenuAt(plus.current?.getBoundingClientRect() ?? null)
+              onRequestFolders()
+            }}
+          >
+            <DropdownMenuTrigger ref={plus} aria-label="New terminal" title="New terminal" className={cn(iconButton, "aria-expanded:bg-muted aria-expanded:text-foreground")}>
               <PlusIcon className="size-3.5" aria-hidden />
             </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-auto max-w-md min-w-64">
+            <DropdownMenuContent anchor={menuAt ? { getBoundingClientRect: () => menuAt } : undefined} className="w-auto max-w-md min-w-64">
               <DropdownMenuGroup>
                 <DropdownMenuLabel>Open terminal in</DropdownMenuLabel>
                 {places.places.map((place) => (

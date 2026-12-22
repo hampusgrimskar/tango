@@ -1,11 +1,10 @@
 import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef } from "react"
 
 import { MiddleTruncate } from "@/components/middle-truncate"
-import { PlaceIcon, PlaceItems } from "@/components/terminal-menu"
+import { PlaceIcon } from "@/components/terminal-menu"
 import { TerminalPanel } from "@/components/terminal-panel"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import type { TerminalPlace, TerminalPlaces } from "@/lib/terminal-places"
+import type { TerminalPlaces } from "@/lib/terminal-places"
 import { cn } from "@/lib/utils"
 import type { TerminalInfo } from "@/lib/views"
 
@@ -27,7 +26,7 @@ export function TerminalDrawer({
   onNew,
   onHide,
   places,
-  onRequestFolders,
+  onAsk,
 }: {
   open: boolean
   terminals: TerminalInfo[]
@@ -36,13 +35,13 @@ export function TerminalDrawer({
   onSelect: (id: string) => void
   /** Ends its shell. */
   onClose: (id: string) => void
-  /** Without a place: in `places.start`. */
-  onNew: (place?: TerminalPlace) => void
+  /** In the main folder. */
+  onNew: () => void
   onHide: () => void
   /** Where a new terminal can start; null until the server has sent the session's folders. */
   places: TerminalPlaces | null
-  /** Asks for the folders again: a branch may have changed, or a repository been cloned. */
-  onRequestFolders: () => void
+  /** Opens the menu that asks for the folder, at the "+" (TerminalMenu). */
+  onAsk: (at: DOMRect) => void
 }) {
   // The chosen tab stays in view, also when the row gets narrower: with many of them it scrolls.
   const tabs = useRef<HTMLUListElement>(null)
@@ -55,9 +54,6 @@ export function TerminalDrawer({
     observer.observe(row)
     return () => observer.disconnect()
   }, [open, active])
-  // The menu stays where it opened: the tab a pick adds moves the "+" while the menu fades out.
-  const plus = useRef<HTMLButtonElement>(null)
-  const [menuAt, setMenuAt] = useState<DOMRect | null>(null)
   const choice = places !== null && places.places.length + places.mains.length > 1
   return (
     <section aria-label="Terminals" data-terminals className={cn("flex h-full min-w-0 flex-col", !open && "hidden")}>
@@ -112,20 +108,16 @@ export function TerminalDrawer({
             <PlusIcon className="size-3.5" aria-hidden />
           </button>
         ) : (
-          <DropdownMenu
-            onOpenChange={(opened) => {
-              if (!opened) return
-              setMenuAt(plus.current?.getBoundingClientRect() ?? null)
-              onRequestFolders()
-            }}
+          <button
+            type="button"
+            aria-label="New terminal"
+            aria-haspopup="dialog"
+            title="New terminal"
+            onClick={(event) => onAsk(event.currentTarget.getBoundingClientRect())}
+            className={iconButton}
           >
-            <DropdownMenuTrigger ref={plus} aria-label="New terminal" title="New terminal" className={cn(iconButton, "aria-expanded:bg-muted aria-expanded:text-foreground")}>
-              <PlusIcon className="size-3.5" aria-hidden />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent anchor={menuAt ? { getBoundingClientRect: () => menuAt } : undefined} className="w-auto max-w-md min-w-64">
-              <PlaceItems places={places} onPick={onNew} />
-            </DropdownMenuContent>
-          </DropdownMenu>
+            <PlusIcon className="size-3.5" aria-hidden />
+          </button>
         )}
         <button
           type="button"

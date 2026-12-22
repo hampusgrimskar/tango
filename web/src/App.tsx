@@ -34,7 +34,7 @@ import { SessionSidebar, yourTurn } from "@/components/session-sidebar"
 import { SubagentPanel } from "@/components/subagent-panel"
 import { ToolGroup } from "@/components/tool-group"
 import { terminalPlaces, type TerminalPlace } from "@/lib/terminal-places"
-import { FirstTerminalMenu } from "@/components/terminal-menu"
+import { TerminalMenu } from "@/components/terminal-menu"
 import { TerminalDrawer } from "@/components/terminal-drawer"
 import { ThinkingIndicator } from "@/components/thinking-indicator"
 import { Button } from "@/components/ui/button"
@@ -358,18 +358,22 @@ export function App() {
   useEffect(() => {
     if (waitingPlace) updateViews((v) => startTerminals(v, waitingPlace))
   }, [waitingPlace, updateViews])
-  // The first terminal of a session asks for its folder, if there are several (FirstTerminalMenu).
-  // Asked before the server has sent the folders: once they are there, if the session is still on screen.
-  const [firstTerminal, setFirstTerminal] = useState<{ session: string; at: DOMRect | null } | null>(null)
-  const askingFirst = firstTerminal?.session === sessionKey
+  // Where a new terminal starts is asked for a session's first one and by the "+", if there is a
+  // choice (TerminalMenu). Asked before the server has sent the folders, it shows once they are
+  // there, if the session is still on screen.
+  const [terminalMenu, setTerminalMenu] = useState<{ session: string; at: DOMRect | null; first: boolean } | null>(null)
+  const askingPlace = terminalMenu?.session === sessionKey
+  const askPlace = (at: DOMRect | null, first: boolean) => {
+    // The button or the shortcut again closes it.
+    if (askingPlace) return setTerminalMenu(null)
+    // A branch may have changed, or a repository been cloned.
+    agent.requestProjectFolders()
+    setTerminalMenu({ session: sessionKey, at, first })
+  }
   /** `at`: the button clicked; none for the shortcut. */
   const toggleTerminals = (at: DOMRect | null = null) => {
-    if (views.terminals.length === 0) {
-      if (askingFirst) return setFirstTerminal(null)
-      if (terminalFolders && terminalFolders.places.length < 2) return newTerminal()
-      agent.requestProjectFolders()
-      setFirstTerminal({ session: sessionKey, at })
-    } else updateViews((v) => ({ ...v, drawer: !v.drawer }))
+    if (askingPlace || views.terminals.length === 0) askPlace(at, true)
+    else updateViews((v) => ({ ...v, drawer: !v.drawer }))
   }
   const openDiff = (diff: DiffSource) => setViewer({ kind: "diff", diff })
   const openFile = (path: string) => setViewer({ kind: "file", path })
@@ -1142,10 +1146,10 @@ export function App() {
             active={views.terminal}
             onSelect={(id) => updateViews((v) => ({ ...v, terminal: id }))}
             onClose={(id) => updateViews((v) => removeTerminal(v, id))}
-            onNew={newTerminal}
+            onNew={() => newTerminal()}
             onHide={() => updateViews((v) => ({ ...v, drawer: false }))}
             places={terminalFolders}
-            onRequestFolders={agent.requestProjectFolders}
+            onAsk={(at) => askPlace(at, false)}
           />
         </div>
       </div>
@@ -1284,15 +1288,17 @@ export function App() {
       <TitleBarEnd terminal={{ open: views.drawer, onToggle: toggleTerminals }} sidePanelOpen={sidePanelOpen}>
         <SideViewButtons views={sideViews} open={sidePanelOpen ? sideView : null} onToggle={togglePanel} />
       </TitleBarEnd>
-      {askingFirst && terminalFolders && (
-        <FirstTerminalMenu
-          at={firstTerminal.at}
+      {askingPlace && terminalFolders && (
+        <TerminalMenu
+          at={terminalMenu.at}
+          align={terminalMenu.first ? "end" : "start"}
+          skip={terminalMenu.first}
           places={terminalFolders}
           onPick={(place) => {
-            setFirstTerminal(null)
+            setTerminalMenu(null)
             newTerminal(place)
           }}
-          onClose={() => setFirstTerminal(null)}
+          onClose={() => setTerminalMenu(null)}
         />
       )}
       <SearchPalette

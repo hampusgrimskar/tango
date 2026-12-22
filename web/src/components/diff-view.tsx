@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type RefObject } from "react"
 import {
   ChevronDownIcon,
   ChevronUpIcon,
-  Columns2Icon,
+  GitCompareIcon,
   Rows2Icon,
   UnfoldVerticalIcon,
   WrapTextIcon,
@@ -566,7 +566,7 @@ export function SideBySideToggle({
       onClick={() => onChange(!split)}
       className="flex shrink-0 items-center rounded p-0.5 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:text-foreground"
     >
-      {split ? <Rows2Icon className="size-3.5" aria-hidden /> : <Columns2Icon className="size-3.5" aria-hidden />}
+      {split ? <Rows2Icon className="size-3.5" aria-hidden /> : <GitCompareIcon className="size-3.5" aria-hidden />}
       <span className="sr-only">Side by side</span>
     </button>
   )

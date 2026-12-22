@@ -26,7 +26,6 @@ import { FilesPanel, type TreeRoot } from "@/components/files-panel"
 import type { RightPanel } from "@/components/right-bar"
 import { SidePanel, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
 import { TAB_DRAG_TYPE, TabBar, type TabItem } from "@/components/tab-bar"
-import { TangoSpinner } from "@/components/tango-spinner"
 import { subagentTitle } from "@/components/subagent-card"
 import { CHAT, closeTab, evenSplit, focusPane, hideTab, layoutBoxes, keepTab, moveTab, newTabs, openKeptTab, openTab, previewTab, diffTab, fileTab, paneIds, paneOf, resizeSplit, showTab, splitTab, subagentTab, terminalTab, type DiffSource, type Divider, type Rect, type Side, type Tab, type TabsState } from "@/lib/tabs"
 import { blockPicker, emptySelection, signatureOf, type CommitSelection } from "@/lib/commit-selection"
@@ -1001,7 +1000,7 @@ export function App() {
             {/* While an opened history replays out of sight. */}
             {settling && !panelOpen && (
               <div role="status" className="pointer-events-none absolute inset-x-0 top-1/3 flex items-center justify-center gap-2 text-muted-foreground">
-                <TangoSpinner aria-hidden />
+                <Spinner className="text-tg-accent motion-reduce:animate-none" aria-hidden />
                 <span className="shimmer motion-reduce:shimmer-none">Opening…</span>
               </div>
             )}

@@ -33,6 +33,12 @@ its change in context above Allow/Deny. The prompt box has a `/` command menu, `
 
 ## In progress
 
+**New logo "Embrace"** (user, 2026-12-22; branch `tango/ea1d38`, not committed)
+- Done so far: the user chose Embrace (two interlocked t's) in vermilion and ink with a white app icon. It is in `web/src/components/logo.tsx`, the favicons, web and desktop icons and the README header; `scripts/brand-icons.mjs` builds all icons from `brand/kit-embrace/`. Tokens: `--tg-brand-vermilion`, `--tg-brand-ink`, `--tg-brand-tile`. Verified: build, lint, typecheck, screenshots of the empty conversation in light and dark. Not seen live: the desktop icon in the dock.
+- Then (user): the logo is no longer a spinner (`tango-spinner.tsx` is gone, "Thinking…" and "Opening…" use the plain `Spinner`), and Light and Dark (with their Rounded versions) have new colours in `web/src/index.css`. The other 18 themes compute to the same token values as before (compared in Chromium).
+- Then (user): the prompt box border is grey while typing in Dark (`--tg-focus`), and the desktop app passes its theme to `nativeTheme.themeSource` (`set-appearance`), because macOS in light mode drew a bright line along the top of the dark window.
+- Next step: the user approves the look; then commit, open a PR, and decide whether `brand/kit-alternatives/` (four rejected ideas) and the old kits stay.
+
 **Tool-call group redesign** (user, 2026-12-21). Branch not committed yet.
 - Done: one summary line in every state (`components/tool-group.tsx`): "Working · 1m 24s · counts" with the teal spinner, "Waiting for you" with the amber dot, "Worked for 2m 10s · counts", "Stopped after 48s" with a red X; a 1 s clock (`lib/use-now.ts`, wall-clock from the first call, frozen when it ends; tool entries now carry `started` / `ended`); the latest 3 steps under it while it runs (current step with live time, a slow step named in the line after 30 s); opened: all steps, thoughts behind "Show thinking (n)", consecutive edits of one file merged, durations from 5 s, "Approved by you" / "Denied by you" badges and no shield, red icon with the error's first line for failed steps; step kind in `text-faint`, sans, mono only for paths and commands (`tool-call-entry.tsx`); polite live region for state changes only; still dot under reduced motion (`components/running-icon.tsx`). Checked with a temporary page of made-up groups (removed) in light and dark: running, fresh step, waiting, finished, expanded, stopped, replayed. Typecheck and lint clean.
 - Not checked: a real long agent run (no layout jump on finish, a real approval inside a group, Kiro and Claude Code titles in the "Search" rows), the subagent panel, reduced motion, a screen reader.
@@ -299,6 +305,10 @@ E. **Debugging API and skill** (user, 2026-12-20): an API in Tango for debugging
 
 ## Decisions
 
+- **Light is white and black, Dark is near-black with white accents** (user, 2026-12-22): replaces the petrol teal accent in Light, Dark and their Rounded versions. Heaven, Abyss and Deep Space stay as they are for now (user). In Dark the chat is the darkest area (#060607) and the sidebar, title bar, status bar and side panel are #0E0E10 (user chose the subtler step over #141416). Hues are left for statuses (amber, red, green, blue) and logos. In the sessions list "Done" is blue (`--tg-done`; the other themes use their accent) and waiting stays amber (user, 2026-12-22). Where older entries say "teal" for these two themes, read "accent".
+- **System, the default theme, is Rounded Light and Rounded Dark** (user, 2026-12-22): it was Tango Heaven and Tango Abyss, which stay in the list. A stored theme is not changed.
+- **The logo is not a spinner** (user, 2026-12-22): every wait uses the plain `Spinner`. Replaces "Brand spinner only for agent work".
+- **Logo is Embrace, vermilion, white app icon** (user, 2026-12-22): replaces the teal and amber arcs. The dock and favicon attention dot stays amber.
 - **Worktrees per session** (user, 2026-12-21, after comparing with T3 Code): opt-in with a toggle at session start, made by Tango before the agent starts, not by the agent through an API and skill (the agent's folder cannot change mid-session in ACP, and an agent that forgets edits the main checkout), and not for every session (questions need none; each worktree needs its own install). In `<projects folder>/_worktrees`, so older projects whose root is a repo work too. Nothing runs after creation in v1. Removed on archive when clean and pushed or merged, made again when the session opens, never by force; no empty start commit (the base sha is stored instead).
 
 - **Tango keeps each session's settings and the agent follows them** (user, 2026-12-21): model,

@@ -172,7 +172,7 @@ function GeneralSettings({ notifications }: { notifications: NotificationSetting
       : "When a reply is done or needs your answer while the window is not in front."
   return (
     <div className="flex flex-col gap-4">
-      <Row name="Theme" description="System follows the light or dark setting of your computer: Tango Heaven or Tango Abyss. Press D to switch.">
+      <Row name="Theme" description="System follows the light or dark setting of your computer: Rounded Light or Rounded Dark. Press D to switch.">
         <ChoiceSelect
           label="Theme"
           choices={THEMES}

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { cpSync, existsSync, statSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from "electron"
 import { loadOrCreateToken, copyOldDataDir, startServer, type RunningServer } from "@tango/server"
 
 // Set by `npm run dev:desktop` so the window uses Vite's dev server (hot reload).
@@ -74,7 +74,7 @@ async function startAppServer(token: string) {
 function iconPath() {
   return path.resolve(import.meta.dirname, "../assets/icon.png")
 }
-// The same icon with the amber "needs you" dot (brand/kit-teal-amber; scripts/brand-icons.mjs made it).
+// The same icon with the amber "needs you" dot (brand/kit-embrace; scripts/brand-icons.mjs made it).
 function attentionIconPath() {
   return path.resolve(import.meta.dirname, "../assets/icon-attention.png")
 }
@@ -183,6 +183,10 @@ app.whenReady().then(async () => {
     const { color, symbolColor } = (colors ?? {}) as Record<string, unknown>
     if (!win || process.platform === "darwin" || typeof color !== "string" || typeof symbolColor !== "string") return
     win.setTitleBarOverlay({ color, symbolColor, height: TITLE_BAR_HEIGHT })
+  })
+  // The app's theme can differ from the system's: the window's edge, menus and dialogs follow the app.
+  ipcMain.on("set-appearance", (_event, appearance: unknown) => {
+    if (appearance === "light" || appearance === "dark" || appearance === "system") nativeTheme.themeSource = appearance
   })
   // Sessions waiting for the user: the dock icon gets the amber dot (macOS); elsewhere a badge
   // count where the desktop shows one (Unity launchers).

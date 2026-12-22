@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/kit-teal-amber/icons/github/readme-header-dark.png">
-  <img alt="Tango" src="brand/kit-teal-amber/icons/github/readme-header-light.png" width="640">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/kit-embrace/readme-header-dark.png">
+  <img alt="Tango" src="brand/kit-embrace/readme-header-light.png" width="640">
 </picture>
 
 # Tango
@@ -55,7 +55,7 @@ to `~/.tango` when `~/.tango` does not exist yet; the old folder stays. The new 
 the old one, so remove MyCode yourself: `sudo apt remove my-code` on Linux, or drag MyCode from
 Applications to the Trash on macOS.
 
-The logos and icons come from the teal and amber brand kit in `brand/kit-teal-amber/` (see its README); the UI colours are the tokens in `web/src/index.css`.
+The logos and icons come from the Embrace brand kit in `brand/kit-embrace/` (see its README); the UI colours are the tokens in `web/src/index.css`.
 
 ## Access token
 

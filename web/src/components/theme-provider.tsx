@@ -82,10 +82,11 @@ export function ThemeProvider({
   const setTheme = React.useCallback((nextTheme: Theme) => setSetting("theme", nextTheme), [])
 
   const applyTheme = React.useCallback(
-    (nextTheme: Theme) => {
+    (chosenTheme: Theme) => {
       const root = document.documentElement
-      const resolvedTheme =
-        nextTheme === "system" ? getSystemTheme() : baseOf(nextTheme)
+      // "System" (also the first launch, with no theme stored) is Rounded Light or Rounded Dark.
+      const nextTheme = chosenTheme === "system" ? (`rounded-${getSystemTheme()}` as const) : chosenTheme
+      const resolvedTheme = baseOf(nextTheme)
       const restoreTransitions = disableTransitionOnChange
         ? disableTransitionsTemporarily()
         : null
@@ -95,13 +96,7 @@ export function ThemeProvider({
       root.classList.toggle("islands", nextTheme.startsWith("rounded-"))
       root.classList.toggle("darcula", nextTheme.endsWith("darcula"))
       // An extra theme (lib/themes.ts): `themed` derives the tokens, `theme-<id>` has the palette.
-      // "System" (also the first launch, with no theme stored) is Tango Heaven by day and Tango Abyss by night.
-      const extraId =
-        nextTheme === "system"
-          ? resolvedTheme === "dark"
-            ? "tango-abyss"
-            : "tango-heaven"
-          : extraTheme(nextTheme)?.id
+      const extraId = extraTheme(nextTheme)?.id
       for (const name of [...root.classList]) if (name.startsWith("theme-")) root.classList.remove(name)
       root.classList.toggle("themed", extraId !== undefined)
       if (extraId) root.classList.add(`theme-${extraId}`)
@@ -115,6 +110,8 @@ export function ThemeProvider({
 
   React.useEffect(() => {
     applyTheme(theme)
+    // Desktop app: without this macOS draws a light window's bright top edge around a dark theme.
+    window.tangoDesktop?.setAppearance?.(theme === "system" ? "system" : baseOf(theme))
 
     if (theme !== "system") {
       return undefined
@@ -160,8 +157,8 @@ export function ThemeProvider({
           : currentTheme === "light"
             ? "dark"
             : getSystemTheme() === "dark"
-              ? "light"
-              : "dark"
+              ? "rounded-light"
+              : "rounded-dark"
       setSetting("theme", nextTheme)
     }
 

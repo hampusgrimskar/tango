@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld("tangoDesktop", {
   /** Windows and Linux: the colours of the window buttons drawn over the page's title bar. */
   setTitleBarColors: (colors: { color: string; symbolColor: string }): void =>
     ipcRenderer.send("set-title-bar-colors", colors),
+  /** The theme's light or dark side, or "system": macOS draws the window's edge and menus to match. */
+  setAppearance: (appearance: "light" | "dark" | "system"): void => ipcRenderer.send("set-appearance", appearance),
   /** How many sessions wait for the user (the dock icon's amber dot). */
   setAttention: (count: number): void => ipcRenderer.send("set-attention", count),
 })

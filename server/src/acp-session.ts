@@ -537,6 +537,48 @@ function applySubagentUpdate(info: SubagentInfo, update: acp.SubagentUpdate) {
   }
 }
 
+/**
+ * Kiro's marks on an update (`_meta.kiro`, Kiro CLI 3.10): Kiro has no ACP subagents. It starts one
+ * with a tool call of kind "agent-subtask" on the session itself (`isCall`), and the subagent's own
+ * work (tool calls, permission requests, text) comes on the session too; all carry the
+ * subagent's `agentSubtaskId`.
+ */
+function kiroSubtaskOf(meta: unknown): { id: string; isCall: boolean } | null {
+  const kiro = (meta as { kiro?: { kind?: unknown; agentSubtaskId?: unknown } } | null | undefined)?.kiro
+  if (typeof kiro?.agentSubtaskId !== "string") return null
+  return { id: kiro.agentSubtaskId, isCall: kiro.kind === "agent-subtask" }
+}
+
+/** Applies Kiro's tool call that runs a subagent (see kiroSubtaskOf) to the subagent. */
+function applyKiroSubtask(info: SubagentInfo, call: acp.ToolCallUpdate) {
+  const input = call.rawInput as { name?: unknown; prompt?: unknown; explanation?: unknown } | null | undefined
+  // The agent config it runs, e.g. "general-task-execution"; the parent's reason for it.
+  if (typeof input?.name === "string") info.description = input.name
+  if (typeof input?.explanation === "string" && input.explanation.trim()) info.title = input.explanation.trim()
+  if (typeof input?.prompt === "string") info.task = input.prompt
+  const output = (): string | null => {
+    const raw = call.rawOutput as unknown
+    if (typeof raw === "string") return raw
+    const message = (raw as { message?: unknown } | null | undefined)?.message
+    if (typeof message === "string") return message
+    const text = (call.content ?? []).map((c) => (c.type === "content" ? blocksText([c.content]) : "")).join("")
+    return text || null
+  }
+  if (call.status === "pending" || call.status === "in_progress") {
+    info.state = "running"
+    info.stopReason = null
+    info.error = null
+  } else if (call.status === "completed") {
+    info.state = "idle"
+    info.stopReason = "end_turn"
+    info.result = output()
+  } else if (call.status === "failed") {
+    info.state = "idle"
+    info.stopReason = "error"
+    info.error = output() ?? "The subagent failed."
+  }
+}
+
 const choice = (id: string, name: string, description?: string | null): Choice =>
   description ? { id, name, description } : { id, name }
 
@@ -996,9 +1038,42 @@ export class AgentSession {
       owns: (id) => subagents.has(id),
       update: (params) => {
         const { update } = params
-        // Updates of a subagent come with its own session id; those of an unknown session are
-        // dropped (they would mix into the conversation or change the session's settings).
-        const child = subagents.get(params.sessionId)
+        // A Kiro subagent: its tool call is shown as the subagent, not as a tool call.
+        const kiroTask = kiroSubtaskOf((update as { _meta?: unknown })._meta)
+        if (
+          kiroTask?.isCall &&
+          (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") &&
+          (rootId === undefined || params.sessionId === rootId)
+        ) {
+          turns.output(`t:${update.toolCallId}`)
+          const { sessionUpdate: _, ...change } = update
+          const previous = toolCalls.get(change.toolCallId)
+          const call = { ...previous, ...change, _meta: mergeMeta(previous?._meta, change._meta) }
+          toolCalls.set(call.toolCallId, call)
+          let info = subagents.get(kiroTask.id)
+          if (!info) {
+            info = {
+              id: kiroTask.id,
+              parent: null,
+              title: null,
+              description: null,
+              state: null,
+              stopReason: null,
+              error: null,
+              canCancel: false,
+              task: null,
+              result: null,
+            }
+            subagents.set(info.id, info)
+          }
+          applyKiroSubtask(info, call)
+          onEvent({ type: "subagent", info: { ...info } })
+          return
+        }
+        // Updates of a subagent come with its own session id (Kiro: tagged with its id); those of
+        // an unknown session are dropped (they would mix into the conversation or change the
+        // session's settings).
+        const child = subagents.get(params.sessionId) ?? (kiroTask ? subagents.get(kiroTask.id) : undefined)
         if (!child && rootId !== undefined && params.sessionId !== rootId) return
         const tag = child ? { subagent: child.id } : {}
         // The session's own conversation: its turns, and where it can be forked.
@@ -1203,6 +1278,8 @@ export class AgentSession {
         const input = call.rawInput as { command?: unknown } | null | undefined
         // The agent's own diff is empty (Kiro) or only a few lines (Claude Code) at this point.
         const proposal = await proposeChange(call, cwd)
+        // Kiro asks for its subagents on the session itself; their tool call names them.
+        const kiroTask = kiroSubtaskOf(toolCalls.get(params.toolCall.toolCallId)?._meta)
         const optionId = await askPermission(
           {
             toolCallId: call.toolCallId,
@@ -1214,7 +1291,11 @@ export class AgentSession {
             proposal,
             options: params.options.map((o) => ({ id: o.optionId, name: o.name, kind: o.kind })),
             mcpServer: mcpServerOf(call._meta),
-            subagent: subagents.has(params.sessionId) ? params.sessionId : null,
+            subagent: subagents.has(params.sessionId)
+              ? params.sessionId
+              : kiroTask && subagents.has(kiroTask.id)
+                ? kiroTask.id
+                : null,
           },
           signal
         )

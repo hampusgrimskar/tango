@@ -810,6 +810,44 @@ describe("agent socket", () => {
     c.socket.close()
   })
 
+  test("a Kiro subagent (an agent-subtask tool call) is shown as a subagent with its work", async () => {
+    const c = await open(server)
+    c.prompt("kiro-subagent")
+    const request = await c.until((m) => m.type === "permission_request")
+    assert.deepEqual([request.subagent, request.command], ["task-1", "wc -l notes.txt"])
+    c.socket.send(JSON.stringify({ type: "permission_response", id: request.id, optionId: "accept" }))
+    await c.until((m) => m.type === "turn_end")
+    const states = c.messages.filter((m) => m.type === "subagent")
+    assert.deepEqual(states[0], {
+      type: "subagent",
+      id: "task-1",
+      parent: null,
+      title: "Count the lines",
+      description: "general-task-execution",
+      state: "running",
+      stopReason: null,
+      error: null,
+      canCancel: false,
+      task: "Count the lines in notes.txt.",
+      result: null,
+    })
+    const last = states.at(-1)
+    assert.deepEqual([last.state, last.stopReason, last.result], ["idle", "end_turn", "notes.txt has 3 lines."])
+    // The subagent's tool call is not one of the conversation's; its own work carries its id.
+    const calls = c.messages.filter((m) => m.type === "tool_call")
+    assert.deepEqual(
+      calls.map((m) => [m.title, m.status, m.subagent]),
+      [
+        ["wc -l notes.txt", "pending", "task-1"],
+        ["wc -l notes.txt", "completed", "task-1"],
+      ]
+    )
+    const childText = c.messages.filter((m) => m.type === "agent_text" && m.subagent === "task-1")
+    assert.deepEqual(childText.map((m) => m.text), ["3 lines (accept)"])
+    assert.equal(textOf(c.messages.filter((m) => !m.subagent)), "The helper counted 3.")
+    c.socket.close()
+  })
+
   test("cancel_subagent stops only that subagent; the reply goes on", async () => {
     const c = await open(server)
     c.prompt("subagent-slow")

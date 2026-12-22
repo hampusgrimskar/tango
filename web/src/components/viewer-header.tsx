@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, Maximize2Icon, MessageSquareIcon, XIcon } from "lucide-react"
+import { Columns2Icon, XIcon } from "lucide-react"
 import { useContext, type ReactNode } from "react"
 
 import { HeaderRow } from "@/components/title-bar"
@@ -15,29 +15,31 @@ export function ViewerHeader({ children, tools }: { children: ReactNode; tools?:
     <HeaderRow start={start} end={end}>
       <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
       <div className="no-drag flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-        {tools && <div className="mr-1 flex items-center gap-1.5">{tools}</div>}
+        {tools && <div className="flex items-center gap-1.5">{tools}</div>}
+        {tools && <span aria-hidden className="mx-1 h-4 w-px bg-border" />}
         {onBeside && (
           <Button
             variant="ghost"
-            size="sm"
-            aria-label={beside ? "Full width" : "Side by side with the chat"}
-            title={beside ? "Full width, in place of the chat" : "Show it side by side with the chat"}
+            size="icon-sm"
+            aria-label="Split view with the chat"
+            aria-pressed={beside}
+            title={beside ? "Full width, in place of the chat" : "Split view with the chat"}
             onClick={onBeside}
+            className="aria-pressed:bg-tg-row-active aria-pressed:text-foreground"
           >
-            {beside ? <Maximize2Icon aria-hidden /> : <MessageSquareIcon aria-hidden />}
-            <span className="hidden @lg:inline">{beside ? "Full width" : "Side by side"}</span>
+            <Columns2Icon aria-hidden />
           </Button>
         )}
         <Button
           variant="ghost"
-          size="sm"
-          aria-label={beside ? "Close" : waiting ? "Back to chat, the agent waits for your answer" : "Back to chat"}
-          title={beside ? "Close (Esc)" : waiting ? "The agent waits for your answer (Esc)" : "Back to chat (Esc)"}
+          size="icon-sm"
+          aria-label={!beside && waiting ? "Close, the agent waits for your answer" : "Close"}
+          title={beside ? "Close (Esc)" : waiting ? "Back to chat: the agent waits for your answer (Esc)" : "Close and go back to the chat (Esc)"}
           onClick={onClose}
+          className="relative"
         >
-          {beside ? <XIcon aria-hidden /> : <ArrowLeftIcon aria-hidden />}
-          {!beside && <span className="hidden @lg:inline">Back to chat</span>}
-          {!beside && waiting && <span aria-hidden className="size-1.5 rounded-full bg-tg-attention" />}
+          <XIcon aria-hidden />
+          {!beside && waiting && <span aria-hidden className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-tg-attention" />}
         </Button>
       </div>
     </HeaderRow>

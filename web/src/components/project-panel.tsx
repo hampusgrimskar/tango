@@ -49,7 +49,7 @@ function IconAction({
 /**
  * The side panel's Project view: the project's folder and the folders linked to it, with the
  * repositories under them. A linked folder can be removed (nothing is deleted) and more added;
- * every row opens a terminal there.
+ * every row opens a terminal there, except the folder Tango made for the project.
  */
 export function ProjectPanel({
   project,
@@ -114,9 +114,14 @@ export function ProjectPanel({
                     </span>
                   )}
                 </span>
-                <IconAction label={`Open ${name} in terminal`} hint="Open in terminal" onClick={() => onTerminal(entry)}>
-                  <SquareTerminalIcon />
-                </IconAction>
+                {project?.own && entry.folder === project.root ? (
+                  // Tango made it for its own files: not a place for the user to work.
+                  <span className="size-6 shrink-0" aria-hidden />
+                ) : (
+                  <IconAction label={`Open ${name} in terminal`} hint="Open in terminal" onClick={() => onTerminal(entry)}>
+                    <SquareTerminalIcon />
+                  </IconAction>
+                )}
                 {linked ? (
                   <IconAction
                     label={`Unlink ${name}`}

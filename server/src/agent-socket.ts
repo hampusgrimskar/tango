@@ -326,9 +326,11 @@ import {
  *   { type: "commit_diff", hash, path, text, binary, partial }   answer to get_commit_diff, like
  *                                              "diff"; or { hash, path, error }
  *   { type: "cwd", path }                      the directory changed; the session restarts there
- *   { type: "project_folders", folder, entries: [{ folder, path, nested, repo, branch, worktree }] }
+ *   { type: "project_folders", folder, entries: [{ folder, path, nested, repo, branch, worktree, main }] }
  *                                              folder = the listed folder, path = where it is for this
- *                                              session (its worktree), nested = a repository under it
+ *                                              session (its worktree), nested = a repository under it,
+ *                                              main = { branch } of the folder itself when path is
+ *                                              the session's worktree of it, else null
  *   { type: "repos", repos, selected, folderRepo }   the repositories of the conversation: the folder's
  *                                              own, those in the folders one or two levels under
  *                                              it, and those its agent changed files in
@@ -1237,8 +1239,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     const folder = cwd
     const tree = view?.worktree
     const describe = async (listed: string, dir: string, nested: boolean) => {
-      const place = await gitPlace(dir)
-      return { folder: listed, path: dir, nested, repo: place !== null, branch: place?.branch ?? null, worktree: place?.worktree ?? false }
+      const [place, original] = await Promise.all([gitPlace(dir), dir !== listed && !nested ? gitPlace(listed) : null])
+      return { folder: listed, path: dir, nested, repo: place !== null, branch: place?.branch ?? null, worktree: place?.worktree ?? false, main: original && { branch: original.branch } }
     }
     const folders = [folder, ...(await projectFolders(folder))]
     const groups = await Promise.all(

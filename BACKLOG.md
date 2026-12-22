@@ -13,17 +13,17 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-**Side panel icons always in the top right, and a folder menu for new terminals** (user, 2026-12-22; branch tango/2eca90)
+**Side panel icons always in the top right, and terminals named after their folder** (user, 2026-12-22; branch tango/2eca90)
 - Done so far: the side panel's views are icons in the top right corner, there also while the panel
   is closed (`SideViewButtons` in `side-panel.tsx`, placed by `TitleBarEnd`); a click on the open one
   closes the panel. The side panel toggle, the terminal
   toggle and the archive button in the top row are gone.
-- Also done: the first terminal starts in the project's root, or in the first linked folder when
-  Tango made the root (user), in the session's worktree. "+" asks in the terminal when there are
-  several folders (`terminal-folder-menu.tsx`). A terminal's tab shows its folder or repository and
-  its worktree's branch; its chevron restarts the shell in another folder (user).
-  The server sends the folder list ahead, when a session opens or its project changes, so the menu
-  shows at once.
+- Also done, terminals (user's design): a tab shows its folder or repository and its worktree's
+  branch. "+ name" opens the project's root, or its first linked repository when Tango made the root;
+  the chevron beside it lists the other folders and "Main checkouts" (`lib/terminal-places.ts`,
+  `terminal-drawer.tsx`). In a session with worktrees, folders outside them are amber ("shared
+  folder"). The folder Tango made for a project is not offered for terminals (user). The server sends
+  the folder list ahead, when a session opens or its project changes.
 - Checked in the browser with a fake agent and throwaway repositories. Not checked: Electron.
 - Next step: the user reviews and merges the PR.
 

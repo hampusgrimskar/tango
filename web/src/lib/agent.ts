@@ -90,6 +90,8 @@ export interface ProjectFolder {
   branch: string | null
   /** In a linked git worktree. */
   worktree: boolean
+  /** `path` is the session's worktree of `folder`: the branch `folder` itself is on. Else null. */
+  main: { branch: string | null } | null
 }
 
 /** A session started in Tango, of any connector (for the sidebar). */

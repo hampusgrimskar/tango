@@ -1,0 +1,45 @@
+import type { ProjectFolder } from "@/lib/agent"
+
+/** A folder a terminal can start in, as its tab and the menu of the "+" show it. */
+export interface TerminalPlace {
+  path: string
+  name: string
+  repo: boolean
+  /** A repository under the folder before it. */
+  nested: boolean
+  /** After the name in the tab: the worktree's branch, or why it is `shared`. */
+  note: string | null
+  /** The same in the menu, which also has the branch of the other repositories. */
+  detail: string | null
+  /** The session has worktrees, but this folder is not one: other sessions see what changes in it. */
+  shared: boolean
+}
+
+/** The user's home folder: for a project without any folder of the user's own. */
+const HOME: TerminalPlace = { path: "~", name: "Home", repo: false, nested: false, note: null, detail: null, shared: false }
+
+const nameOf = (path: string) => path.split("/").filter(Boolean).pop() || path
+
+/**
+ * Where the terminals of a session can start, from the folders of its project. `hidden`: the folder
+ * Tango made for the project, which holds Tango's own files and is left out.
+ */
+export function terminalPlaces(entries: ProjectFolder[], hidden: string | null) {
+  const listed = entries.filter((e) => e.folder !== hidden)
+  const separate = new Set(listed.filter((e) => e.main).map((e) => e.folder))
+  const places = listed.map((e): TerminalPlace => {
+    const shared = separate.size > 0 && !separate.has(e.folder)
+    const branch = e.repo ? (e.branch ?? "No commit") : null
+    const note = shared ? (e.repo ? "shared" : "shared folder") : e.worktree ? branch : null
+    return { path: e.path, name: nameOf(e.nested ? e.path : e.folder), repo: e.repo, nested: e.nested, note, detail: note ?? branch, shared }
+  })
+  // The repositories the session has worktrees of, where the user has them.
+  const mains = listed.flatMap((e): TerminalPlace[] =>
+    e.main
+      ? [{ path: e.folder, name: nameOf(e.folder), repo: true, nested: false, note: "main checkout", detail: e.main.branch ?? "No commit", shared: true }]
+      : []
+  )
+  // The project's root; without it the first repository linked to the project, else the first folder.
+  const start = (hidden === null ? places[0] : (places.find((p) => p.repo) ?? places[0])) ?? HOME
+  return { places, mains, start }
+}

@@ -15,6 +15,15 @@ export interface TerminalPlace {
   original: boolean
 }
 
+export interface TerminalPlaces {
+  /** The project's folders and repositories, `start` first. */
+  places: TerminalPlace[]
+  /** The repositories the session has worktrees of, where the user has them. */
+  mains: TerminalPlace[]
+  /** The project's main one. */
+  start: TerminalPlace
+}
+
 /** The user's home folder: for a project without any folder of the user's own. */
 const HOME: TerminalPlace = { path: "~", name: "Home", repo: false, nested: false, note: null, detail: null, original: true }
 
@@ -30,7 +39,7 @@ export const ownWorktrees = (entries: ProjectFolder[]) => new Set(entries.filter
  * Where the terminals of a session can start, from the folders of its project. `hidden`: the folder
  * Tango made for the project, which holds Tango's own files and is left out.
  */
-export function terminalPlaces(entries: ProjectFolder[], hidden: string | null) {
+export function terminalPlaces(entries: ProjectFolder[], hidden: string | null): TerminalPlaces {
   const listed = entries.filter((e) => e.folder !== hidden)
   const separate = ownWorktrees(listed)
   const places = listed.map((e): TerminalPlace => {

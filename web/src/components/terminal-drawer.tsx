@@ -1,46 +1,16 @@
-import { ChevronDownIcon, FolderIcon, GitBranchIcon, PlusIcon, XIcon } from "lucide-react"
+import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { MiddleTruncate } from "@/components/middle-truncate"
+import { PlaceIcon, PlaceItems } from "@/components/terminal-menu"
 import { TerminalPanel } from "@/components/terminal-panel"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import type { TerminalPlace } from "@/lib/terminal-places"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import type { TerminalPlace, TerminalPlaces } from "@/lib/terminal-places"
 import { cn } from "@/lib/utils"
 import type { TerminalInfo } from "@/lib/views"
 
 const iconButton =
   "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-
-/** A repository or a folder; amber when it is not a worktree Tango made for the session. */
-function PlaceIcon({ place }: { place: TerminalPlace }) {
-  const Icon = place.repo ? GitBranchIcon : FolderIcon
-  return <Icon className={cn("size-3.5 shrink-0", place.original ? "text-tg-attention-text!" : "text-muted-foreground")} aria-hidden />
-}
-
-function PlaceItem({ place, onOpen }: { place: TerminalPlace; onOpen: (place: TerminalPlace) => void }) {
-  return (
-    <DropdownMenuItem title={place.path} onClick={() => onOpen(place)} className={cn("gap-2", place.nested && "pl-5")}>
-      <PlaceIcon place={place} />
-      <MiddleTruncate text={place.name} />
-      {place.detail && (
-        <span className={cn("ml-auto max-w-48 shrink-0 truncate pl-6 text-xs", place.original ? "text-tg-attention-text!" : "text-muted-foreground")}>
-          {place.detail}
-        </span>
-      )}
-    </DropdownMenuItem>
-  )
-}
 
 /**
  * The terminals under the chat: a row with a tab per terminal of the open session, named after its
@@ -70,7 +40,7 @@ export function TerminalDrawer({
   onNew: (place?: TerminalPlace) => void
   onHide: () => void
   /** Where a new terminal can start; null until the server has sent the session's folders. */
-  places: { places: TerminalPlace[]; mains: TerminalPlace[]; start: TerminalPlace } | null
+  places: TerminalPlaces | null
   /** Asks for the folders again: a branch may have changed, or a repository been cloned. */
   onRequestFolders: () => void
 }) {
@@ -153,25 +123,7 @@ export function TerminalDrawer({
               <PlusIcon className="size-3.5" aria-hidden />
             </DropdownMenuTrigger>
             <DropdownMenuContent anchor={menuAt ? { getBoundingClientRect: () => menuAt } : undefined} className="w-auto max-w-md min-w-64">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>Open terminal in</DropdownMenuLabel>
-                {places.places.map((place) => (
-                  <PlaceItem key={place.path} place={place} onOpen={onNew} />
-                ))}
-              </DropdownMenuGroup>
-              {places.mains.length > 0 && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger>Main checkouts</DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="max-w-md min-w-56">
-                      {places.mains.map((place) => (
-                        <PlaceItem key={place.path} place={place} onOpen={onNew} />
-                      ))}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                </>
-              )}
+              <PlaceItems places={places} onPick={onNew} />
             </DropdownMenuContent>
           </DropdownMenu>
         )}

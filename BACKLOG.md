@@ -19,8 +19,10 @@ things a browser cannot: starting agent processes, file access, streaming output
   closes the panel. The side panel toggle and the archive
   button in the top row are gone; the terminal toggle stays (user).
 - Also done, terminals (user's design): a tab shows its folder or repository and its worktree's
-  branch. The first terminal opens in the project's root, or its first linked repository when Tango made the
-  root; "+" lists all folders, that one first, and "Main checkouts" (`lib/terminal-places.ts`,
+  branch. The first terminal of a session asks where, under the terminal button or in the middle of
+  the window for the shortcut (`terminal-menu.tsx`, user); with one folder it opens at once. The
+  main folder comes first: the project's root, or its first linked repository when Tango made the
+  root. "+" has the same list, with "Main checkouts" (`lib/terminal-places.ts`,
   `terminal-drawer.tsx`). Grey is a worktree Tango made for the
   session, amber is everything else, also in the Project tab (user); a fork shares its worktrees and
   stays grey (user). In a session with worktrees amber tabs also say so ("shared folder").

@@ -34,6 +34,7 @@ import { SessionSidebar, yourTurn } from "@/components/session-sidebar"
 import { SubagentPanel } from "@/components/subagent-panel"
 import { ToolGroup } from "@/components/tool-group"
 import { terminalPlaces, type TerminalPlace } from "@/lib/terminal-places"
+import { FirstTerminalMenu } from "@/components/terminal-menu"
 import { TerminalDrawer } from "@/components/terminal-drawer"
 import { ThinkingIndicator } from "@/components/thinking-indicator"
 import { Button } from "@/components/ui/button"
@@ -357,9 +358,18 @@ export function App() {
   useEffect(() => {
     if (waitingPlace) updateViews((v) => startTerminals(v, waitingPlace))
   }, [waitingPlace, updateViews])
-  const toggleTerminals = () => {
-    if (views.terminals.length === 0) newTerminal()
-    else updateViews((v) => ({ ...v, drawer: !v.drawer }))
+  // The first terminal of a session asks for its folder, if there are several (FirstTerminalMenu).
+  // Asked before the server has sent the folders: once they are there, if the session is still on screen.
+  const [firstTerminal, setFirstTerminal] = useState<{ session: string; at: DOMRect | null } | null>(null)
+  const askingFirst = firstTerminal?.session === sessionKey
+  /** `at`: the button clicked; none for the shortcut. */
+  const toggleTerminals = (at: DOMRect | null = null) => {
+    if (views.terminals.length === 0) {
+      if (askingFirst) return setFirstTerminal(null)
+      if (terminalFolders && terminalFolders.places.length < 2) return newTerminal()
+      agent.requestProjectFolders()
+      setFirstTerminal({ session: sessionKey, at })
+    } else updateViews((v) => ({ ...v, drawer: !v.drawer }))
   }
   const openDiff = (diff: DiffSource) => setViewer({ kind: "diff", diff })
   const openFile = (path: string) => setViewer({ kind: "file", path })
@@ -1274,6 +1284,17 @@ export function App() {
       <TitleBarEnd terminal={{ open: views.drawer, onToggle: toggleTerminals }} sidePanelOpen={sidePanelOpen}>
         <SideViewButtons views={sideViews} open={sidePanelOpen ? sideView : null} onToggle={togglePanel} />
       </TitleBarEnd>
+      {askingFirst && terminalFolders && (
+        <FirstTerminalMenu
+          at={firstTerminal.at}
+          places={terminalFolders}
+          onPick={(place) => {
+            setFirstTerminal(null)
+            newTerminal(place)
+          }}
+          onClose={() => setFirstTerminal(null)}
+        />
+      )}
       <SearchPalette
         open={searchOpen}
         onOpenChange={setSearchOpen}

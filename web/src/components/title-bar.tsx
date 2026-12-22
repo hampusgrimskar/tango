@@ -62,7 +62,8 @@ export function TitleBarEnd({
   sidePanelOpen,
   children,
 }: {
-  terminal: { open: boolean; onToggle: () => void }
+  /** `at`: where the button is, for a menu under it. */
+  terminal: { open: boolean; onToggle: (at: DOMRect) => void }
   sidePanelOpen: boolean
   children: ReactNode
 }) {
@@ -94,7 +95,7 @@ export function TitleBarEnd({
         aria-label={terminal.open ? "Hide the terminal" : "Show the terminal"}
         aria-expanded={terminal.open}
         title={`${terminal.open ? "Hide" : "Show"} the terminal${key ? ` (${formatBinding(key)})` : ""}`}
-        onClick={terminal.onToggle}
+        onClick={(event) => terminal.onToggle(event.currentTarget.getBoundingClientRect())}
       >
         <SquareTerminalIcon />
       </Button>

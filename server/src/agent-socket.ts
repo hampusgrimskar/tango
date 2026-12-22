@@ -27,7 +27,7 @@ import {
   GitError,
   findRepos,
   gitBranch,
-  gitInLinkedWorktree,
+  gitPlace,
   gitBranches,
   gitCommit,
   gitCommitDiff,
@@ -635,6 +635,8 @@ const STATUS_THROTTLE_MS = 500
 
 /** A live agent session of a connection (see `view` and `background` in handleAgentSocket). */
 interface Slot {
+  /** Its worktrees are still being looked up or made again. */
+  placing: boolean
   /** Set once the agent has started. */
   session: AgentSession | undefined
   /** The messages sent for it (or that would have been, in the background), to show it again. */
@@ -1226,15 +1228,17 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
 
   /**
    * The Project view's list: the folder and the folders linked to its project, each followed by
-   * the repositories under it. A session with worktrees gets its worktrees' paths.
+   * the repositories under it. A session with worktrees gets its worktrees' paths. Sent ahead too,
+   * when the session or its project changes: a new terminal's menu shows it at once.
    */
   async function sendProjectFolders(): Promise<void> {
+    // Its worktrees are not known yet: ensureSession sends the list once they are.
+    if (view?.placing) return
     const folder = cwd
     const tree = view?.worktree
     const describe = async (listed: string, dir: string, nested: boolean) => {
-      const repo = (await gitRepoRoot(dir)) !== null
-      const [branch, worktree] = repo ? await Promise.all([gitBranch(dir), gitInLinkedWorktree(dir)]) : [null, false]
-      return { folder: listed, path: dir, nested, repo, branch, worktree }
+      const place = await gitPlace(dir)
+      return { folder: listed, path: dir, nested, repo: place !== null, branch: place?.branch ?? null, worktree: place?.worktree ?? false }
     }
     const folders = [folder, ...(await projectFolders(folder))]
     const groups = await Promise.all(
@@ -1247,7 +1251,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     )
     if (socket.readyState !== socket.OPEN) return
     // Another folder or session meanwhile: its list instead, the UI waits for an answer.
-    if (folder !== cwd || tree?.id !== view?.worktree?.id) return sendProjectFolders()
+    if (folder !== cwd || tree?.id !== view?.worktree?.id || view?.placing) return sendProjectFolders()
     send({ type: "project_folders", folder, entries: groups.flat() })
   }
 
@@ -1581,6 +1585,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     // Its linked folders' repositories are the Git panel's.
     void scanWorkspace(true)
     void sendRepos(true)
+    void sendProjectFolders()
   }
 
   /**
@@ -1819,7 +1824,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     let started: AgentSession | undefined
     const controller = new AbortController()
     starting = { controller, connectorId: connector.id }
-    const slot: Slot = { session: undefined, log: [], asks: new Map(), folderNote: null, handoverFrom: null, handoverNote: null, folders: [], root: cwd, foldersNote: null, busy: false, queue: [], state: new Map(), repos: [], files: new Map(), missing: new Set(), turnStarted: 0 }
+    const slot: Slot = { session: undefined, log: [], asks: new Map(), folderNote: null, handoverFrom: null, handoverNote: null, folders: [], root: cwd, foldersNote: null, busy: false, queue: [], state: new Map(), repos: [], files: new Map(), missing: new Set(), turnStarted: 0, placing: true }
     view = slot
     const stored = openId === undefined ? undefined : await sessionStore.get(connector.id, openId)
     slot.handoverFrom = stored?.handoverFrom ?? null
@@ -1839,7 +1844,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         try {
           tree = await restoreWorktrees(tree)
         } catch (error) {
-          if (view === slot) view = undefined
+          if (view === slot) {
+            view = undefined
+            void sendProjectFolders()
+          }
           if (starting?.controller === controller) starting = null
           throw new UserError(`Could not make the worktrees of this session again: ${error instanceof Error ? error.message : String(error)}`)
         }
@@ -1847,6 +1855,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       }
     }
     slot.worktree = tree
+    slot.placing = false
+    if (view === slot) void sendProjectFolders()
     const agentCwd = worktreeOf(tree, cwd)
     slot.folders = linked.map((folder) => worktreeOf(tree, folder))
     // Another conversation: the Git panel shows its default repository again (its worktree's).
@@ -2219,6 +2229,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       const resume = interruptedStart
       interruptedStart = null
       send({ type: "cwd", path: cwd })
+      void sendProjectFolders()
       void sendGit()
       void sendChanges(true)
       if (!previous) {
@@ -2534,6 +2545,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         void sendGit()
         void sendChanges(true)
         send({ type: "conversation", sessionId: shownId })
+        void sendProjectFolders()
         for (const message of live.log) send(message)
         for (const message of live.state.values()) send(message)
         sendSession(live.session)
@@ -2752,6 +2764,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   void settingsStore.get().then((settings) => {
     send({ type: "hello", connectors: connectors.map(publicConnector), cwd, settings })
     void syncProjectWatch()
+    void sendProjectFolders()
     void sendGit()
     void sendChanges()
     void sendSessions().then(sendProjects)

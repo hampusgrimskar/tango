@@ -373,12 +373,19 @@ export async function gitRepoRoot(dir: string): Promise<string | null> {
   return top.ok ? top.stdout.trim() || null : null
 }
 
-/** Whether `dir` is in a linked worktree (`git worktree add`), not the repository's main checkout. */
-export async function gitInLinkedWorktree(dir: string) {
-  const [own, common] = await Promise.all(
-    ["--git-dir", "--git-common-dir"].map((flag) => runRaw(dir, ["rev-parse", "--path-format=absolute", flag]))
-  )
-  return own.ok && common.ok && own.stdout.trim() !== common.stdout.trim()
+/**
+ * The repository `dir` is in, for a list of folders: its branch (as gitBranch) and whether `dir` is
+ * in a linked worktree (`git worktree add`), not the main checkout. null outside a repository. One
+ * git process where it can be: a list may have 50 folders.
+ */
+export async function gitPlace(dir: string): Promise<{ branch: string | null; worktree: boolean } | null> {
+  const result = await runRaw(dir, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"])
+  const [top, own, common] = result.stdout.trim().split("\n")
+  if (!result.ok || !top) return null
+  const head = await readFile(path.join(own, "HEAD"), "utf8").catch(() => "")
+  // Git answers for a detached HEAD, and for the reftable format (its HEAD file names ".invalid").
+  const name = /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1]
+  return { branch: name && name !== ".invalid" ? name : await gitBranch(dir), worktree: own !== common }
 }
 
 /** The root of the repository a file is in; the file (and its folder) need not exist yet. */

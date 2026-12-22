@@ -21,6 +21,8 @@ things a browser cannot: starting agent processes, file access, streaming output
 - Also done: a new terminal (Cmd/Ctrl+J, "+") starts in the agent's folder, which is the session's
   worktree; with several folders or repositories a menu in the terminal asks which one
   (`terminal-folder-menu.tsx`, user's choice). The Project view's terminal buttons skip it.
+  The server sends the folder list ahead, when a session opens or its project changes, so the menu
+  shows at once.
 - Checked in the browser with a fake agent and throwaway repositories. Not checked: Electron.
 - Next step: the user reviews and merges the PR.
 

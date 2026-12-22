@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useRef, type KeyboardEvent } from "react"
 import { FolderGit2Icon, FolderIcon, GitBranchIcon } from "lucide-react"
 
 import type { ProjectFolder } from "@/lib/agent"
@@ -17,30 +17,24 @@ export function TerminalFolderMenu({
   onPick,
   onCancel,
 }: {
-  /** The server's last list of the open session's folders; may still be another session's. */
+  /** The open session's folders, sent by the server when it opened; null until then. */
   folders: ProjectFolder[] | null
   visible: boolean
   connected: boolean
-  /** Asks the server for the list again. */
+  /** Asks for the list again: a branch may have changed, or a repository been cloned. */
   onRequest: () => void
   onPick: (path: string) => void
   onCancel: () => void
 }) {
   const root = useRef<HTMLDivElement>(null)
-  // The list the server had sent before this one asked: it may be of another session with the same
-  // folder and other worktrees, so only the answer counts.
-  const [before, setBefore] = useState(folders)
-  const [rows, setRows] = useState<ProjectFolder[] | null>(null)
-  if (visible && folders !== null && folders !== before) {
-    setBefore(folders)
-    setRows(folders)
-  }
+  // Hidden, it may be of another session than the one on screen.
+  const rows = visible ? folders : null
 
   useEffect(() => {
     if (visible && connected) onRequest()
   }, [visible, connected, onRequest])
 
-  const only = visible && rows?.length === 1 ? rows[0].path : null
+  const only = rows?.length === 1 ? rows[0].path : null
   const pickRef = useRef(onPick)
   useEffect(() => {
     pickRef.current = onPick

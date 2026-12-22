@@ -1273,6 +1273,8 @@ export function useAgent() {
               ? { connectorId: connectorIdRef.current, sessionId: message.sessionId }
               : null
           setSession(null)
+          // The folders of the one that follows come with it: it may have other worktrees.
+          setProjectFolderList(null)
           // A saved session's own settings follow ("session_settings"); a new one has none yet.
           setSavedSettings(message.sessionId ? null : undefined)
           setPending(true)
@@ -1334,6 +1336,7 @@ export function useAgent() {
           // "conversation" message).
           setCwdState(message.path)
           folder = message.path
+          setProjectFolderList(null)
           setFileContents({})
           setFileSaves({})
           setPathOp(null)

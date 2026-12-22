@@ -108,7 +108,7 @@ export function SubagentStatusIcon({ subagent }: { subagent: Subagent }) {
 
 interface SubagentCardProps {
   subagent: Subagent
-  /** It is the one shown in the right panel. */
+  /** It is the one shown in the viewer. */
   selected: boolean
   onOpen: (id: string) => void
   onAnswerPermission: (id: string, optionId: string | null) => void
@@ -117,7 +117,7 @@ interface SubagentCardProps {
 /**
  * A subagent in the conversation that started it: what it does and how it stands, its current
  * step while it works, its questions to the user, and its result once it is done. A click shows
- * its whole conversation in the right panel.
+ * its whole conversation in the viewer.
  */
 export function SubagentCard({ subagent, selected, onOpen, onAnswerPermission }: SubagentCardProps) {
   const active = isSubagentActive(subagent)

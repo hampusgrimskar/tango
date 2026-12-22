@@ -1,8 +1,8 @@
-import { BotIcon, FilesIcon, GitBranchIcon, PanelRightIcon, TableOfContentsIcon } from "lucide-react"
+import { BotIcon, FilesIcon, GitBranchIcon, TableOfContentsIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { SubagentStatus, SubagentStatusIcon, subagentTitle } from "@/components/subagent-card"
-import { Button } from "@/components/ui/button"
+import { TITLE_BAR_END_WIDTH } from "@/components/title-bar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Subagent } from "@/lib/agent"
 import { formatBinding, useKeybinds } from "@/lib/keybinds"
@@ -23,30 +23,14 @@ export interface SideViewInfo {
   id: SideView
   /** Under the name in the tooltip. */
   hint: string
-  /** On the icon; none or 0: no badge. */
+  /** Beside the icon; none or 0: no badge. */
   badge?: number
-}
-
-/** The drawer icon that opens and closes the side panel, like the sessions toggle on the left. */
-export function SidePanelToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      className="shrink-0 hover:bg-tg-nav-hover"
-      aria-label={open ? "Hide the side panel" : "Show the side panel"}
-      aria-expanded={open}
-      title={open ? "Hide the side panel" : "Show the side panel"}
-      onClick={onToggle}
-    >
-      <PanelRightIcon />
-    </Button>
-  )
 }
 
 /**
  * The panel at the right of the window: the views it offers as icons across its top (with a
- * count where there is one) and the chosen view below. Its drawer icon is in the title bar.
+ * count beside it where there is one) and the chosen view below. Its toggle lies
+ * over the right end of that row (components/title-bar.tsx).
  */
 export function SidePanel({
   views,
@@ -61,9 +45,9 @@ export function SidePanel({
 }) {
   const keys = useKeybinds()
   return (
-    <aside aria-label="Side panel" className="flex h-full min-w-0 flex-col">
-      <header className="flex h-10 shrink-0 items-end gap-1 border-b border-tg-line bg-tg-side-head px-1.5 islands:items-center islands:border-b-0 islands:py-1">
-        <div role="tablist" aria-label="Side panel views" className="flex min-w-0 flex-1 items-end gap-0.5 islands:items-center">
+    <aside aria-label="Side panel" className="flex h-full min-w-0 flex-col bg-tg-side islands:bg-transparent">
+      <header style={{ paddingRight: TITLE_BAR_END_WIDTH }} className="flex h-10 shrink-0 pl-1.5 islands:mb-1.5 islands:h-7">
+        <div role="tablist" aria-label="Side panel views" className="flex min-w-0 flex-1 items-center gap-0.5 [-webkit-app-region:drag]">
           {views.map(({ id, hint, badge }) => {
             const { name, icon: Icon } = VIEWS[id]
             const binding = keys[id]
@@ -79,11 +63,10 @@ export function SidePanel({
                       aria-label={name}
                       onClick={() => onView(id)}
                       className={cn(
-                        "relative flex h-9 w-8 shrink-0 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 islands:h-8 islands:rounded-lg",
-                        // Like the tabs: the open view has a teal underline on the divider (normal
-                        // themes), or a neutral grey pill with a teal icon (Rounded themes).
+                        "no-drag flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+                        // The open view: a neutral grey fill with a teal icon.
                         view === id
-                          ? "text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-tg-accent islands:bg-tg-row-active islands:text-tg-accent islands:after:hidden"
+                          ? "bg-tg-row-active text-tg-accent"
                           : "text-muted-foreground hover:bg-tg-nav-hover hover:text-foreground"
                       )}
                     />
@@ -91,7 +74,7 @@ export function SidePanel({
                 >
                   <Icon className="size-4" aria-hidden />
                   {badge ? (
-                    <span className="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-tg-accent px-1 font-mono text-[10px] leading-4 text-tg-on-accent">
+                    <span className="text-xs leading-none tabular-nums">
                       {badge > 99 ? "99+" : badge}
                     </span>
                   ) : null}
@@ -108,19 +91,19 @@ export function SidePanel({
           })}
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-hidden bg-tg-side islands:rounded-xl islands:border">{children}</div>
+      <div className="min-h-0 flex-1 overflow-hidden islands:rounded-xl islands:border islands:bg-tg-side">{children}</div>
     </aside>
   )
 }
 
-/** The Subagents view: every subagent of the conversation; a click shows its work in a tab. */
+/** The Subagents view: every subagent of the conversation; a click shows its work in the viewer. */
 export function SubagentList({
   subagents,
   selected,
   onOpen,
 }: {
   subagents: Subagent[]
-  /** The one shown in a tab now, if any. */
+  /** The one shown now, if any. */
   selected: string | null
   onOpen: (id: string) => void
 }) {

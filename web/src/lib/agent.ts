@@ -409,21 +409,6 @@ export interface CommitDiffInfo extends FileDiffInfo {
   hash: string
 }
 
-/** The branch's upstream and how far they have drifted apart (as of the last fetch). */
-export interface SyncInfo {
-  upstream: string | null
-  ahead: number
-  behind: number
-  hasRemote: boolean
-}
-
-/** Where a pull or push stands, and what git said. */
-export interface SyncResultInfo {
-  status: "idle" | "working" | "done" | "error"
-  action?: "fetch" | "pull" | "push"
-  text?: string
-}
-
 /** One stash. */
 export interface StashInfo {
   index: number
@@ -504,8 +489,7 @@ type ServerMessage =
   | { type: "queue_returned"; items: QueuedMessage[] }
   | ({ type: "usage" } & Usage)
   | { type: "cwd"; path: string }
-  | { type: "git"; branch: string | null; branches: string[]; remoteBranches?: string[]; sync?: SyncInfo | null }
-  | { type: "sync_result"; action: "fetch" | "pull" | "push"; message?: string; error?: string }
+  | { type: "git"; branch: string | null; branches: string[]; remoteBranches?: string[] }
   | { type: "changes"; repo?: string | null; files: ChangedFile[] | null; truncated: boolean }
   | { type: "repos"; repos: RepoInfo[]; selected: string | null; folderRepo?: string | null }
   | { type: "files"; files: WorkFile[] }
@@ -810,8 +794,6 @@ export function useAgent() {
   const [gitBranches, setGitBranches] = useState<string[]>([])
   /** Remote branches without a local one ("origin/feat"). */
   const [gitRemoteBranches, setGitRemoteBranches] = useState<string[]>([])
-  const [gitSync, setGitSync] = useState<SyncInfo | null>(null)
-  const [syncResult, setSyncResult] = useState<SyncResultInfo>({ status: "idle" })
   const [entries, setEntries] = useState<ChatEntry[]>([])
   const [commands, setCommands] = useState<Command[]>([])
   const [plan, setPlan] = useState<PlanStep[]>([])
@@ -1023,14 +1005,6 @@ export function useAgent() {
           setGitBranch(message.branch)
           setGitBranches(message.branches)
           setGitRemoteBranches(message.remoteBranches ?? [])
-          setGitSync(message.sync ?? null)
-          break
-        case "sync_result":
-          setSyncResult(
-            message.error
-              ? { status: "error", action: message.action, text: message.error }
-              : { status: "done", action: message.action, text: message.message }
-          )
           break
         case "changes": {
           const { files, truncated } = message
@@ -1312,7 +1286,7 @@ export function useAgent() {
         case "connector_changed":
           // The same conversation with another agent: its entries stay, what belonged to the
           // old agent's session does not.
-          // The old session's options stay until the new one's come: the tabs and the title stay.
+          // The old session's options stay until the new one's come: what is open and the title stay.
           connectorIdRef.current = message.connectorId
           hasSessionRef.current = false
           setConnectorId(message.connectorId)
@@ -1582,7 +1556,6 @@ export function useAgent() {
       setOpening(false)
       setSavedSettings(undefined)
       // Answers that will never come.
-      setSyncResult((prev) => (prev.status === "working" ? { status: "idle" } : prev))
       setCommit((prev) => (prev.status === "committing" ? { status: "idle", count: prev.count } : prev))
       setStashResult((prev) => (prev.status === "working" ? { status: "idle", count: prev.count } : prev))
       setBranchCreate((prev) => (prev.status === "creating" ? { status: "idle", count: prev.count } : prev))
@@ -1857,7 +1830,7 @@ export function useAgent() {
     post({ type: "trash_path", path })
   }, [])
 
-  /** Who is told of each answer to create, move and trash (the tabs of the files concerned). Returns the way to stop. */
+  /** Who is told of each answer to create, move and trash (the viewer of the file concerned). Returns the way to stop. */
   const onPathOp = useCallback((handler: (result: PathOpResult) => void) => {
     pathOpHandler.current = handler
     return () => {
@@ -1898,12 +1871,6 @@ export function useAgent() {
   const switchBranch = useCallback((branch: string) => {
     post({ type: "switch_branch", branch })
   }, [])
-
-  /** git fetch / pull --ff-only / push; the answer arrives as "sync_result". */
-  const sync = useCallback((action: "fetch" | "pull" | "push") => {
-    if (post({ type: action })) setSyncResult({ status: "working", action })
-  }, [])
-  const clearSync = useCallback(() => setSyncResult({ status: "idle" }), [])
 
   /** Creates a branch at the current commit and switches to it; the answer arrives as "branch_result". */
   const createBranch = useCallback((name: string) => {
@@ -1970,10 +1937,6 @@ export function useAgent() {
     gitBranches,
     gitRemoteBranches,
     switchBranch,
-    gitSync,
-    syncResult,
-    sync,
-    clearSync,
     branchCreate,
     createBranch,
     clearBranchCreate,

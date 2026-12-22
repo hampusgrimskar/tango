@@ -5,7 +5,6 @@ import { STATUS } from "@/components/change-status"
 import { HistoryTab, type HistoryProps } from "@/components/history-tab"
 import { StashTab, type StashProps } from "@/components/stash-tab"
 import { SplitHandle, useStoredSplit } from "@/components/resize-handle"
-import { SyncButtons, SyncNote } from "@/components/sync-buttons"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
@@ -15,8 +14,6 @@ import type {
   CommitInfo,
   CommitPart,
   DiscardInfo,
-  SyncInfo,
-  SyncResultInfo,
 } from "@/lib/agent"
 import { pickOf, selected as selectedFiles, toggleAll, toggleFile, type CommitSelection } from "@/lib/commit-selection"
 import { cn } from "@/lib/utils"
@@ -98,8 +95,8 @@ function FileRow({
   locked: boolean
   /** The discard button was pressed once: it now asks to be pressed again. */
   confirming: boolean
-  /** Opens its diff in a tab (keep: a tab of its own, not the preview one). */
-  onOpen: (keep: boolean) => void
+  /** Opens its diff in the viewer. */
+  onOpen: () => void
   onTick: () => void
   onAskDiscard: () => void
   onDiscard: () => void
@@ -127,10 +124,9 @@ function FileRow({
         // A new key restarts the flash each time the file changes again.
         key={touchedAt}
         type="button"
-        title={`${status.label}: ${file.path}. Click for its diff; double-click to keep the tab.`}
+        title={`${status.label}: ${file.path}. Click for its diff.`}
         aria-current={shown ? "true" : undefined}
-        onClick={() => onOpen(false)}
-        onDoubleClick={() => onOpen(true)}
+        onClick={onOpen}
         className={cn(
           "flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left outline-none hover:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-ring/50",
           shown && "bg-tg-side-selected",
@@ -202,12 +198,12 @@ interface ChangesPanelProps {
   writtenMessage: string | null
   /** The agent was asked for a message: at work, done, or its reply had none. */
   writeState: "idle" | "writing" | "done" | "missing"
-  /** What the next commit takes (kept by App: a diff tab ticks blocks of changes too). */
+  /** What the next commit takes (kept by App: the diff in the viewer ticks blocks of changes too). */
   selection: CommitSelection
   onSelection: (next: CommitSelection) => void
-  /** Opens a changed file's diff in a tab (keep: a tab of its own, not the preview one). */
-  onOpenFile: (path: string, keep: boolean) => void
-  /** The changed file whose diff is shown in a tab now, if any. */
+  /** Opens a changed file's diff in the viewer. */
+  onOpenFile: (path: string) => void
+  /** The changed file whose diff is shown now, if any. */
   shown: string | null
   /** Asks the agent, in the chat, to write the commit message for these files. */
   onWriteMessage: (files: ChangedFile[]) => void
@@ -229,14 +225,6 @@ interface ChangesPanelProps {
   onDiscard: (files: string[]) => void
   /** Forget the result of the last discard. */
   onDiscardClear: () => void
-  /** Fetch / pull / push for the header (info null: not on a branch). */
-  sync: {
-    info: SyncInfo | null
-    result: SyncResultInfo
-    disabled: boolean
-    onSync: (action: "fetch" | "pull" | "push") => void
-    onClear: () => void
-  }
 }
 
 /** How the last commit went. */
@@ -295,7 +283,6 @@ export function ChangesPanel({
   stashing,
   onStash,
   repo,
-  sync,
   discard,
   onDiscard,
   onDiscardClear,
@@ -342,18 +329,8 @@ export function ChangesPanel({
 
   return (
     <section aria-label="Git" className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b py-1 pr-1 pl-1.5">
-        <div className="flex min-w-0 items-center gap-2">{repo}</div>
-        <div className="ml-auto flex items-center gap-0.5">
-          {sync.info && <SyncButtons sync={sync.info} result={sync.result} disabled={sync.disabled} onSync={sync.onSync} />}
-        </div>
-      </header>
-      {/* What git said to the last fetch, pull or push. */}
-      {(sync.result.status === "done" || sync.result.status === "error") && (
-        <div className="border-b px-3 py-1">
-          <SyncNote result={sync.result} onClear={sync.onClear} />
-        </div>
-      )}
+      {/* Which repository, when there are several. */}
+      {repo && <header className="flex items-center border-b py-1 pl-1.5">{repo}</header>}
       {/* The commit form: as in VS Code, above the files it commits. */}
       <form
         className="flex shrink-0 flex-col gap-1.5 border-b p-2"
@@ -472,7 +449,7 @@ export function ChangesPanel({
                     touchedAt={touched[f.path]}
                     locked={locked || discard.status === "working"}
                     confirming={confirmDiscard === f.path}
-                    onOpen={(keep) => onOpenFile(f.path, keep)}
+                    onOpen={() => onOpenFile(f.path)}
                     onTick={() => onSelection(toggleFile(selection, f))}
                     onAskDiscard={() => {
                       onDiscardClear()

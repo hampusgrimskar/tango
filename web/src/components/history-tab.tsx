@@ -22,8 +22,8 @@ export interface HistoryProps {
   branch: string | null
   onRequestLog: (all: boolean) => void
   onRequestCommit: (hash: string) => void
-  /** Opens a file's diff in a tab (keep: a tab of its own, not the preview one). */
-  onOpenFile: (hash: string, path: string, keep: boolean) => void
+  /** Opens a file's diff in the viewer. */
+  onOpenFile: (hash: string, path: string) => void
   /** The commit file shown in a tab now, if any. */
   shown: { hash: string; path: string } | null
 }

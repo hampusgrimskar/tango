@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react"
-import { ArrowLeftIcon, BotIcon, SquareIcon } from "lucide-react"
+import { ArrowUpIcon, BotIcon, SquareIcon } from "lucide-react"
 
 import { ChatEntry, type SubagentLinks } from "@/components/chat-entry"
+import { ViewerHeader } from "@/components/viewer-header"
 import { Markdown } from "@/components/markdown"
 import { SubagentStatus, SubagentStatusIcon, subagentTitle } from "@/components/subagent-card"
 import { ThinkingIndicator } from "@/components/thinking-indicator"
@@ -29,7 +30,7 @@ function Message({ label, text }: { label: string; text: string }) {
 }
 
 /**
- * The right panel for one subagent: its task, its whole conversation as it goes on (tool calls,
+ * The viewer for one subagent: its task, its whole conversation as it goes on (tool calls,
  * reasoning, questions to the user) and its result; it can be stopped on its own.
  */
 export function SubagentPanel({ subagent, links, onAnswerPermission, onStop }: SubagentPanelProps) {
@@ -74,62 +75,10 @@ export function SubagentPanel({ subagent, links, onAnswerPermission, onStop }: S
       aria-label={`Subagent: ${title}`}
       className="flex h-full w-full min-w-0 flex-col overflow-hidden"
     >
-      <header className="flex items-start justify-between gap-2 border-b py-1.5 pr-1 pl-3">
-        <div className="flex min-w-0 flex-col gap-0.5 pt-0.5">
-          {parent && (
-            <button
-              type="button"
-              onClick={() => links.onOpen(parent.id)}
-              className="flex w-fit max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeftIcon className="size-3 shrink-0" aria-hidden />
-              <span className="truncate">{subagentTitle(parent)}</span>
-            </button>
-          )}
-          {all.length > 1 ? (
-            <h2 className="flex min-w-0 items-center gap-2 font-medium">
-              <Select
-                items={all.map((a) => ({ value: a.id, label: subagentTitle(a) }))}
-                value={subagent.id}
-                onValueChange={(next) => {
-                  if (typeof next === "string" && next !== subagent.id) links.onOpen(next)
-                }}
-              >
-                <SelectTrigger
-                  aria-label={`${title}. Show another subagent`}
-                  title="Show another subagent"
-                  className="-ml-1.5 h-auto max-w-full min-w-0 justify-start gap-2 border-transparent bg-transparent px-1.5 py-0.5 font-medium hover:bg-muted dark:bg-transparent dark:hover:bg-muted"
-                >
-                  {heading}
-                </SelectTrigger>
-                <SelectContent align="start" alignItemWithTrigger={false} className="w-auto max-w-96 min-w-64">
-                  {all.map((a) => (
-                    <SelectItem key={a.id} value={a.id} className="pl-2">
-                      <SubagentStatusIcon subagent={a} />
-                      <span className="min-w-0 truncate">
-                        {a.parent && <span className="text-muted-foreground">↳ </span>}
-                        {subagentTitle(a)}
-                      </span>
-                      {a.description && a.description !== subagentTitle(a) && (
-                        <span className="text-xs text-muted-foreground">{a.description}</span>
-                      )}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <span className="shrink-0 text-xs font-normal text-muted-foreground">
-                {all.findIndex((a) => a.id === subagent.id) + 1} of {all.length}
-              </span>
-            </h2>
-          ) : (
-            <h2 className="flex min-w-0 items-center gap-2 font-medium">{heading}</h2>
-          )}
-          <div className="text-xs text-muted-foreground">
-            <SubagentStatus subagent={subagent} />
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {active && subagent.canCancel && (
+      <ViewerHeader
+        tools={
+          active &&
+          subagent.canCancel && (
             <Button
               variant="outline"
               size="sm"
@@ -139,9 +88,62 @@ export function SubagentPanel({ subagent, links, onAnswerPermission, onStop }: S
               <SquareIcon className="fill-current" />
               Stop
             </Button>
-          )}
+          )
+        }
+      >
+        {parent && (
+          <button
+            type="button"
+            aria-label={`Back to ${subagentTitle(parent)}`}
+            title={`Back to ${subagentTitle(parent)}`}
+            onClick={() => links.onOpen(parent.id)}
+            className="no-drag flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <ArrowUpIcon className="size-3.5" aria-hidden />
+          </button>
+        )}
+        {all.length > 1 ? (
+          <h2 className="no-drag flex min-w-0 items-center gap-2 font-medium">
+            <Select
+              items={all.map((a) => ({ value: a.id, label: subagentTitle(a) }))}
+              value={subagent.id}
+              onValueChange={(next) => {
+                if (typeof next === "string" && next !== subagent.id) links.onOpen(next)
+              }}
+            >
+              <SelectTrigger
+                aria-label={`${title}. Show another subagent`}
+                title="Show another subagent"
+                className="-ml-1.5 h-auto max-w-full min-w-0 justify-start gap-2 border-transparent bg-transparent px-1.5 py-0.5 font-medium hover:bg-muted dark:bg-transparent dark:hover:bg-muted"
+              >
+                {heading}
+              </SelectTrigger>
+              <SelectContent align="start" alignItemWithTrigger={false} className="w-auto max-w-96 min-w-64">
+                {all.map((a) => (
+                  <SelectItem key={a.id} value={a.id} className="pl-2">
+                    <SubagentStatusIcon subagent={a} />
+                    <span className="min-w-0 truncate">
+                      {a.parent && <span className="text-muted-foreground">↳ </span>}
+                      {subagentTitle(a)}
+                    </span>
+                    {a.description && a.description !== subagentTitle(a) && (
+                      <span className="text-xs text-muted-foreground">{a.description}</span>
+                    )}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="hidden shrink-0 text-xs font-normal text-muted-foreground @xl:inline">
+              {all.findIndex((a) => a.id === subagent.id) + 1} of {all.length}
+            </span>
+          </h2>
+        ) : (
+          <h2 className="flex min-w-0 items-center gap-2 font-medium">{heading}</h2>
+        )}
+        <div className="hidden min-w-0 shrink-[9999] truncate text-xs text-muted-foreground @lg:block">
+          <SubagentStatus subagent={subagent} />
         </div>
-      </header>
+      </ViewerHeader>
       <div
         ref={bodyRef}
         onScroll={(event) => {

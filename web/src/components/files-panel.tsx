@@ -50,8 +50,8 @@ interface FilesPanelProps {
   /** The agent's files outside git (their marks); files in a repository get git's from `repos`. */
   files: WorkFile[]
   repos: RepoInfo[]
-  /** Opens a file in a tab: the preview one, or one of its own (`keep`, a double click). */
-  onOpen: (path: string, keep: boolean) => void
+  /** Opens a file in the viewer. */
+  onOpen: (path: string) => void
   /** The file shown in a tab now, if any. */
   shown: string | null
   /** Adds "@file" to the prompt. */
@@ -113,7 +113,7 @@ interface Target {
  * folder's entries are asked for when it is opened, and again after each change the agent or git
  * reports. Everything shows (git-ignored files too) but .git and .DS_Store. Files get marks: git's
  * (new, changed) in a repository, the agent's (written, read) outside git; a folder with marked
- * files in it is marked too. A file opens in a tab: one click the preview tab, a double click its own.
+ * files in it is marked too. A file opens in the viewer.
  *
  * It works like a file tree: arrow keys move, Right and Left open and close a folder or step into
  * and out of it, Home and End jump, Enter (F2 elsewhere than macOS) renames, Cmd+Backspace
@@ -269,7 +269,7 @@ export function FilesPanel({ roots, listings, onList, files, repos, onOpen, show
   }
   const activate = (item: Item) => {
     if (item.dir) toggle(item.path)
-    else onOpen(item.path, false)
+    else onOpen(item.path)
   }
   /** Where the focus goes when `item` is gone: the next row in its folder, else the one before it in the folder, else the folder. */
   const neighbour = (item: Item) => {
@@ -466,7 +466,7 @@ export function FilesPanel({ roots, listings, onList, files, repos, onOpen, show
                   link={entry.link}
                   mark={marks.byPath.get(full) ?? null}
                   selected={full === shown}
-                  onOpen={(keep) => onOpen(full, keep)}
+                  onOpen={() => onOpen(full)}
                   drag={dragOf(full)}
                 />
               )}
@@ -570,7 +570,7 @@ export function FilesPanel({ roots, listings, onList, files, repos, onOpen, show
         <DropdownMenuContent anchor={anchor} side="bottom" align="start" sideOffset={0} className="w-60">
           {target && !target.dir && (
             <>
-              <DropdownMenuItem onClick={() => choose(() => onOpen(target.path, false))}>
+              <DropdownMenuItem onClick={() => choose(() => onOpen(target.path))}>
                 <FileIcon /> Open
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -728,7 +728,7 @@ function Row({
   dot?: boolean
   root?: boolean
   selected?: boolean
-  onOpen?: (keep: boolean) => void
+  onOpen?: () => void
   /** The row can be dragged (to a folder). */
   drag?: { onDragStart: (e: React.DragEvent) => void; onDragEnd: () => void }
   /** The row takes what is dragged onto it (a folder). */
@@ -758,8 +758,7 @@ function Row({
         title={title}
         onFocus={onFocus}
         onContextMenu={onContextMenu}
-        onClick={() => (folder ? folder.onToggle() : onOpen?.(false))}
-        onDoubleClick={() => (folder ? undefined : onOpen?.(true))}
+        onClick={() => (folder ? folder.onToggle() : onOpen?.())}
         className={cn(
           "flex h-8 w-full min-w-0 items-center gap-1 pr-2 text-left outline-none hover:bg-tg-side-hover focus:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
           selected && "bg-tg-side-selected",

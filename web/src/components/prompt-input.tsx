@@ -286,11 +286,11 @@ export function PromptInput({
         </ul>
       )}
       <InputGroup
-        // The outline is teal while the box has the focus (the group's own focus style is neutral).
+        // The outline has its own colour while the box has the focus (--tg-focus).
         className={cn(
           // Slightly see-through: the conversation scrolls on under it (App.tsx).
           "bg-background/80 backdrop-blur-sm",
-          "has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-tg-accent has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-tg-accent/25",
+          "has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-tg-focus has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-tg-focus-ring",
           dragging && "border-tg-accent ring-3 ring-tg-accent/25"
         )}
         onDragOver={(event) => {

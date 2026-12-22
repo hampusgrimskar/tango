@@ -440,7 +440,7 @@ export function SessionSidebar({
             waitingCount > 0 ? (
               <span aria-hidden className="size-2 rounded-full bg-tg-attention" />
             ) : doneCount > 0 ? (
-              <span aria-hidden className="size-2 rounded-full bg-tg-accent" />
+              <span aria-hidden className="size-2 rounded-full bg-tg-done" />
             ) : workingCount > 0 ? (
               <Spinner className="size-3 text-tg-accent motion-reduce:animate-none" aria-hidden />
             ) : null
@@ -627,7 +627,7 @@ export function SessionSidebar({
                               )}
                             >
                               {/* Its state left of the title: the teal spinner while it works, a pulsing
-                                  amber dot while it waits for the user, a teal dot when it finished out of
+                                  amber dot while it waits for the user, a blue dot when it finished out of
                                   sight, a red dot when it failed; else nothing. The agent's logo is in the
                                   line below. */}
                               <span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
@@ -638,7 +638,7 @@ export function SessionSidebar({
                                 ) : session.state === "error" ? (
                                   <span className="size-2 rounded-full bg-tg-diff-del" />
                                 ) : finished ? (
-                                  <span className="size-2 rounded-full bg-tg-accent" />
+                                  <span className="size-2 rounded-full bg-tg-done" />
                                 ) : null}
                               </span>
                               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -685,7 +685,7 @@ export function SessionSidebar({
                                       title="Its turn ended while you were in another session"
                                       className="shrink-0"
                                     >
-                                      <span className="font-medium text-tg-accent-text">Done</span> · {timeAgo(session.updatedAt, now)}
+                                      <span className="font-medium text-tg-done-text">Done</span> · {timeAgo(session.updatedAt, now)}
                                       <span className="sr-only">, not opened yet</span>
                                     </span>
                                   ) : (

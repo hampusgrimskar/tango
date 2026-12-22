@@ -1,4 +1,4 @@
-import { TangoSpinner } from "@/components/tango-spinner"
+import { Spinner } from "@/components/ui/spinner"
 
 /** Animated "the agent is working" line: a spinner and shimmering text (shadcn `shimmer`). */
 export function ThinkingIndicator({ label }: { label: string }) {
@@ -7,7 +7,7 @@ export function ThinkingIndicator({ label }: { label: string }) {
       role="status"
       className="flex items-center gap-2 text-muted-foreground"
     >
-      <TangoSpinner aria-hidden />
+      <Spinner className="text-tg-accent motion-reduce:animate-none" aria-hidden />
       <span className="shimmer motion-reduce:shimmer-none">{label}</span>
     </div>
   )

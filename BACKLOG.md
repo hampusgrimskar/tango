@@ -3,7 +3,7 @@
 The single source of truth for where this project stands. Read it at the start of every
 session and update it before you finish (see "Start here: BACKLOG.md" in AGENTS.md).
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ## Project goal
 
@@ -13,26 +13,7 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-**Side panel icons always in the top right, and terminals named after their folder** (user, 2026-12-22; branch tango/2eca90)
-- Done so far: the side panel's views are icons in the top right corner, there also while the panel
-  is closed (`SideViewButtons` in `side-panel.tsx`, placed by `TitleBarEnd`); a click on the open one
-  closes the panel. The side panel toggle and the archive
-  button in the top row are gone; the terminal toggle stays (user).
-- Also done, terminals (user's design): a tab shows its folder or repository and its worktree's
-  branch. The first terminal of a session asks where, under the terminal button or in the middle of
-  the window for the shortcut (`terminal-menu.tsx`, user); with one folder it opens at once. The
-  main folder comes first: the project's root, or its first linked repository when Tango made the
-  root. "+" has the same list, with "Main checkouts"; typing
-  in it searches (`lib/fuzzy.ts`, user). Cmd/Ctrl+Shift+J ("Go to terminal", user) opens the menu any
-  time: a folder with a terminal shows that one, else a new one opens. For a shortcut the window is
-  blurred behind the menu (user) (`lib/terminal-places.ts`,
-  `terminal-drawer.tsx`). Grey is a worktree Tango made for the
-  session, amber is everything else, also in the Project tab (user); a fork shares its worktrees and
-  stays grey (user). In a session with worktrees amber tabs also say so ("shared folder").
-  The folder Tango made for a project is not offered for terminals (user). The server sends
-  the folder list ahead, when a session opens or its project changes.
-- Checked in the browser with a fake agent and throwaway repositories. Not checked: Electron.
-- Next step: the user reviews and merges the PR.
+None.
 
 ## Next up
 
@@ -50,16 +31,17 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-23: Side panel icons always in the top right, terminals named after their folder (user; PR #155). The side panel's views are icons in the top right corner (`TitleBarEnd`, `SideViewButtons`), followed by the terminal toggle; the side panel toggle and the archive button in the top row are gone. A terminal's tab shows its folder or repository and its worktree's branch. One menu with a search field (`terminal-menu.tsx`, `lib/terminal-places.ts`, `lib/fuzzy.ts`) asks where a terminal starts: for a session's first one, for "+", and for Cmd/Ctrl+Shift+J ("Go to terminal"), which shows a folder's terminal if it has one. The server sends the folder list ahead. `npm run typecheck` now checks the web files (it checked none). Checked in the browser with a fake agent. Not checked: Electron.
 - 2026-12-22: Project tab in the side panel (user; PR #153). `project-panel.tsx` lists the project's root, linked folders and the repositories under them, with branch and worktree; add, unlink, open in terminal. The server's message is "project_folders". Not checked: Electron, a session in Tango's worktrees.
 - 2026-12-22: Tabs replaced by a viewer and a terminal drawer (user; PR #150; Decisions: "No tabs"). `lib/tabs.ts`, `tab-bar.tsx` and `right-bar.tsx` are gone. What a session shows is in `lib/views.ts` (one viewer, its terminals, kept per session). The viewer (diff, file or subagent) takes the chat's place, or sits beside it ("Side by side", remembered in `tango.viewerBeside`; needs 560 px, else it covers the chat); its top row is `viewer-header.tsx`. Terminals: `terminal-drawer.tsx` under the chat. No title bar of its own: every column starts with a 40 px row (`HeaderRow` in `title-bar.tsx`), the logo and the toggles lie over it. Previous / next tab keys are gone; Cmd/Ctrl+W ("Close view") closes the terminal you are in, else the viewer; Esc closes the viewer. The counts sit beside the side panel icons. Fetch, pull and push are gone from the Git view. The resize lines show no bar on hover, only on keyboard focus (user). Checked in web mode with a scripted run against the fake agent (`HOME` set to a throwaway folder, so `~/.tango` stays untouched): diff in place and side by side, draft and scroll position kept, another file replaces the first, resizing, terminals (hide, show, two at once, shell kept), Esc and Cmd+W, a file, a subagent, rename, the amber dot when the agent waits, a 1000 px window; dark, light, both Rounded themes and Deep Space; no console errors. Electron on macOS: layout, resizing, Esc. Typecheck, lint and web build pass. Not checked: dragging the window by the top row, Electron on Windows and Linux (the window buttons' colours), a real agent. The user saw the amber dot work in the app.
 - 2026-12-22: New logo "Embrace", black and white themes (user; PR #149). Logo: two interlocked t's in vermilion and ink with a white app icon, in `web/src/components/logo.tsx`, the favicons, web and desktop icons and the README header; `scripts/brand-icons.mjs` builds all icons from `brand/kit-embrace/`; tokens `--tg-brand-vermilion`, `--tg-brand-ink`, `--tg-brand-tile`. `tango-spinner.tsx` is gone, "Thinking…" and "Opening…" use the plain `Spinner`. Light and Dark (and Rounded) have new colours in `web/src/index.css`; what the other themes must not inherit sits in the `:not(.themed, .darcula)` blocks there. New tokens `--tg-done` (blue in Light and Dark) and `--tg-focus` (the prompt box border, grey in Dark). System is Rounded Light and Rounded Dark. The desktop app passes its theme to `nativeTheme.themeSource` (`set-appearance`), because macOS in light mode drew a bright line along the top of a dark window. Checked: build, lint, typecheck, the other 18 themes' existing tokens unchanged (compared in Chromium), start screen and side panel in the browser, start screen in Electron, a first launch without a stored theme. Not checked: the window edge and the dock icon by eye, an open conversation with the final Dark colours, Windows and Linux.
-- 2026-12-22: The prompt box floats over the end of the conversation (user; PR #146). The text scrolls on under it. The box, the notification question, the plan button and queued messages are `bg-background/80` with `backdrop-blur-sm`. Its height goes to `--prompt-h` on the conversation (a ResizeObserver, no state), which reserves room at the end (the sticky "Go to bottom" keeps `bottom-3`: the scroll padding already lifts it above the box). The box's right padding grows by the conversation's scrollbar width (`--scrollbar-w`), so both columns line up when scrollbars take space. Over a conversation the box is 12 px wider than the chat column on each side (also when the window is narrower than the column). The new session screen keeps the old layout. Checked: typecheck, lint, screenshots of an opened session in light and dark mode, the column edges measured with an 11 px stand-in scrollbar at 1280 and 900 px. Not checked: a real scrollbar, the gradient themes, Electron.
 - 2026-12-22: Kiro subagents show as subagents (user; PR #147). Kiro CLI 3.10.1 sends no ACP subagents (no `subagent_update`, no child session, recorded with `.agent/kiro-subagent-trace.mjs`, local and git-ignored): a subagent is a tool call "Sub-agent: <agent>" with `_meta.kiro.kind` "agent-subtask" and `agentSubtaskId`; its own tool calls, permission requests and text come on the parent session tagged with that id; its answer is the call's `rawOutput`. `acp-session.ts` (`kiroSubtaskOf`, `applyKiroSubtask`) turns that call into a SubagentInfo (title = the call's `explanation`, description = agent name, task = `prompt`, state from the call's status, result = `rawOutput`) and tags the tagged updates and permission requests with the subagent; the call itself is no longer a tool row. Before, its work and text mixed into the main reply. Fake agent `kiro-subagent` and a test. Checked in the browser with real Kiro (isolated server): two parallel subagents got two cards, one asked for approval in its card, both ended Done with Result, the side panel shows each one's task and work, and the cards come back when the session is opened again.
 
 ## Decisions
 
 Record decisions here so they are not re-discussed. Include the reason.
 
+- **Grey is a worktree Tango made for the session, amber is everything else** (user, 2026-12-22), for terminals and in the Project tab: other sessions may work in an amber folder. A fork shares its worktrees and stays grey (user). The folder Tango made for a project is not offered for terminals (user).
 - **No fetch, pull and push buttons in the Git view** (user, 2026-12-22): never used. The server still answers `fetch`, `pull` and `push` (tested, unused by the UI). The ↑ / ↓ counts went with them.
 - **No tabs** (user, 2026-12-22): the tab bar took 40 px and the user only used tabs for a terminal or a diff. A diff opens in place of the chat, with a button for side by side (user); one viewer at a time, no split panes and no kept files (user agreed); the terminal is a drawer at the bottom; the title bar has no colour or line of its own (user). Supersedes "Tabs above the chat and the right pane" and "Tabs belong to their session" (views are still kept per session).
 

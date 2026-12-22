@@ -5,6 +5,7 @@ import { useAddFolder } from "@/components/add-folder"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Project, ProjectFolder } from "@/lib/agent"
+import { ownWorktrees } from "@/lib/terminal-places"
 import { cn } from "@/lib/utils"
 
 const nameOf = (path: string) => path.split("/").filter(Boolean).pop() || path
@@ -72,6 +73,7 @@ export function ProjectPanel({
   const linkedFolders = project?.folders.join("\n")
   // The project changes before the server's new list arrives: an unlinked folder's rows go at once.
   const rows = entries?.filter((e) => !project || e.folder === project.root || project.folders.includes(e.folder)) ?? null
+  const separate = ownWorktrees(rows ?? [])
   // On showing, when the project's folders change, and on coming back to the window (a branch may
   // have been switched elsewhere).
   useEffect(() => {
@@ -97,6 +99,8 @@ export function ProjectPanel({
           {rows.map((entry) => {
             const Icon = entry.repo ? FolderGit2Icon : FolderIcon
             const name = nameOf(entry.nested ? entry.path : entry.folder)
+            // As in the terminals' tabs: amber is not a worktree Tango made for the session.
+            const color = separate.has(entry.folder) ? "text-muted-foreground" : "text-tg-attention-text"
             const linked = !entry.nested && project?.folders.includes(entry.folder) === true
             return (
               <li
@@ -104,10 +108,10 @@ export function ProjectPanel({
                 className={cn("flex h-7 min-w-0 items-center gap-0.5 pr-1 pl-3 hover:bg-tg-side-hover", entry.nested && "pl-7")}
               >
                 <span className="flex min-w-0 flex-1 items-center gap-1.5" title={entry.path}>
-                  <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <Icon className={cn("size-4 shrink-0", color)} aria-hidden />
                   <span className={cn("truncate", entry.repo && "max-w-[60%] shrink-0")}>{name}</span>
                   {entry.repo && (
-                    <span className="ml-1 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                    <span className={cn("ml-1 flex min-w-0 items-center gap-1 text-xs", color)}>
                       <GitBranchIcon className="size-3 shrink-0" aria-hidden />
                       <span className="truncate">{entry.branch ?? "No commit"}</span>
                       {entry.worktree && <span className="shrink-0">· worktree</span>}

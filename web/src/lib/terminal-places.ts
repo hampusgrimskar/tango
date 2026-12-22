@@ -11,7 +11,7 @@ export interface TerminalPlace {
   note: string | null
   /** The same in the menu, which also has the branch of the other repositories. */
   detail: string | null
-  /** The user's own folder or repository, not a worktree: other sessions see what changes in it. Amber. */
+  /** Not a worktree Tango made for the session (ownWorktrees): other sessions may work in it. Amber. */
   original: boolean
 }
 
@@ -21,15 +21,21 @@ const HOME: TerminalPlace = { path: "~", name: "Home", repo: false, nested: fals
 const nameOf = (path: string) => path.split("/").filter(Boolean).pop() || path
 
 /**
+ * The project's folders (`ProjectFolder.folder`) that the session works on in a worktree Tango made
+ * for it. Everything else is shown in amber: other sessions may work in the same files.
+ */
+export const ownWorktrees = (entries: ProjectFolder[]) => new Set(entries.filter((e) => e.main).map((e) => e.folder))
+
+/**
  * Where the terminals of a session can start, from the folders of its project. `hidden`: the folder
  * Tango made for the project, which holds Tango's own files and is left out.
  */
 export function terminalPlaces(entries: ProjectFolder[], hidden: string | null) {
   const listed = entries.filter((e) => e.folder !== hidden)
-  const separate = new Set(listed.filter((e) => e.main).map((e) => e.folder))
+  const separate = ownWorktrees(listed)
   const places = listed.map((e): TerminalPlace => {
-    const shared = separate.size > 0 && !separate.has(e.folder)
-    const original = separate.size > 0 ? shared : !e.worktree
+    const original = !separate.has(e.folder)
+    const shared = original && separate.size > 0
     const branch = e.repo ? (e.branch ?? "No commit") : null
     const note = shared ? (e.repo ? "shared" : "shared folder") : e.worktree ? branch : null
     return { path: e.path, name: nameOf(e.nested ? e.path : e.folder), repo: e.repo, nested: e.nested, note, detail: note ?? branch, original }

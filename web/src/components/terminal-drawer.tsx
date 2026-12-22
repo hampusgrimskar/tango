@@ -21,7 +21,7 @@ import type { TerminalInfo } from "@/lib/views"
 const iconButton =
   "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
 
-/** A repository or a folder; amber when it is the user's own one, not a worktree. */
+/** A repository or a folder; amber when it is not a worktree Tango made for the session. */
 function PlaceIcon({ place }: { place: TerminalPlace }) {
   const Icon = place.repo ? GitBranchIcon : FolderIcon
   return <Icon className={cn("size-3.5 shrink-0", place.original ? "text-tg-attention-text!" : "text-muted-foreground")} aria-hidden />

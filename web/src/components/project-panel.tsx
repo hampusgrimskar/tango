@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react"
 import { FolderGit2Icon, FolderIcon, FolderPlusCornerIcon, GitBranchIcon, HouseIcon, Link2Icon, Link2OffIcon, SquareTerminalIcon } from "lucide-react"
 
 import { useAddFolder } from "@/components/add-folder"
+import { MiddleTruncate } from "@/components/middle-truncate"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Project, ProjectFolder } from "@/lib/agent"
@@ -109,9 +110,9 @@ export function ProjectPanel({
               >
                 <span className="flex min-w-0 flex-1 items-center gap-1.5" title={entry.path}>
                   <Icon className={cn("size-4 shrink-0", color)} aria-hidden />
-                  <span className={cn("truncate", entry.repo && "max-w-[60%] shrink-0")}>{name}</span>
+                  <MiddleTruncate text={name} />
                   {entry.repo && (
-                    <span className={cn("ml-1 flex min-w-0 items-center gap-1 text-xs", color)}>
+                    <span className={cn("ml-1 flex max-w-2/5 shrink-0 items-center gap-1 text-xs", color)}>
                       <GitBranchIcon className="size-3 shrink-0" aria-hidden />
                       <span className="truncate">{entry.branch ?? "No commit"}</span>
                       {entry.worktree && <span className="shrink-0">· worktree</span>}

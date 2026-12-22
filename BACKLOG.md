@@ -16,8 +16,8 @@ things a browser cannot: starting agent processes, file access, streaming output
 **Side panel icons always in the top right, and terminals named after their folder** (user, 2026-12-22; branch tango/2eca90)
 - Done so far: the side panel's views are icons in the top right corner, there also while the panel
   is closed (`SideViewButtons` in `side-panel.tsx`, placed by `TitleBarEnd`); a click on the open one
-  closes the panel. The side panel toggle, the terminal
-  toggle and the archive button in the top row are gone.
+  closes the panel. The side panel toggle and the archive
+  button in the top row are gone; the terminal toggle stays (user).
 - Also done, terminals (user's design): a tab shows its folder or repository and its worktree's
   branch. The first terminal opens in the project's root, or its first linked repository when Tango made the
   root; "+" lists all folders, that one first, and "Main checkouts" (`lib/terminal-places.ts`,

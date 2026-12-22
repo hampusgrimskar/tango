@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react"
-import { PanelLeftIcon } from "lucide-react"
+import { PanelLeftIcon, SquareTerminalIcon } from "lucide-react"
 
 import { LogoMark } from "@/components/logo"
 import { Button } from "@/components/ui/button"
+import { formatBinding, useKeybinds } from "@/lib/keybinds"
 import { cn } from "@/lib/utils"
 
 /**
  * The top row of the window has no bar of its own: each column (sessions, chat, viewer, side
  * panel) reaches the top in its own colour and starts with a 40 px row. The logo and the sessions
- * toggle lie over its left end (`TitleBarStart`), the side panel's views over its
+ * toggle lie over its left end (`TitleBarStart`), the side panel's views and the terminal toggle over its
  * right end (`TitleBarEnd`); the column under them keeps that room free (`HeaderRow`). In the
  * desktop app the row is the window's title bar: its empty parts move the window, macOS draws its
  * traffic lights at the left, Windows and Linux their buttons at the right.
@@ -55,14 +56,17 @@ export function TitleBarStart({ sidebarOpen, onToggleSidebar }: { sidebarOpen: b
   )
 }
 
-/** Holds the side panel's views (`children`). */
+/** The side panel's views (`children`), then the terminal drawer's toggle. */
 export function TitleBarEnd({
+  terminal,
   sidePanelOpen,
   children,
 }: {
+  terminal: { open: boolean; onToggle: () => void }
   sidePanelOpen: boolean
   children: ReactNode
 }) {
+  const key = useKeybinds().terminal
   useWindowButtonColors(sidePanelOpen)
   // Its width changes with the views offered and their counts: the rows under it read it from here.
   const ref = useRef<HTMLDivElement>(null)
@@ -82,6 +86,18 @@ export function TitleBarEnd({
       className="absolute top-0 z-30 flex h-10 items-center [-webkit-app-region:no-drag]"
     >
       {children}
+      <span aria-hidden className="mx-1.5 h-4 w-px bg-border" />
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="text-tg-text-muted hover:bg-tg-nav-hover hover:text-foreground aria-expanded:bg-tg-row-active aria-expanded:text-tg-accent"
+        aria-label={terminal.open ? "Hide the terminal" : "Show the terminal"}
+        aria-expanded={terminal.open}
+        title={`${terminal.open ? "Hide" : "Show"} the terminal${key ? ` (${formatBinding(key)})` : ""}`}
+        onClick={terminal.onToggle}
+      >
+        <SquareTerminalIcon />
+      </Button>
     </div>
   )
 }

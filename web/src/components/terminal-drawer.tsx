@@ -1,6 +1,7 @@
 import { ChevronDownIcon, FolderIcon, GitBranchIcon, PlusIcon, XIcon } from "lucide-react"
 import { useEffect, useRef } from "react"
 
+import { MiddleTruncate } from "@/components/middle-truncate"
 import { TerminalPanel } from "@/components/terminal-panel"
 import {
   DropdownMenu,
@@ -31,7 +32,7 @@ function PlaceItem({ place, onOpen }: { place: TerminalPlace; onOpen: (place: Te
   return (
     <DropdownMenuItem title={place.path} onClick={() => onOpen(place)} className={cn("gap-2", place.nested && "pl-5")}>
       <PlaceIcon place={place} />
-      <span className="truncate">{place.name}</span>
+      <MiddleTruncate text={place.name} />
       {place.detail && (
         <span className={cn("ml-auto max-w-48 shrink-0 truncate pl-6 text-xs", place.original ? "text-tg-attention-text!" : "text-muted-foreground")}>
           {place.detail}
@@ -73,10 +74,16 @@ export function TerminalDrawer({
   /** Asks for the folders again: a branch may have changed, or a repository been cloned. */
   onRequestFolders: () => void
 }) {
-  // The chosen tab scrolls into view: with many of them the row scrolls.
+  // The chosen tab stays in view, also when the row gets narrower: with many of them it scrolls.
   const tabs = useRef<HTMLUListElement>(null)
   useEffect(() => {
-    if (open) tabs.current?.querySelector("[aria-current]")?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    const row = tabs.current
+    if (!open || !row) return
+    const show = () => row.querySelector("[aria-current]")?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    show()
+    const observer = new ResizeObserver(show)
+    observer.observe(row)
+    return () => observer.disconnect()
   }, [open, active])
   const choice = places !== null && places.places.length + places.mains.length > 1
   return (
@@ -108,7 +115,8 @@ export function TerminalDrawer({
                   className="flex items-center gap-1.5 rounded-md py-1 pr-1 pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
                   {place && <PlaceIcon place={place} />}
-                  <span className="max-w-48 truncate font-medium">{name}</span>
+                  <MiddleTruncate text={place?.name ?? "Terminal"} className="max-w-52 font-medium" />
+                  {count && <span className="-ml-1 shrink-0 whitespace-pre">{count}</span>}
                   {place?.note && (
                     <span className={cn("max-w-40 truncate", place.original ? "text-tg-attention-text" : "text-muted-foreground")}>{place.note}</span>
                   )}

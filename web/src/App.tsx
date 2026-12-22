@@ -1270,7 +1270,7 @@ export function App() {
           />
         )}
       </div>
-      <TitleBarEnd sidePanelOpen={sidePanelOpen}>
+      <TitleBarEnd terminal={{ open: views.drawer, onToggle: toggleTerminals }} sidePanelOpen={sidePanelOpen}>
         <SideViewButtons views={sideViews} open={sidePanelOpen ? sideView : null} onToggle={togglePanel} />
       </TitleBarEnd>
       <SearchPalette

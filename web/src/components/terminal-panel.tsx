@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { FitAddon } from "@xterm/addon-fit"
 import { Terminal } from "@xterm/xterm"
 import "@xterm/xterm/css/xterm.css"
-import { RotateCcwIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { wsUrl } from "@/lib/api"
@@ -48,7 +47,7 @@ type State = "connecting" | "running" | "ended" | "offline"
 interface TerminalPanelProps {
   /** The folder a new shell starts in (the conversation's working directory). */
   cwd: string
-  /** The panel is on screen (it stays mounted, with its shell, while another panel is shown). */
+  /** It is on screen (it stays mounted, with its shell, while another terminal shows or the drawer is closed). */
   visible: boolean
 }
 
@@ -64,7 +63,6 @@ export function TerminalPanel({ cwd, visible }: TerminalPanelProps) {
   }, [cwd])
   const dark = useIsDark()
   const [state, setState] = useState<State>("connecting")
-  const [shell, setShell] = useState("")
 
   /** Opens a connection and starts a shell in it (also again after the shell ended). */
   const connect = useCallback(() => {
@@ -99,7 +97,6 @@ export function TerminalPanel({ cwd, visible }: TerminalPanelProps) {
       switch (message.type) {
         case "started":
           clearTimeout(timer)
-          setShell(message.shell)
           setState("running")
           terminal.focus()
           break
@@ -185,25 +182,6 @@ export function TerminalPanel({ cwd, visible }: TerminalPanelProps) {
       aria-label="Terminal"
       className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-background"
     >
-      <header className="flex items-center justify-between gap-2 border-b py-1 pr-1 pl-3">
-        <h2 className="font-medium">
-          Terminal{" "}
-          {shell && (
-            <span className="font-normal text-muted-foreground">{shell}</span>
-          )}
-        </h2>
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="New terminal"
-            title="Start a new shell in the working folder"
-            onClick={connect}
-          >
-            <RotateCcwIcon />
-          </Button>
-        </div>
-      </header>
       <div className="relative min-h-0 flex-1 bg-tg-term-bg">
         <div className="absolute inset-0 p-2">
           <div ref={host} className="h-full w-full" />

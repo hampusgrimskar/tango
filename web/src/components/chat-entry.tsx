@@ -17,7 +17,7 @@ import { ImageThumb } from "@/components/image-thumb"
 /** What the subagent cards of a conversation need. */
 export interface SubagentLinks {
   subagents: Record<string, Subagent>
-  /** The one shown in the right panel. */
+  /** The one shown in the viewer. */
   selected: string | null
   onOpen: (id: string) => void
 }
@@ -39,7 +39,7 @@ interface ChatEntryProps {
 }
 
 /**
- * One entry of a conversation: the session's own, or a subagent's in the right panel. Memoized:
+ * One entry of a conversation: the session's own, or a subagent's in the viewer. Memoized:
  * long conversations have hundreds, and most do not change when the page around them does.
  */
 export const ChatEntry = memo(ChatEntryView, (a, b) =>

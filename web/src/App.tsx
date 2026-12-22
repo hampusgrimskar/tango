@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { ArchiveIcon, ArchiveRestoreIcon, ArrowDownIcon, GitBranchIcon } from "lucide-react"
+import { ArchiveIcon, ArrowDownIcon, GitBranchIcon } from "lucide-react"
 
 import { NewSession } from "@/components/new-session"
 import { AppSettings, type SettingsTab } from "@/components/app-settings"
@@ -17,22 +17,22 @@ import { ForkButton } from "@/components/fork-button"
 import { NotificationPrompt } from "@/components/notification-controls"
 import { PlanButton } from "@/components/plan-panel"
 import { ContextStatus, QuotaStatus, StatusBar } from "@/components/status-bar"
-import { TitleBar } from "@/components/title-bar"
+import { TitleBarEnd, TitleBarStart } from "@/components/title-bar"
+import { ChatHeader } from "@/components/chat-header"
 import { AgentIcon } from "@/components/agent-icon"
 import { highestLimit } from "@/lib/quota"
 import { PromptInput } from "@/components/prompt-input"
 import { RepoChip, RepoSelect } from "@/components/repo-chip"
 import { FilesPanel, type TreeRoot } from "@/components/files-panel"
-import type { RightPanel } from "@/components/right-bar"
 import { SidePanel, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
-import { TAB_DRAG_TYPE, TabBar, type TabItem } from "@/components/tab-bar"
-import { subagentTitle } from "@/components/subagent-card"
-import { CHAT, closeTab, evenSplit, focusPane, hideTab, layoutBoxes, keepTab, moveTab, newTabs, openKeptTab, openTab, previewTab, diffTab, fileTab, paneIds, paneOf, resizeSplit, showTab, splitTab, subagentTab, terminalTab, type DiffSource, type Divider, type Rect, type Side, type Tab, type TabsState } from "@/lib/tabs"
+import { ResizeHandle, SplitHandle, useStoredSplit } from "@/components/resize-handle"
+import { NO_VIEWS, addTerminal, removeTerminal, viewerKey, type DiffSource, type ViewState, type Viewer } from "@/lib/views"
+import { ViewerFrameContext, type ViewerFrame } from "@/lib/viewer-frame"
 import { blockPicker, emptySelection, signatureOf, type CommitSelection } from "@/lib/commit-selection"
 import { SessionSidebar, yourTurn } from "@/components/session-sidebar"
 import { SubagentPanel } from "@/components/subagent-panel"
 import { ToolGroup } from "@/components/tool-group"
-import { TerminalPanel } from "@/components/terminal-panel"
+import { TerminalDrawer } from "@/components/terminal-drawer"
 import { ThinkingIndicator } from "@/components/thinking-indicator"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -59,11 +59,12 @@ import { Toast, type ToastInfo } from "@/components/toast"
 /** How far from the end of the conversation (px) the "Go to bottom" button shows. */
 const GO_TO_BOTTOM_DISTANCE = 200
 
-/** Where a dragged tab lands on the content: pane `pane`, or a new pane on one side of it. */
-type DropTarget = { pane: number; side: Side | null }
-
-/** The height of a pane's tab bar. */
-const BAR_HEIGHT = "2.5rem"
+/** Where "side by side with the chat" is kept, and the shares of the space of the chat beside the viewer and above the terminals. */
+const BESIDE_KEY = "tango.viewerBeside"
+const CHAT_SHARE_KEY = "tango.chatShare"
+const TERMINAL_SPLIT_KEY = "tango.terminalSplit"
+/** The chat and the viewer each keep at least this many px side by side; with less room the viewer covers the chat. */
+const MIN_COLUMN = 280
 
 /** Where the side panel's state (open, view) and width are kept for the window. */
 const SIDE_PANEL_KEY = "tango.sidePanel"
@@ -82,9 +83,6 @@ function readSidePanel(): { open: boolean; view: SideView } {
 
 /** The side panel is 260 px wide at least, and at most 60 % of the window. */
 const clampSideWidth = (width: number) => Math.round(Math.min(Math.max(width, 260), window.innerWidth * 0.6))
-
-/** The smallest width or height a pane can be resized to, in px. */
-const MIN_PANE_PX = 160
 
 /** A conversation renders its last this many items first (see renderFrom in App). */
 const TAIL_ITEMS = 40
@@ -166,7 +164,7 @@ export function App() {
     setToast({ id: -notice.id, text: notice.text, icon: <GitBranchIcon aria-hidden /> })
   }
   /** Archives sessions (the user is done with them) or brings them back; archiving can be undone. */
-  // The session asked to open, shown in the tab and the list at once: the server confirms it only
+  // The session asked to open, shown in the title and the list at once: the server confirms it only
   // once the agent has loaded it. Dropped once it has.
   const [target, setTarget] = useState<{ connectorId: string; sessionId: string } | null>(null)
   if (target && session?.sessionId === target.sessionId) setTarget(null)
@@ -246,11 +244,10 @@ export function App() {
   )
   // Open by default on wide windows only.
   const [sidebarOpen, setSidebarOpen] = useState(() => window.matchMedia("(min-width: 1024px)").matches)
-  // The tabs (lib/tabs.ts) of each session, by connector and session id, as the user left them:
-  // opening a session again brings back its tabs and their layout. A conversation without a
-  // session yet keys on its number. Terminals belong to their session too; their shells keep
-  // running while another session is on screen.
-  const [tabsBySession, setTabsBySession] = useState<Record<string, TabsState>>({})
+  // What each session shows besides its chat (lib/views.ts), as the user left it: opening a session
+  // again brings it back. A conversation without a session yet keys on its number. Terminals belong
+  // to their session too; their shells keep running while another session is on screen.
+  const [viewsBySession, setViewsBySession] = useState<Record<string, ViewState>>({})
   // By the session's id alone: it stays when the conversation moves to another agent.
   const sessionKey = session ? session.sessionId : `new:${agent.conversation}`
   const keysRef = useRef({ session: sessionKey, conversation: `new:${agent.conversation}` })
@@ -258,14 +255,16 @@ export function App() {
     keysRef.current = { session: sessionKey, conversation: `new:${agent.conversation}` }
   })
   // Stable: memoized callbacks (openSubagent) use it. Changes go to the session on screen; once
-  // it has its session, the tabs kept under the conversation's number are dropped.
-  const setTabsState = useCallback((next: TabsState) => {
-    setTabsBySession((all) => {
+  // it has its session, what was kept under the conversation's number is dropped.
+  const updateViews = useCallback((change: (views: ViewState) => ViewState) => {
+    setViewsBySession((all) => {
       const { session: key, conversation } = keysRef.current
+      const next = change(all[key] ?? all[conversation] ?? NO_VIEWS)
       const rest = key === conversation ? all : Object.fromEntries(Object.entries(all).filter(([k]) => k !== conversation))
       return { ...rest, [key]: next }
     })
   }, [])
+  const setViewer = useCallback((viewer: Viewer | null) => updateViews((v) => ({ ...v, viewer })), [updateViews])
   const hasRepo = Boolean(agent.changes) || agent.repos.length > 0
   const filesWritten = agent.workFiles.filter((f) => f.written).length
   // The Files panel's tree: the project's folder (the working one), then the folders linked to it.
@@ -305,146 +304,71 @@ export function App() {
   const changedCount = agent.repos.reduce((sum, repo) => sum + repo.files, 0)
   // "Mention" in the Files panel: text for the prompt box.
   const [promptInsert, setPromptInsert] = useState<{ text: string; count: number } | undefined>(undefined)
-  // The tabs of the session on screen; a session without tabs yet starts on the chat alone (a new
-  // conversation that just got its session keeps the tabs it had before).
-  const tabs: TabsState = tabsBySession[sessionKey] ?? tabsBySession[`new:${agent.conversation}`] ?? newTabs()
-  // The git tab needs a repository, the files tab files, a subagent tab its subagent, the outline
-  // prompts.
-  const tabAvailable = (tab: Tab) =>
-    tab.kind === "git"
-      ? hasRepo
-      : tab.kind === "files"
-        ? cwd !== null
-        : tab.kind === "outline"
-          ? hasPrompts
-          : tab.kind === "subagent"
-            ? Boolean(tab.subagent && agent.subagents[tab.subagent])
-            : true
-  const tabById = new Map(tabs.tabs.map((tab) => [tab.id, tab]))
-  const available = (id: string) => id === CHAT || Boolean(tabById.get(id) && tabAvailable(tabById.get(id)!))
-  // The panes in reading order (the first at the top left): their tabs that can show now, and the
-  // one each shows. A pane with none of them shows nothing until one can.
-  const { panes: paneBoxes, dividers } = layoutBoxes(tabs.layout)
-  const panes = paneIds(tabs.layout).map((id) => {
-    const pane = tabs.panes[id]
-    const ids = pane.tabs.filter(available)
-    const active = ids.includes(pane.active) ? pane.active : ids.includes(CHAT) ? CHAT : (ids[0] ?? "")
-    return { id, ids, active, rect: paneBoxes.get(id)! }
-  })
-  // The pane of each shown tab.
-  const shownAt = new Map(panes.map((pane) => [pane.active, pane]))
-  const shownPanels = panes.flatMap((pane) => tabById.get(pane.active) ?? [])
-  // The chat's pane shows another tab: the chat stays mounted underneath (its scroll position kept).
-  const panelOpen = !shownAt.has(CHAT)
-  const terminals = tabs.tabs.filter((tab) => tab.kind === "terminal")
-  // The terminals of all sessions (each id once: a new conversation's tabs may also be stored
-  // under its session).
-  const allTerminals = [
-    ...new Map(
-      [...Object.values(tabsBySession), tabs].flatMap((state) => state.tabs.filter((tab) => tab.kind === "terminal")).map((tab) => [tab.id, tab])
-    ).values(),
-  ]
-  const tabItems = new Map<string, TabItem>(
-    tabs.tabs.map((tab) => {
-      const subagent = tab.subagent ? agent.subagents[tab.subagent] : undefined
-      const terminalIndex = terminals.indexOf(tab)
-      const label =
-        tab.kind === "git"
-          ? "Git"
-          : tab.kind === "files"
-            ? "Files"
-            : tab.kind === "outline"
-              ? "Outline"
-              : subagent
-                ? subagentTitle(subagent)
-                : terminalIndex <= 0
-                  ? "Terminal"
-                  : `Terminal ${terminalIndex + 1}`
-      // A diff or file: its name, the full path (and the commit) in the tooltip.
-      const file = tab.diff?.path ?? tab.path
-      if ((tab.kind === "diff" || tab.kind === "file") && file) {
-        const name = file.slice(file.lastIndexOf("/") + 1)
-        const title = tab.diff?.kind === "commit" ? `${file} in ${tab.diff.hash.slice(0, 7)}` : file
-        const item: TabItem = { id: tab.id, kind: tab.kind, label: name, title, preview: tabs.preview === tab.id }
-        return [tab.id, item] as const
-      }
-      const item: TabItem = { id: tab.id, kind: tab.kind, label, working: subagent ? isSubagentActive(subagent) : false }
-      return [tab.id, item] as const
-    })
-  )
-  const pct = (fraction: number) => `${fraction * 100}%`
-  // A pane's bar: at the top of its space.
-  const barStyle = (rect: Rect) => ({ left: pct(rect.left), top: pct(rect.top), width: pct(rect.width), height: BAR_HEIGHT })
-  // The box of a tab's content: its pane's space below the bar; hidden while the pane shows
-  // another tab (the chat stays, under the tab that covers it, to keep its scroll position). A
-  // click in it focuses the pane (new tabs open there).
-  const paneBox = (id: string, className?: string) => {
-    const pane = panes.find((p) => p.ids.includes(id))
-    const hidden = !pane || (pane.active !== id && id !== CHAT)
-    return {
-      style: pane
-        ? {
-            left: pct(pane.rect.left),
-            width: pct(pane.rect.width),
-            top: `calc(${pct(pane.rect.top)} + ${BAR_HEIGHT})`,
-            height: `calc(${pct(pane.rect.height)} - ${BAR_HEIGHT})`,
-          }
-        : undefined,
-      onPointerDownCapture: pane ? () => setTabsState(focusPane(tabs, pane.id)) : undefined,
-      className: cn("absolute", hidden && "hidden", className),
-    }
-  }
-  // Dragging a line between two parts of a split: the line follows the pointer; each part keeps
-  // at least MIN_PANE_PX.
+  // What the session on screen shows (a new conversation that just got its session keeps what it had).
+  const views = viewsBySession[sessionKey] ?? viewsBySession[`new:${agent.conversation}`] ?? NO_VIEWS
+  // A subagent shows once it is known (its session may still be loading).
+  const viewer = views.viewer?.kind === "subagent" && !agent.subagents[views.viewer.id] ? null : views.viewer
+  // The terminals of all sessions (each id once: a new conversation's may also be stored under its session).
+  const allTerminals = [...new Map([...Object.values(viewsBySession), views].flatMap((v) => v.terminals).map((t) => [t.id, t])).values()]
+  // The chat and the viewer side by side, if the user wants that and there is room; else the viewer
+  // takes the chat's place, and the chat stays mounted underneath (its scroll position and draft kept).
+  const [besideWanted, setBesideWanted] = useState(() => localStorage.getItem(BESIDE_KEY) === "true")
   const contentAreaRef = useRef<HTMLDivElement>(null)
-  const [resizing, setResizing] = useState<Divider | null>(null)
-  const resizeTo = (divider: Divider, event: React.PointerEvent) => {
-    const area = contentAreaRef.current?.getBoundingClientRect()
+  const mainColumnRef = useRef<HTMLDivElement>(null)
+  const [roomForBoth, setRoomForBoth] = useState(true)
+  useEffect(() => {
+    const area = contentAreaRef.current
     if (!area) return
-    const row = divider.dir === "row"
-    const length = row ? divider.box.width * area.width : divider.box.height * area.height
-    const offset = row ? event.clientX - area.left - divider.box.left * area.width : event.clientY - area.top - divider.box.top * area.height
-    setTabsState(resizeSplit(tabs, divider.split, divider.index, offset / length, MIN_PANE_PX / length))
+    const observer = new ResizeObserver(() => setRoomForBoth(area.clientWidth >= 2 * MIN_COLUMN))
+    observer.observe(area)
+    return () => observer.disconnect()
+  }, [])
+  const beside = viewer !== null && besideWanted && roomForBoth
+  const covered = viewer !== null && !beside
+  const toggleBeside = () => {
+    localStorage.setItem(BESIDE_KEY, String(!besideWanted))
+    setBesideWanted(!besideWanted)
   }
-  // The tab being dragged (TabBar), while it is.
-  const [dragging, setDragging] = useState<string | null>(null)
-  // Where it would land on the content: a new pane on one side, or into a pane.
-  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
-  // A terminal is started when its tab opens and kept (its shell runs while it is hidden).
+  const [chatShare, setChatShare, storeChatShare] = useStoredSplit(CHAT_SHARE_KEY, 0.45, 0.2, 0.8)
+  const [terminalSplit, setTerminalSplit, storeTerminalSplit] = useStoredSplit(TERMINAL_SPLIT_KEY, 0.65, 0.2, 0.85)
+  /** The chat's share when the line is at `clientX`: both columns keep MIN_COLUMN. */
+  const shareAt = (clientX: number) => {
+    const box = contentAreaRef.current?.getBoundingClientRect()
+    if (!box) return chatShare
+    return Math.min(Math.max(clientX - box.left, MIN_COLUMN), box.width - MIN_COLUMN) / box.width
+  }
+  const chatWidth = beside ? `clamp(${MIN_COLUMN}px, ${chatShare * 100}%, calc(100% - ${MIN_COLUMN}px))` : "100%"
+  // A terminal's shell starts when it is added, and runs on while it is hidden.
   const terminalCount = useRef(0)
-  const newTerminal = (state: TabsState = tabs) => {
-    terminalCount.current += 1
-    setTabsState(openTab(state, terminalTab(terminalCount.current, cwd ?? "")))
+  const newTerminal = () => {
+    const id = `terminal:${++terminalCount.current}`
+    updateViews((v) => addTerminal(v, { id, cwd: cwd ?? "" }))
   }
-  // Diffs and files open in the focused pane: a click in the preview tab (lib/tabs.ts), a double
-  // click in a tab of its own.
-  const openDiff = (diff: DiffSource, keep: boolean) =>
-    setTabsState(keep ? openKeptTab(tabs, diffTab(diff)) : previewTab(tabs, diffTab(diff)))
-  const openFile = (path: string, keep: boolean) =>
-    setTabsState(keep ? openKeptTab(tabs, fileTab(path)) : previewTab(tabs, fileTab(path)))
-  // A file made in the Files panel opens in a tab. The tabs of files trashed close; those of files
-  // moved or renamed show the file at its new path.
+  const toggleTerminals = () => {
+    if (views.terminals.length === 0) newTerminal()
+    else updateViews((v) => ({ ...v, drawer: !v.drawer }))
+  }
+  const openDiff = (diff: DiffSource) => setViewer({ kind: "diff", diff })
+  const openFile = (path: string) => setViewer({ kind: "file", path })
+  // A file made in the Files panel opens. The file on screen closes when it is trashed, and shows
+  // at its new path when it is moved or renamed.
   useEffect(() =>
     agent.onPathOp((result) => {
       if (result.error) return
       if (result.op === "create") {
-        if (!result.dir) openFile(result.path, true)
+        if (!result.dir) openFile(result.path)
         return
       }
-      const under = (file: string) => file === result.path || file.startsWith(result.path + "/")
-      const affected = tabs.tabs.filter((t) => t.kind === "file" && t.path && under(t.path))
-      if (affected.length === 0) return
-      let next = affected.reduce((state, t) => closeTab(state, t.id, "neighbor"), tabs)
-      const to = result.to
-      if (to) {
-        for (const t of affected) next = openKeptTab(next, fileTab(to + (t.path as string).slice(result.path.length)))
-      }
-      setTabsState(next)
+      if (views.viewer?.kind !== "file") return
+      const { path } = views.viewer
+      if (path !== result.path && !path.startsWith(result.path + "/")) return
+      if (result.to) openFile(result.to + path.slice(result.path.length))
+      else setViewer(null)
     })
   )
-  // The repository of the Git view's changes: a changed file's diff tab asks for its diff there.
+  // The repository of the Git view's changes: a changed file's diff asks for its diff there.
   const changesRoot = agent.changesRepo ?? agent.selectedRepo ?? agent.repos[0]?.root ?? null
-  // What the next commit takes. Kept here, so the Git view and a changed file's diff tab tick the
+  // What the next commit takes. Kept here, so the Git view and a changed file's diff tick the
   // same files and blocks; it starts afresh after each commit or stash, and in another repository.
   const selectionKey = `${agent.changesRepo}-${agent.commit.count}-${agent.stashResult.count}`
   const [selectionState, setSelectionState] = useState<{ key: string; selection: CommitSelection }>(() => ({
@@ -454,11 +378,11 @@ export function App() {
   if (selectionState.key !== selectionKey) setSelectionState({ key: selectionKey, selection: emptySelection() })
   const commitSelection = selectionState.selection
   const setCommitSelection = (selection: CommitSelection) => setSelectionState({ key: selectionKey, selection })
-  // The diffs and the file shown in tabs now: their rows in the side panel are marked.
-  const shownDiffs = shownPanels.flatMap((tab) => (tab.kind === "diff" && tab.diff ? [tab.diff] : []))
-  const shownWorking = shownDiffs.find((d) => d.kind === "working" && d.repo === changesRoot)?.path ?? null
-  const shownCommit = shownDiffs.flatMap((d) => (d.kind === "commit" ? [{ hash: d.hash, path: d.path }] : []))[0] ?? null
-  const shownFile = shownPanels.find((tab) => tab.kind === "file")?.path ?? null
+  // The diff or file on screen: its row in the side panel is marked.
+  const shownDiff = viewer?.kind === "diff" ? viewer.diff : null
+  const shownWorking = shownDiff?.kind === "working" && shownDiff.repo === changesRoot ? shownDiff.path : null
+  const shownCommit = shownDiff?.kind === "commit" ? { hash: shownDiff.hash, path: shownDiff.path } : null
+  const shownFile = viewer?.kind === "file" ? viewer.path : null
   // The side panel (components/side-panel.tsx): open or not, the view it shows and its width, kept
   // for the window.
   const [sidePanel, setSidePanel] = useState<{ open: boolean; view: SideView }>(readSidePanel)
@@ -494,14 +418,9 @@ export function App() {
     setSidePanel({ open: true, view })
   }
   // A shortcut or a status bar chip: opens the side panel on that view; pressed again it closes
-  // it. The terminal's opens or hides a terminal tab (its shell keeps running).
-  const togglePanel = (panel: RightPanel) => {
-    if (panel === "terminal") {
-      const shown = shownPanels.find((tab) => tab.kind === "terminal")
-      if (shown) return setTabsState(hideTab(tabs, shown.id))
-      const last = terminals.at(-1)
-      return last ? setTabsState(showTab(tabs, last.id)) : newTerminal()
-    }
+  // it. The terminal's opens or hides the drawer (its shells keep running).
+  const togglePanel = (panel: SideView | "terminal") => {
+    if (panel === "terminal") return toggleTerminals()
     if (sidePanelOpen && sideView === panel) return setSidePanel((p) => ({ ...p, open: false }))
     openSideView(panel)
   }
@@ -522,21 +441,14 @@ export function App() {
       setSearchOpen((open) => !open)
       return
     }
-    // The tabs of the focused pane (the one clicked last), as its bar shows them.
-    if (action === "previousTab" || action === "nextTab" || action === "closeTab") {
-      const pane = panes.find((p) => p.id === tabs.focus) ?? panes[0]
+    // In a terminal it closes that one, else the viewer. With nothing to close it does nothing:
+    // Cmd+W must not close the window.
+    if (action === "closeTab") {
       event.preventDefault()
       event.stopPropagation()
-      if (!pane?.active) return
-      if (action === "closeTab") {
-        // The chat cannot be closed.
-        if (pane.active !== CHAT) setTabsState(closeTab(tabs, pane.active, "neighbor"))
-        return
-      }
-      if (pane.ids.length < 2) return
-      const index = pane.ids.indexOf(pane.active)
-      const step = action === "nextTab" ? 1 : -1
-      setTabsState(showTab(tabs, pane.ids[(index + step + pane.ids.length) % pane.ids.length]))
+      const inTerminal = event.target instanceof Element && event.target.closest("[data-terminals]") !== null
+      if (inTerminal && views.terminal) updateViews((v) => removeTerminal(v, views.terminal!))
+      else if (viewer) setViewer(null)
       return
     }
     if (action === "archive") {
@@ -567,19 +479,28 @@ export function App() {
     window.addEventListener("keydown", listener, true)
     return () => window.removeEventListener("keydown", listener, true)
   }, [])
-  /** Shows a subagent's work in a tab of the right pane. */
-  const tabsRef = useRef(tabs)
+  // Esc closes the viewer, unless something else takes it: a field outside the viewer, a terminal,
+  // or an open menu or dialog.
+  const viewerRef = useRef<HTMLDivElement>(null)
+  const viewerOpen = viewer !== null
   useEffect(() => {
-    tabsRef.current = tabs
-  })
-  const openSubagent = useCallback((id: string) => {
-    setTabsState(openTab(tabsRef.current, subagentTab(id)))
-  }, [setTabsState])
+    if (!viewerOpen) return
+    const listener = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element)) return
+      if (event.target.closest("[data-terminals], [role=dialog], [role=menu], [role=listbox]")) return
+      if (isEditableTarget(event.target) && !viewerRef.current?.contains(event.target)) return
+      setViewer(null)
+    }
+    window.addEventListener("keydown", listener)
+    return () => window.removeEventListener("keydown", listener)
+  }, [viewerOpen, setViewer])
+  /** Shows a subagent's work in the viewer. */
+  const openSubagent = useCallback((id: string) => setViewer({ kind: "subagent", id }), [setViewer])
   // openSubagent is stable, so the (memoized) chat entries skip re-rendering when a panel or the
   // sidebar opens; that matters in long conversations.
   const links: SubagentLinks = {
     subagents: agent.subagents,
-    selected: shownPanels.find((tab) => tab.kind === "subagent")?.subagent ?? null,
+    selected: viewer?.kind === "subagent" ? viewer.id : null,
     onOpen: openSubagent,
   }
   // The commit message: the button asks the agent in the chat, and its reply, once it holds a
@@ -800,24 +721,64 @@ export function App() {
     </span>
   )
 
+  // A prompt picked in the Outline brings back the chat it is in, if the viewer covers it.
+  const outlineNav = {
+    ...nav,
+    jumpTo: (index: number) => {
+      if (covered) setViewer(null)
+      nav.jumpTo(index)
+    },
+  }
+  const toggleSidePanel = () => setSidePanel((p) => ({ ...p, open: !p.open }))
+  const diffView = (source: DiffSource) => {
+    if (source.kind === "commit") {
+      return (
+        <DiffTab
+          path={source.path}
+          where={`Commit ${source.hash.slice(0, 7)}`}
+          diff={agent.fileDiffs[commitDiffKey(source.hash, source.path)]}
+          version=""
+          onRequest={() => agent.requestCommitDiff(source.hash, source.path)}
+        />
+      )
+    }
+    // A changed file of the Git view's repository: asked for again when it changes, and its blocks
+    // of changes can be ticked for the next commit.
+    const changed = source.repo === changesRoot ? agent.changes?.files.find((f) => f.path === source.path) : undefined
+    return (
+      <DiffTab
+        path={source.path}
+        where="Changes"
+        diff={agent.fileDiffs[workingDiffKey(source.repo, source.path)]}
+        version={changed ? signatureOf(changed) : ""}
+        onRequest={() => agent.requestWorkingDiff(source.repo, source.path)}
+        blocks={
+          changed
+            ? (total) => blockPicker(commitSelection, setCommitSelection, changed, total, !connected || running || agent.commit.status === "committing")
+            : undefined
+        }
+      />
+    )
+  }
+  const viewerFrame: ViewerFrame = {
+    start: !sidebarOpen && !beside,
+    end: !sidePanelOpen,
+    beside,
+    onBeside: roomForBoth ? toggleBeside : undefined,
+    onClose: () => setViewer(null),
+    waiting: waitingForAnswer,
+  }
+
   return (
     // Relative image paths in replies are resolved against the conversation's folder.
     <AutoApproveContext value={autoApproveContext}>
       {!sidebarOpen && <Toast toast={toast} onDismiss={() => setToast(null)} />}
     <FolderContext value={cwd}>
-    <div className="flex h-svh flex-col bg-tg-root text-sm">
-    <TitleBar
-      sidebarOpen={sidebarOpen}
-      onToggleSidebar={() => setSidebarOpen((open) => !open)}
-      sidePanel={
-        sideViews.length > 0
-          ? { open: sidePanelOpen, onToggle: () => setSidePanel((p) => ({ ...p, open: !p.open })) }
-          : null
-      }
-    />
-    {/* The sessions, the tabs with what they show, and the right bar, edge to edge. */}
+    <div className="relative flex h-svh flex-col bg-tg-root text-sm">
+    <TitleBarStart sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((open) => !open)} />
+    {/* The sessions, the chat with the viewer and the terminals, and the side panel, edge to edge. */}
     <div className="flex min-h-0 flex-1 islands:gap-1.5 islands:p-1.5 islands:pb-0">
-      {/* The sessions (the logo and their toggle are in the title bar). Slides in and out: the width (and the gap,
+      {/* The sessions (the logo and their toggle lie over the top, TitleBarStart). Slides in and out: the width (and the gap,
           via the margin) animate to 0 while the list slides left; closed, it is inert. */}
       <div
         inert={!sidebarOpen}
@@ -830,7 +791,7 @@ export function App() {
       >
         <div
           className={cn(
-            "flex h-full w-68 flex-col gap-2 pt-3 pb-3 pl-4 islands:w-64 islands:pt-0.5 islands:pb-2 islands:pl-2 transition-transform duration-200 ease-out motion-reduce:transition-none",
+            "flex h-full w-68 flex-col gap-2 pt-11 pb-3 pl-4 islands:w-64 islands:pt-9 islands:pb-2 islands:pl-2 transition-transform duration-200 ease-out motion-reduce:transition-none",
             !sidebarOpen && "-translate-x-full"
           )}
         >
@@ -870,118 +831,32 @@ export function App() {
           </div>
         </div>
       </div>
-      {/* The tabs at the top, the chat or the open tab below. */}
-      <div className="flex min-w-0 flex-1 flex-col bg-background islands:overflow-hidden islands:rounded-xl islands:border">
-        <div ref={contentAreaRef} className={cn("relative flex min-h-0 flex-1 flex-col", resizing && "select-none")}>
-          {/* One bar per pane, at the top of its space. Above the drop layer: a tab dropped on a
-              bar goes into its row of tabs. */}
-          {panes.map((pane) => (
-            <TabBar
-              key={pane.id}
-              style={barStyle(pane.rect)}
-              className="absolute z-40 border-b border-tg-line bg-background px-2 islands:border-b-0 islands:px-1.5"
-              chat={{
-                // The open session's name and agent; a double click renames it.
-                // The session being opened at once, else the open one.
-                title: (target ? agent.sessions.find((s) => s.id === target.sessionId) : saved)?.title || "New session",
-                connectorId: target?.connectorId ?? saved?.connectorId ?? agent.connector?.id ?? null,
-                onRename: saved ? (title) => agent.renameSession(saved.connectorId, saved.id, title) : undefined,
-              }}
-              trailing={
-                pane.ids.includes(CHAT) && saved ? (
-                  <button
-                    type="button"
-                    aria-label={saved.archived ? "Unarchive session" : "Archive session"}
-                    title={`${saved.archived ? "Unarchive" : "Archive"} session${keybinds.archive ? ` (${formatBinding(keybinds.archive)})` : ""}`}
-                    disabled={saved.state === "running" || saved.state === "waiting"}
-                    onClick={() => archiveSessions([saved], saved.archived !== true)}
-                    className="flex size-6 shrink-0 items-center justify-center self-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-40"
-                  >
-                    {saved.archived ? <ArchiveRestoreIcon className="size-4" aria-hidden /> : <ArchiveIcon className="size-4" aria-hidden />}
-                  </button>
-                ) : undefined
-              }
-              ids={pane.ids}
-              items={tabItems}
-              active={pane.active}
-              onSelect={(id) => setTabsState(showTab(tabs, id))}
-              onClose={(id) => setTabsState(closeTab(tabs, id, "neighbor"))}
-              onKeep={(id) => setTabsState(keepTab(tabs, id))}
-              onNewTerminal={() => newTerminal(focusPane(tabs, pane.id))}
-              onDrag={(id) => {
-                setDragging(id)
-                setDropTarget(null)
-              }}
-              onDrop={(id, index) => {
-                // `index` counts the tabs that can show; place it among all of the pane's tabs.
-                const before = pane.ids[index]
-                const all = tabs.panes[pane.id].tabs
-                setTabsState(moveTab(tabs, id, pane.id, before === undefined ? all.length : all.indexOf(before)))
-                // The tab may now be in another bar: its old element is gone and sends no dragend.
-                setDragging(null)
-                setDropTarget(null)
-              }}
-            />
-          ))}
-          {/* The lines between the parts of each split; dragged (or arrow keys) they resize them. */}
-          {dividers.map((divider) => {
-            const row = divider.dir === "row"
-            const at = row
-              ? { left: pct(divider.box.left + divider.at * divider.box.width), top: pct(divider.box.top), height: pct(divider.box.height) }
-              : { top: pct(divider.box.top + divider.at * divider.box.height), left: pct(divider.box.left), width: pct(divider.box.width) }
-            const active = resizing?.split === divider.split && resizing.index === divider.index
-            return (
-              <div
-                key={`${divider.split}-${divider.index}`}
-                role="separator"
-                aria-label="Resize panes"
-                aria-orientation={row ? "vertical" : "horizontal"}
-                aria-valuenow={Math.round(divider.at * 100)}
-                tabIndex={0}
-                onPointerDown={(event) => {
-                  event.preventDefault()
-                  event.currentTarget.setPointerCapture(event.pointerId)
-                  setResizing(divider)
-                }}
-                onPointerMove={(event) => {
-                  if (active) resizeTo(divider, event)
-                }}
-                onPointerUp={() => setResizing(null)}
-                onPointerCancel={() => setResizing(null)}
-                onDoubleClick={() => setTabsState(evenSplit(tabs, divider.split))}
-                onKeyDown={(event) => {
-                  const back = row ? "ArrowLeft" : "ArrowUp"
-                  const forward = row ? "ArrowRight" : "ArrowDown"
-                  if (event.key !== back && event.key !== forward) return
-                  event.preventDefault()
-                  const area = contentAreaRef.current?.getBoundingClientRect()
-                  const length = area ? (row ? divider.box.width * area.width : divider.box.height * area.height) : 1000
-                  setTabsState(
-                    resizeSplit(tabs, divider.split, divider.index, divider.at + (event.key === forward ? 0.05 : -0.05), MIN_PANE_PX / length)
-                  )
-                }}
-                title="Drag to resize; double-click for equal sizes"
-                style={at}
-                className={cn(
-                  "group absolute z-40 flex items-center justify-center outline-none",
-                  row ? "w-2 -translate-x-1/2 cursor-col-resize" : "h-2 -translate-y-1/2 cursor-row-resize",
-                  dragging && "pointer-events-none"
-                )}
-              >
-                <span
-                  className={cn(
-                    "bg-border transition-colors group-hover:bg-tg-text-faint group-focus-visible:bg-tg-text-muted",
-                    row ? "h-full w-px" : "h-px w-full",
-                    active && "bg-tg-text-muted"
-                  )}
-                />
-              </div>
-            )
-          })}
-          {/* The chat: scrolls anywhere in its pane, the scrollbar at its edge; its content and
+      {/* The chat and the viewer, with the terminals below. */}
+      <div ref={mainColumnRef} className="flex min-w-0 flex-1 flex-col bg-background islands:overflow-hidden islands:rounded-xl islands:border">
+        <div ref={contentAreaRef} style={{ flexGrow: views.drawer ? terminalSplit : 1 }} className="relative min-h-0 shrink basis-0">
+          {/* The chat: scrolls anywhere in its column, the scrollbar at its edge; its content and
               the prompt stay a centred column. min-w-0: may shrink below its widest line. */}
-          <div {...paneBox(CHAT, "flex flex-col")}>
-          <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-4 pb-3 pl-6", isNew && "justify-center")}>
+          <div inert={covered} style={{ width: chatWidth }} className={cn("absolute inset-y-0 left-0 flex flex-col", covered && "opacity-0")}>
+          <ChatHeader
+            // Another session: a name being typed is not for it.
+            key={sessionKey}
+            // The session being opened at once, else the open one.
+            title={(target ? agent.sessions.find((s) => s.id === target.sessionId) : saved)?.title || "New session"}
+            onRename={saved ? (title) => agent.renameSession(saved.connectorId, saved.id, title) : undefined}
+            archive={
+              saved && {
+                archived: saved.archived === true,
+                disabled: saved.state === "running" || saved.state === "waiting",
+                keys: keybinds.archive ? formatBinding(keybinds.archive) : null,
+                onToggle: () => archiveSessions([saved], saved.archived !== true),
+              }
+            }
+            start={!sidebarOpen}
+            end={!sidePanelOpen && !beside}
+          />
+          <div className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 pb-3 pl-6", isNew && "justify-center")}>
+            {/* Messages fade out under the top row, which has no line. */}
+            {!isNew && <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-4 bg-linear-to-b from-background to-transparent" />}
             {status === "no token" && (
               <p className={cn("mx-auto w-full max-w-3xl text-muted-foreground", "pr-6")}>
                 Open the link with <span className="font-mono">#token=</span> that the server prints
@@ -998,7 +873,7 @@ export function App() {
               </div>
             )}
             {/* While an opened history replays out of sight. */}
-            {settling && !panelOpen && (
+            {settling && (
               <div role="status" className="pointer-events-none absolute inset-x-0 top-1/3 flex items-center justify-center gap-2 text-muted-foreground">
                 <Spinner className="text-tg-accent motion-reduce:animate-none" aria-hidden />
                 <span className="shimmer motion-reduce:shimmer-none">Opening…</span>
@@ -1025,17 +900,13 @@ export function App() {
                 else if (scrolledUp && !atBottomRef.current) setAwayFromBottom(true)
               }}
               aria-label="Conversation"
-              // Another tab takes the whole view; the messages keep their layout and scroll position
-              // underneath and come back with the Chat tab.
-              inert={panelOpen}
               className={cn(
-                "min-h-0 overflow-y-auto transition-[padding,opacity] duration-200 motion-reduce:transition-none",
+                "min-h-0 overflow-y-auto transition-[padding] duration-200 motion-reduce:transition-none",
                 // A new conversation: the heading and the prompt box sit together in the middle.
                 isNew ? "flex-none" : "flex-1",
                 "pr-6",
                 // Room at the end for the prompt box that floats over it.
                 !isNew && "pb-[calc(var(--prompt-h,0px)+1rem)]",
-                panelOpen && "opacity-0",
                 // An opened history replays out of sight; it shows once it sits at its end.
                 settling && "invisible"
               )}
@@ -1131,13 +1002,11 @@ export function App() {
 
             <div
               ref={promptRef}
-              inert={panelOpen}
               className={cn(
-                "pr-6 transition-opacity duration-200 motion-reduce:transition-none",
-                // Floats over the end of the conversation (the pane box is its containing block);
+                "pr-6",
+                // Floats over the end of the conversation (the box around both is its containing block);
                 // clicks between its parts reach the conversation and its scrollbar.
-                !isNew && "pointer-events-none absolute inset-x-0 bottom-3 z-10 pr-[calc(0.75rem+var(--scrollbar-w,0px))] pl-3 *:pointer-events-auto",
-                panelOpen && "opacity-0"
+                !isNew && "pointer-events-none absolute inset-x-0 bottom-3 z-10 pr-[calc(0.75rem+var(--scrollbar-w,0px))] pl-3 *:pointer-events-auto"
               )}
             >
               {/* Over a conversation the box reaches 0.75rem past the chat column on each side. */}
@@ -1187,155 +1056,75 @@ export function App() {
             </div>
           </div>
           </div>
-          {/* The other tabs (subagents, terminals), each in its pane, over the chat when it is in the
-              same pane. */}
-              {/* One per subagent tab that is shown: two panes may show two subagents. */}
-              {shownPanels.map(
-                (tab) =>
-                  tab.kind === "subagent" && tab.subagent && agent.subagents[tab.subagent] && (
-                    <div key={tab.id} {...paneBox(tab.id, "z-20 bg-background")}>
-                      <SubagentPanel
-                        subagent={agent.subagents[tab.subagent]}
-                        links={links}
-                        onAnswerPermission={agent.answerPermission}
-                        onStop={agent.stopSubagent}
-                      />
-                    </div>
-                  )
-              )}
-              {/* One per diff or file tab that is shown. */}
-              {shownPanels.map((tab) => {
-                if (tab.kind === "file" && tab.path) {
-                  const file = agent.workFiles.find((f) => f.path === tab.path)
-                  return (
-                    <div key={tab.id} {...paneBox(tab.id, "z-20 bg-background")}>
-                      <FileTab path={tab.path} exists={file?.exists ?? true} content={agent.fileContents[tab.path]} saved={agent.fileSaves[tab.path]} onRequest={agent.requestFile} onSave={agent.saveFile} />
-                    </div>
-                  )
-                }
-                if (tab.kind !== "diff" || !tab.diff) return null
-                const source = tab.diff
-                if (source.kind === "commit") {
-                  return (
-                    <div key={tab.id} {...paneBox(tab.id, "z-20 bg-background")}>
-                      <DiffTab
-                        path={source.path}
-                        where={`Commit ${source.hash.slice(0, 7)}`}
-                        diff={agent.fileDiffs[commitDiffKey(source.hash, source.path)]}
-                        version={tab.id}
-                        onRequest={() => agent.requestCommitDiff(source.hash, source.path)}
-                      />
-                    </div>
-                  )
-                }
-                // A changed file of the Git view's repository: asked for again when it changes, and
-                // its blocks of changes can be ticked for the next commit.
-                const changed = source.repo === changesRoot ? agent.changes?.files.find((f) => f.path === source.path) : undefined
-                return (
-                  <div key={tab.id} {...paneBox(tab.id, "z-20 bg-background")}>
-                    <DiffTab
-                      path={source.path}
-                      where="Changes"
-                      diff={agent.fileDiffs[workingDiffKey(source.repo, source.path)]}
-                      version={changed ? signatureOf(changed) : tab.id}
-                      onRequest={() => agent.requestWorkingDiff(source.repo, source.path)}
-                      blocks={
-                        changed
-                          ? (total) => blockPicker(commitSelection, setCommitSelection, changed, total, !connected || running || agent.commit.status === "committing")
-                          : undefined
-                      }
-                    />
-                  </div>
-                )
-              })}
-              {/* One per terminal tab of every session, mounted as long as the tab is open (also
-                  while another tab, another session or the other pane shows): the shell runs
-                  meanwhile. Only the session on screen places its terminals. */}
-              {allTerminals.map((tab) => (
-                <div key={tab.id} {...paneBox(tab.id, "z-20 bg-background")}>
-                  <TerminalPanel cwd={tab.cwd ?? cwd ?? ""} visible={shownAt.has(tab.id)} />
-                </div>
-              ))}
-              {/* While a tab is dragged: where it can be dropped on the content. Near an edge of a
-                  pane (within 25 % of it) a new pane opens on that side of it; elsewhere in another
-                  pane, that pane takes the tab. */}
-              {dragging && (
-                <div
-                  className="absolute inset-0 z-30"
-                  onDragOver={(event) => {
-                    if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return
-                    const box = event.currentTarget.getBoundingClientRect()
-                    const x = (event.clientX - box.left) / box.width
-                    const y = (event.clientY - box.top) / box.height
-                    const pane = panes.find(
-                      (p) => x >= p.rect.left && x <= p.rect.left + p.rect.width && y >= p.rect.top && y <= p.rect.top + p.rect.height
-                    )
-                    let target: DropTarget | null = null
-                    if (pane) {
-                      // The pointer in the pane, from 0 to 1 across it.
-                      const px = (x - pane.rect.left) / pane.rect.width
-                      const py = (y - pane.rect.top) / pane.rect.height
-                      const edges: [Side, number][] = [
-                        ["left", px],
-                        ["right", 1 - px],
-                        ["top", py],
-                        ["bottom", 1 - py],
-                      ]
-                      const [side, distance] = edges.reduce((a, b) => (b[1] < a[1] ? b : a))
-                      target = { pane: pane.id, side: distance < 0.25 ? side : null }
-                    }
-                    // Nothing to do: a pane onto itself, or the only tab of a pane next to itself.
-                    const from = paneOf(tabs, dragging)
-                    const useless =
-                      !target ||
-                      (target.pane === from && (target.side === null || tabs.panes[from].tabs.length < 2))
-                    setDropTarget(useless ? null : target)
-                    if (useless) return
-                    event.preventDefault()
-                    event.dataTransfer.dropEffect = "move"
-                  }}
-                  onDragLeave={(event) => {
-                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null)
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault()
-                    const id = event.dataTransfer.getData(TAB_DRAG_TYPE)
-                    if (id && dropTarget) {
-                      setTabsState(
-                        dropTarget.side
-                          ? splitTab(tabs, id, dropTarget.pane, dropTarget.side)
-                          : moveTab(tabs, id, dropTarget.pane, tabs.panes[dropTarget.pane].tabs.length)
-                      )
-                    }
-                    setDragging(null)
-                    setDropTarget(null)
-                  }}
-                >
-                  {dropTarget && (
-                    <div
-                      aria-hidden
-                      className="pointer-events-none absolute rounded-lg border-2 border-tg-text-faint bg-tg-row-active/60 transition-[left,top,width,height] duration-100"
-                      style={(() => {
-                        // The half of the pane a new pane would take, or the whole pane.
-                        const pane = paneBoxes.get(dropTarget.pane)!
-                        const side = dropTarget.side
-                        const rect: Rect = {
-                          left: pane.left + (side === "right" ? pane.width / 2 : 0),
-                          top: pane.top + (side === "bottom" ? pane.height / 2 : 0),
-                          width: side === "left" || side === "right" ? pane.width / 2 : pane.width,
-                          height: side === "top" || side === "bottom" ? pane.height / 2 : pane.height,
-                        }
-                        return {
-                          left: `calc(${pct(rect.left)} + 0.5rem)`,
-                          top: `calc(${pct(rect.top)} + 0.5rem)`,
-                          width: `calc(${pct(rect.width)} - 1rem)`,
-                          height: `calc(${pct(rect.height)} - 1rem)`,
-                        }
-                      })()}
-                    />
-                  )}
-                </div>
-              )}
+          {/* The viewer: a diff, a file or a subagent, in the chat's place or beside it. */}
+          {viewer && (
+            <ViewerFrameContext value={viewerFrame}>
+              <div
+                ref={viewerRef}
+                key={viewerKey(viewer)}
+                style={{ left: beside ? chatWidth : 0 }}
+                className={cn("absolute inset-y-0 right-0", beside && "border-l border-tg-line")}
+              >
+                {viewer.kind === "subagent" && (
+                  <SubagentPanel
+                    subagent={agent.subagents[viewer.id]}
+                    links={links}
+                    onAnswerPermission={agent.answerPermission}
+                    onStop={agent.stopSubagent}
+                  />
+                )}
+                {viewer.kind === "file" && (
+                  <FileTab
+                    path={viewer.path}
+                    exists={agent.workFiles.find((f) => f.path === viewer.path)?.exists ?? true}
+                    content={agent.fileContents[viewer.path]}
+                    saved={agent.fileSaves[viewer.path]}
+                    onRequest={agent.requestFile}
+                    onSave={agent.saveFile}
+                  />
+                )}
+                {viewer.kind === "diff" && diffView(viewer.diff)}
+                {beside && (
+                  <ResizeHandle
+                    label="Resize the chat and the viewer"
+                    value={chatShare * 100}
+                    min={20}
+                    max={80}
+                    onDragStart={() => {}}
+                    onDrag={(x) => setChatShare(shareAt(x))}
+                    onDragEnd={() => storeChatShare(chatShare)}
+                    onStep={(delta) => {
+                      const box = contentAreaRef.current?.getBoundingClientRect()
+                      if (box) storeChatShare(shareAt(box.left + chatShare * box.width - delta))
+                    }}
+                  />
+                )}
+              </div>
+            </ViewerFrameContext>
+          )}
+        </div>
+        {views.drawer && (
+          <SplitHandle
+            label="Resize the terminals"
+            fraction={terminalSplit}
+            min={0.2}
+            max={0.85}
+            container={() => mainColumnRef.current}
+            onChange={setTerminalSplit}
+            onDone={storeTerminalSplit}
+          />
+        )}
+        <div style={{ flexGrow: views.drawer ? 1 - terminalSplit : 0 }} className="min-h-0 shrink basis-0">
+          <TerminalDrawer
+            open={views.drawer}
+            terminals={views.terminals}
+            all={allTerminals}
+            active={views.terminal}
+            onSelect={(id) => updateViews((v) => ({ ...v, terminal: id }))}
+            onClose={(id) => updateViews((v) => removeTerminal(v, id))}
+            onNew={newTerminal}
+            onHide={() => updateViews((v) => ({ ...v, drawer: false }))}
+          />
         </div>
       </div>
       {/* The side panel: Git, Files, Outline and Subagents, one at a time. Slides in and out like
@@ -1349,7 +1138,7 @@ export function App() {
           resizingSide && "transition-none select-none"
         )}
       >
-        <div style={{ width: sidePanelWidth }} className="h-full islands:pb-1.5">
+        <div style={{ width: sidePanelWidth }} className="h-full">
           <SidePanel
             views={sideViews}
             view={sideView}
@@ -1366,18 +1155,11 @@ export function App() {
                         locked={!connected || running}
                         selection={commitSelection}
                         onSelection={setCommitSelection}
-                        onOpenFile={(path, keep) => changesRoot && openDiff({ kind: "working", repo: changesRoot, path }, keep)}
+                        onOpenFile={(path) => changesRoot && openDiff({ kind: "working", repo: changesRoot, path })}
                         shown={shownWorking}
                         discard={agent.discard}
                         onDiscard={agent.discardFiles}
                         onDiscardClear={agent.clearDiscard}
-                        sync={{
-                          info: agent.gitSync,
-                          result: agent.syncResult,
-                          disabled: !connected || running,
-                          onSync: agent.sync,
-                          onClear: agent.clearSync,
-                        }}
                         writtenMessage={writtenMessage}
                         writeState={writeState}
                         onWriteMessage={writeCommitMessage}
@@ -1391,7 +1173,7 @@ export function App() {
                           files: agent.commitFilesInfo,
                           onRequestStashes: agent.requestStashes,
                           onRequestCommit: agent.requestCommit,
-                          onOpenFile: (hash, path, keep) => openDiff({ kind: "commit", hash, path }, keep),
+                          onOpenFile: (hash, path) => openDiff({ kind: "commit", hash, path }),
                           shown: shownCommit,
                           onAction: agent.stashAction,
                           onClearResult: agent.clearStashResult,
@@ -1402,7 +1184,7 @@ export function App() {
                           branch: agent.gitBranch,
                           onRequestLog: agent.requestLog,
                           onRequestCommit: agent.requestCommit,
-                          onOpenFile: (hash, path, keep) => openDiff({ kind: "commit", hash, path }, keep),
+                          onOpenFile: (hash, path) => openDiff({ kind: "commit", hash, path }),
                           shown: shownCommit,
                         }}
                         repo={
@@ -1435,7 +1217,7 @@ export function App() {
                       opError={agent.pathOp?.error ? { n: agent.pathOp.n, message: agent.pathOp.error } : null}
                     />
                 )}
-            {sideView === "outline" && <OutlinePanel nav={nav} />}
+            {sideView === "outline" && <OutlinePanel nav={outlineNav} />}
             {sideView === "subagent" && (
               <SubagentList subagents={subagentList} selected={links.selected} onOpen={openSubagent} />
             )}
@@ -1467,10 +1249,14 @@ export function App() {
               setSidePanelWidth(next)
               localStorage.setItem(SIDE_WIDTH_KEY, String(next))
             }}
-            className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize outline-none hover:bg-tg-text-faint/40 focus-visible:bg-tg-text-faint/60"
+            className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize outline-none focus-visible:bg-tg-text-faint/60"
           />
         )}
       </div>
+      <TitleBarEnd
+        terminal={{ open: views.drawer, onToggle: toggleTerminals }}
+        sidePanel={sideViews.length > 0 ? { open: sidePanelOpen, onToggle: toggleSidePanel } : null}
+      />
       <SearchPalette
         open={searchOpen}
         onOpenChange={setSearchOpen}

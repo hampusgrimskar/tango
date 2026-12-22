@@ -12,8 +12,8 @@ interface CommitViewProps {
   /** The files of the commit last asked for (may be of another commit than `hash`). */
   files: CommitFilesInfo | null
   onRequestCommit: (hash: string) => void
-  /** Opens a file's diff in a tab: the preview one, or one of its own (`keep`, a double click). */
-  onOpenFile: (hash: string, path: string, keep: boolean) => void
+  /** Opens a file's diff in the viewer. */
+  onOpenFile: (hash: string, path: string) => void
   /** The file of this commit shown in a tab now, if any. */
   shown: string | null
 }
@@ -47,10 +47,9 @@ export function CommitView({ hash, hint, files, onRequestCommit, onOpenFile, sho
           <li key={f.path}>
             <button
               type="button"
-              title={`${status.label}: ${f.path}. Double-click to keep the tab.`}
+              title={`${status.label}: ${f.path}`}
               aria-current={selected ? "true" : undefined}
-              onClick={() => onOpenFile(hash, f.path, false)}
-              onDoubleClick={() => onOpenFile(hash, f.path, true)}
+              onClick={() => onOpenFile(hash, f.path)}
               className={cn(
                 "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
                 selected && "bg-muted"

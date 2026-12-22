@@ -45,9 +45,8 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
-    /* The Tango tokens below, as Tailwind colours: bg-tg-chrome, text-tg-text-faint, ... */
+    /* The Tango tokens below, as Tailwind colours: bg-tg-side, text-tg-text-faint, ... */
     --color-tg-bg: var(--tg-bg);
-    --color-tg-chrome: var(--tg-chrome);
     --color-tg-panel: var(--tg-panel);
     --color-tg-line: var(--tg-line);
     --color-tg-line-subtle: var(--tg-line-subtle);
@@ -87,7 +86,6 @@
     --color-tg-side-selected: var(--tg-side-selected);
     --color-tg-side-hover: var(--tg-side-hover);
     --color-tg-nav: var(--tg-nav);
-    --color-tg-side-head: var(--tg-side-head);
     --color-tg-star: var(--tg-star);
     --color-tg-scrim: var(--tg-scrim);
     --color-tg-brand-vermilion: var(--tg-brand-vermilion);
@@ -164,7 +162,7 @@
     /* The side panel's body: the main background, translucent in the glass themes. */
     --tg-side: var(--tg-bg);
     /* The status bar and the window's own layer under everything: the sidebar's colour. The sessions
-       column and the side panel's tab row have none of their own, unless a theme gives them one
+       column has none of its own, unless a theme gives it one
        (Tango Heaven, where each area has its own translucent layer). */
     --tg-bar: var(--tg-panel);
     --tg-root: var(--tg-panel);
@@ -175,7 +173,6 @@
     --tg-side-selected: var(--tg-bubble);
     --tg-side-hover: var(--tg-bubble);
     --tg-nav: transparent;
-    --tg-side-head: transparent;
 
     /* A second hue for decoration that is not a status: the commit graph's second lane and the
        Outline's turn markers. Light and Dark use the attention amber; the other themes set their
@@ -485,8 +482,8 @@
    menus and dialogs are opaque. Light and dark both use the logo's teal and amber. */
 .theme-tango-deep-space {
     /* Built like the light one: every area has its own translucent layer and nothing lies under
-       them, neutrals are white at low alpha, and the colour comes from the gradient. Totals: title
-       bar, sessions, status bar and side panel all 0.40 in the same colour so they read as one frame, main area 0.88. */
+       them, neutrals are white at low alpha, and the colour comes from the gradient. Totals:
+       sessions, status bar and side panel all 0.40 in the same colour so they read as one frame, main area 0.88. */
     --tg-root: transparent;
     --tg-row-selected: rgba(255, 255, 255, 0.08);
     --tg-nav-hover: rgba(255, 255, 255, 0.05);
@@ -498,7 +495,6 @@
     --tg-nav: rgba(8, 12, 18, 0.4);
     --tg-bar: rgba(8, 12, 18, 0.4);
     --tg-side: rgba(8, 12, 18, 0.4);
-    --tg-side-head: rgba(8, 12, 18, 0.4);
     --tg-line: rgba(255, 255, 255, 0.09);
     --tg-line-subtle: rgba(255, 255, 255, 0.06);
     --tg-field-border: rgba(255, 255, 255, 0.16);
@@ -530,14 +526,14 @@
 @media (prefers-reduced-transparency: reduce) {
     .theme-tango-deep-space {
         --tg-bg: #0f1318; --tg-chrome: #0a0d12; --tg-panel: #0c1016; --tg-root: #0c1016; --tg-nav: transparent;
-        --tg-side: transparent; --tg-side-head: transparent; --tg-bar: #0c1016;
+        --tg-side: transparent; --tg-bar: #0c1016;
         --tg-line: #222a33; --tg-line-subtle: #1a2027; --tg-field-border: #2c3641;
         --tg-bubble: #181e25; --tg-pill: #202832; --tg-row-active: #1c232b;
         background-image: none;
         background-color: #0f1318;
     }
-    .theme-tango-deep-space :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side),
-    .theme-tango-abyss :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side) {
+    .theme-tango-deep-space :is(.bg-tg-nav, .bg-tg-bar, .bg-tg-side),
+    .theme-tango-abyss :is(.bg-tg-nav, .bg-tg-bar, .bg-tg-side) {
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
@@ -546,7 +542,7 @@
     /* Tango Night's text and accent over four blurred blobs on a near-black petrol base (the blobs as
        radial gradients, centre and size in % of the window, radii x1.3 for the blur's spread). Each area
        has its own translucent layer and nothing lies under them, so these alphas are the totals:
-       title bar 0.50, sessions and status bar 0.58, side panel 0.64, main area 0.92. Neutrals are white
+       sessions and status bar 0.58, side panel 0.64, main area 0.92. Neutrals are white
        at low alpha. The second hue (graph lane, Outline markers) is the amber too. */
     --tg-root: transparent;
     --tg-bg: rgba(20, 27, 30, 0.92);
@@ -555,7 +551,6 @@
     --tg-nav: rgba(17, 23, 26, 0.58);
     --tg-bar: rgba(17, 23, 26, 0.58);
     --tg-side: rgba(17, 23, 26, 0.64);
-    --tg-side-head: rgba(17, 23, 26, 0.64);
     --tg-row-selected: rgba(255, 255, 255, 0.08);
     --tg-nav-hover: rgba(255, 255, 255, 0.05);
     --tg-side-selected: rgba(255, 255, 255, 0.08);
@@ -594,7 +589,7 @@
 @media (prefers-reduced-transparency: reduce) {
     .theme-tango-abyss {
         --tg-bg: #141b1e; --tg-chrome: #0f1517; --tg-panel: #11171a; --tg-root: #11171a; --tg-nav: transparent;
-        --tg-side: transparent; --tg-side-head: transparent; --tg-bar: #11171a;
+        --tg-side: transparent; --tg-bar: #11171a;
         --tg-line: #263236; --tg-line-subtle: #1e282c; --tg-field-border: #2f3c40;
         --tg-bubble: #1c2529; --tg-pill: #263236; --tg-row-active: #1c2529;
         background-image: none;
@@ -608,7 +603,7 @@
 .theme-tango-heaven {
     /* Tango Day's text and accent colours. Each area has its own translucent layer and nothing
        lies under them (the window's own layer is transparent), so these alphas are the totals:
-       title bar 0.45, sessions and status bar 0.50, side panel 0.58, main area 0.93. Neutrals are
+       sessions and status bar 0.50, side panel 0.58, main area 0.93. Neutrals are
        black at low alpha instead of opaque greys. */
     --tg-root: transparent;
     --tg-row-selected: rgba(255, 255, 255, 0.55);
@@ -621,7 +616,6 @@
     --tg-nav: rgba(245, 241, 233, 0.5);
     --tg-bar: rgba(245, 241, 233, 0.5);
     --tg-side: rgba(245, 241, 233, 0.58);
-    --tg-side-head: rgba(245, 241, 233, 0.58);
     --tg-line: rgba(0, 0, 0, 0.08);
     --tg-line-subtle: rgba(0, 0, 0, 0.06);
     --tg-field-border: rgba(0, 0, 0, 0.14);
@@ -648,27 +642,27 @@
         radial-gradient(37% 51% at 14.5% 19%, rgba(143, 211, 216, 0.75), transparent 100%);
     background-attachment: fixed;
 }
-/* Frosted glass behind the title bar, the sessions column, the status bar and the side panel (not the
+/* Frosted glass behind the sessions column, the status bar and the side panel (not the
    main area). */
-.theme-tango-heaven :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side),
-.theme-tango-deep-space :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side) {
+.theme-tango-heaven :is(.bg-tg-nav, .bg-tg-bar, .bg-tg-side),
+.theme-tango-deep-space :is(.bg-tg-nav, .bg-tg-bar, .bg-tg-side) {
     -webkit-backdrop-filter: blur(28px) saturate(160%);
     backdrop-filter: blur(28px) saturate(160%);
 }
-.theme-tango-abyss :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side) {
+.theme-tango-abyss :is(.bg-tg-nav, .bg-tg-bar, .bg-tg-side) {
     -webkit-backdrop-filter: blur(28px) saturate(150%);
     backdrop-filter: blur(28px) saturate(150%);
 }
 /* "Reduce transparency": solid Tango Day. */
 @media (prefers-reduced-transparency: reduce) {
     .theme-tango-heaven {
-        --tg-bg: #faf7f1; --tg-chrome: #f1ece2; --tg-panel: #f5f1e9; --tg-root: #f5f1e9; --tg-nav: transparent; --tg-side: transparent; --tg-side-head: transparent; --tg-bar: #f5f1e9;
+        --tg-bg: #faf7f1; --tg-chrome: #f1ece2; --tg-panel: #f5f1e9; --tg-root: #f5f1e9; --tg-nav: transparent; --tg-side: transparent; --tg-bar: #f5f1e9;
         --tg-line: #e3dccf; --tg-line-subtle: #ece6da; --tg-field-border: #d9d1c2;
         --tg-bubble: #efeae0; --tg-pill: #ece6da; --tg-row-active: #eae4d8;
         background-image: none;
         background-color: #faf7f1;
     }
-    .theme-tango-heaven :is(.bg-tg-chrome, .bg-tg-nav, .bg-tg-bar, .bg-tg-side-head, .bg-tg-side) {
+    .theme-tango-heaven :is(.bg-tg-nav, .bg-tg-bar, .bg-tg-side) {
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
@@ -800,4 +794,9 @@ html[class*="theme-tango-"] body { background: transparent; }
 .darcula .shiki-code span {
   color: var(--shiki-darcula);
   font-style: var(--shiki-darcula-font-style, normal);
+}
+
+/* Buttons in the top row, which moves the window in the desktop app (components/title-bar.tsx). */
+.no-drag {
+  -webkit-app-region: no-drag;
 }

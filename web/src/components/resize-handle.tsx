@@ -59,7 +59,7 @@ export function ResizeHandle({
           onStep(-24)
         }
       }}
-      className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize touch-none outline-none hover:bg-ring/40 focus-visible:bg-ring/60 active:bg-ring/60"
+      className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize touch-none outline-none focus-visible:bg-ring/60"
     />
   )
 }
@@ -121,7 +121,7 @@ export function SplitHandle({
         onDone(next)
       }}
       // The border line is the visible part; the bar around it is what is grabbed.
-      className="relative z-10 -my-1 h-2 shrink-0 cursor-row-resize touch-none outline-none before:absolute before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2 before:bg-border hover:before:h-1 hover:before:bg-ring/40 focus-visible:before:h-1 focus-visible:before:bg-ring/60 active:before:h-1 active:before:bg-ring/60"
+      className="relative z-10 -my-1 h-2 shrink-0 cursor-row-resize touch-none outline-none before:absolute before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2 before:bg-border focus-visible:before:h-1 focus-visible:before:bg-ring/60"
     />
   )
 }

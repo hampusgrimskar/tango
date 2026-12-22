@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react"
 
+import { ViewerHeader, ViewerPath } from "@/components/viewer-header"
 import {
   ChangeNav,
   DIFF_CONTEXT,
@@ -18,8 +19,8 @@ import {
 import type { FileDiffInfo } from "@/lib/agent"
 
 /**
- * A diff in a tab of its own: a changed file of a repository, or a file of a commit or stash.
- * Asked for when the tab opens and whenever `version` changes (the file was written again).
+ * A diff in the viewer: a changed file of a repository, or a file of a commit or stash.
+ * Asked for when it opens and whenever `version` changes (the file was written again).
  * `blocks` lets a changed file's blocks of changes be ticked for the next commit.
  */
 export function DiffTab({
@@ -32,7 +33,7 @@ export function DiffTab({
 }: {
   /** The file, relative to its repository. */
   path: string
-  /** What the diff is against, under the path ("Changes", "Commit 1a2b3c4"). */
+  /** What the diff is against, after the path ("Changes", "Commit 1a2b3c4"). */
   where: string
   diff: FileDiffInfo | undefined
   version: string
@@ -71,22 +72,25 @@ export function DiffTab({
   }, [diff, lines, whole])
 
   return (
-    <section aria-label={`Diff of ${path}`} className="flex h-full min-w-0 flex-col bg-background">
-      <div className="flex items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
-        <span className="flex min-w-0 items-baseline gap-2">
-          <span className="min-w-0 truncate font-mono" title={path}>
-            {path}
-          </span>
-          <span className="shrink-0">{where}</span>
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          {diff?.partial && <span className="shrink-0">Large file: parts only</span>}
-          {!diff?.partial && (whole || folds) && <WholeFileToggle whole={whole} onChange={setWhole} />}
-          {!split && <WrapToggle wrap={wrap} onChange={setWrap} />}
-          <SideBySideToggle split={split} onChange={setSplit} />
-          <ChangeNav scroller={scroller} />
-        </span>
-      </div>
+    <section aria-label={`Diff of ${path}`} className="flex h-full min-w-0 flex-col">
+      <ViewerHeader
+        tools={
+          <>
+            {diff?.partial && <span className="hidden shrink-0 @2xl:inline">Large file: parts only</span>}
+            {!diff?.partial && (whole || folds) && (
+              <span className="hidden @xl:inline">
+                <WholeFileToggle whole={whole} onChange={setWhole} />
+              </span>
+            )}
+            {!split && <WrapToggle wrap={wrap} onChange={setWrap} />}
+            <SideBySideToggle split={split} onChange={setSplit} />
+            <ChangeNav scroller={scroller} />
+          </>
+        }
+      >
+        <ViewerPath path={path} />
+        <span className="hidden shrink-0 text-xs text-muted-foreground @xl:inline">{where}</span>
+      </ViewerHeader>
       <div ref={scroller} className="relative min-h-0 flex-1 overflow-auto">
         {!diff ? (
           <p className="p-3 text-muted-foreground">Loading…</p>

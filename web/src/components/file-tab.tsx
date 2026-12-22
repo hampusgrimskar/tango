@@ -2,13 +2,14 @@ import { useEffect, useState } from "react"
 
 import { FileEditor } from "@/components/file-editor"
 import { HighlightedCode } from "@/components/highlighted-code"
+import { ViewerHeader, ViewerPath } from "@/components/viewer-header"
 import { Markdown } from "@/components/markdown"
 import type { FileContentInfo, FileSaveResult } from "@/lib/agent"
 import { languageForPath } from "@/lib/highlight"
 
 /**
- * A file of the Files view in a tab of its own, as an editor with autosave. Asked for when the
- * tab opens, and again after the file changed (the server's text is dropped then; the text
+ * A file of the Files view in the viewer, as an editor with autosave. Asked for when it
+ * opens, and again after the file changed (the server's text is dropped then; the text
  * shown stays until the new one arrives). A file the editor cannot save whole (binary, or
  * longer than the 512 KB the server sends) is shown read-only: Markdown rendered, code highlighted.
  */
@@ -48,12 +49,10 @@ export function FileTab({
   const markdown = /\.(md|markdown|mdx)$/i.test(path)
   const language = languageForPath(path)
   return (
-    <section aria-label={`File ${path}`} className="flex h-full min-w-0 flex-col bg-background">
-      <div className="border-b px-3 py-1 text-xs text-muted-foreground">
-        <span className="block truncate font-mono" title={path}>
-          {path}
-        </span>
-      </div>
+    <section aria-label={`File ${path}`} className="flex h-full min-w-0 flex-col">
+      <ViewerHeader>
+        <ViewerPath path={path} />
+      </ViewerHeader>
       {editable ? (
         <div className="min-h-0 flex-1">
           <FileEditor path={path} content={shown} saved={saved} onSave={onSave} />

@@ -23,7 +23,9 @@ things a browser cannot: starting agent processes, file access, streaming output
   the window for the shortcut (`terminal-menu.tsx`, user); with one folder it opens at once. The
   main folder comes first: the project's root, or its first linked repository when Tango made the
   root. "+" has the same list, with "Main checkouts"; typing
-  in it searches (`lib/fuzzy.ts`, user) (`lib/terminal-places.ts`,
+  in it searches (`lib/fuzzy.ts`, user). Cmd/Ctrl+Shift+J ("Go to terminal", user) opens the menu any
+  time: a folder with a terminal shows that one, else a new one opens. For a shortcut the window is
+  blurred behind the menu (user) (`lib/terminal-places.ts`,
   `terminal-drawer.tsx`). Grey is a worktree Tango made for the
   session, amber is everything else, also in the Project tab (user); a fork shares its worktrees and
   stays grey (user). In a session with worktrees amber tabs also say so ("shared folder").

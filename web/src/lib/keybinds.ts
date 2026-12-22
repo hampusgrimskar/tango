@@ -8,6 +8,7 @@ export type KeybindAction =
   | "git"
   | "files"
   | "terminal"
+  | "terminalMenu"
   | "outline"
   | "subagent"
   // Named so in the settings people already saved: it closes the viewer or a terminal.
@@ -27,6 +28,7 @@ export const KEYBIND_ACTIONS: KeybindInfo[] = [
   { id: "git", name: "Git panel", description: "Changes, History and Stash." },
   { id: "files", name: "Files panel", description: "The files the agent wrote and read, and pinned ones." },
   { id: "terminal", name: "Terminal", description: "A shell in one of the conversation's folders." },
+  { id: "terminalMenu", name: "Go to terminal", description: "Pick a folder: shows its terminal, or opens one." },
   { id: "outline", name: "Outline", description: "The prompts of the conversation." },
   { id: "subagent", name: "Subagents", description: "The work of the subagents." },
   { id: "closeTab", name: "Close view", description: "The open diff, file or subagent, or the terminal you are in." },
@@ -54,6 +56,8 @@ export const DEFAULT_KEYBINDS: Record<KeybindAction, Binding> = {
   git: `${MOD}+KeyG`,
   files: `${MOD}+KeyU`,
   terminal: `${MOD}+KeyJ`,
+  // In the order of a Binding: Shift comes before Meta.
+  terminalMenu: isMac ? "Shift+Meta+KeyJ" : "Ctrl+Shift+KeyJ",
   outline: `${MOD}+KeyB`,
   subagent: `${MOD}+KeyI`,
   closeTab: `${MOD}+KeyW`,

@@ -133,7 +133,7 @@ export function TerminalDrawer({
         {all.map(({ id, place }) => {
           const visible = open && id === active
           return (
-            <div key={id} className={cn("h-full", !visible && "hidden")}>
+            <div key={id} data-shown={visible || undefined} className={cn("h-full", !visible && "hidden")}>
               {place && <TerminalPanel cwd={place.path} visible={visible} />}
             </div>
           )

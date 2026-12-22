@@ -1,4 +1,4 @@
-import { ChevronRightIcon, FolderIcon, GitBranchIcon } from "lucide-react"
+import { ChevronRightIcon, FolderIcon, GitBranchIcon, SquareTerminalIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { MiddleTruncate } from "@/components/middle-truncate"
@@ -46,12 +46,13 @@ function onButton(rect: DOMRect, event: Event) {
 /**
  * Asks where a new terminal starts, with a search field: typing finds a folder at once, Enter picks
  * the first one (the main folder before anything is typed). It is under the button that was clicked
- * (`at`), or in the middle of the window for the shortcut.
+ * (`at`), or in the middle of the window for a shortcut, with the window blurred behind it.
  */
 export function TerminalMenu({
   at,
   align,
   skip,
+  running,
   places,
   onPick,
   onClose,
@@ -60,6 +61,8 @@ export function TerminalMenu({
   align: "start" | "end"
   /** With one folder: picks it without asking. */
   skip: boolean
+  /** To go to a terminal: the folders that have one, marked in the list. Null when a pick always opens a new one. */
+  running: Set<string> | null
   places: TerminalPlaces
   onPick: (place: TerminalPlace) => void
   onClose: () => void
@@ -110,9 +113,10 @@ export function TerminalMenu({
         align={at ? align : "center"}
         sideOffset={at ? 4 : ({ positioner }) => -positioner.height / 2}
         className="w-md min-w-0"
+        backdrop={!at}
       >
         {/* It always has the focus: no ring. */}
-        <ComboboxInput className="border-transparent! ring-0!" showTrigger={false} placeholder="Open terminal in…" aria-label="Search folders" />
+        <ComboboxInput className="border-transparent! ring-0!" showTrigger={false} placeholder={running?.size ? "Go to terminal in…" : "Open terminal in…"} aria-label="Search folders" />
         <ComboboxEmpty className="absolute inset-x-0 top-11">No folder found.</ComboboxEmpty>
         <ComboboxList
           className="max-h-none"
@@ -132,6 +136,12 @@ export function TerminalMenu({
                     <ComboboxItem key={row.path} value={row} title={row.path} className={cn("pr-2", row.nested && !searching && "pl-5")}>
                       <PlaceIcon place={row} />
                       <MiddleTruncate text={row.name} />
+                      {running?.has(row.path) && (
+                        <span title="Has a terminal" className="flex shrink-0">
+                          <SquareTerminalIcon className="size-3.5 text-muted-foreground" aria-hidden />
+                          <span className="sr-only">, has a terminal</span>
+                        </span>
+                      )}
                       {row.detail && (
                         <span className={cn("ml-auto max-w-40 shrink-0 truncate pl-4 text-xs", row.original ? "text-tg-attention-text!" : "text-muted-foreground")}>
                           {row.detail}

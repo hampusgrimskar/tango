@@ -78,6 +78,20 @@ export interface Project {
   createdAt: string
 }
 
+/** One row of the Project view (the server's "project_folders"). */
+export interface ProjectFolder {
+  /** The project's folder or a linked one. */
+  folder: string
+  /** Where it is for the session on screen: the folder, or its worktree. */
+  path: string
+  /** A repository under `folder`, not the folder itself. */
+  nested: boolean
+  repo: boolean
+  branch: string | null
+  /** In a linked git worktree. */
+  worktree: boolean
+}
+
 /** A session started in Tango, of any connector (for the sidebar). */
 export interface SavedSession {
   connectorId: string
@@ -499,6 +513,7 @@ type ServerMessage =
   | { type: "file_saved"; path: string; mtime?: number; error?: string; conflict?: boolean }
   | { type: "branch_result"; branch?: string; error?: string }
   | { type: "worktree_mode"; enabled: boolean }
+  | { type: "project_folders"; folder: string; entries: ProjectFolder[] }
   | { type: "worktree_check"; branch: string; problems: string[] }
   | { type: "commit_result"; hash?: string; subject?: string; error?: string }
   | { type: "discard_result"; files?: string[]; error?: string }
@@ -831,6 +846,7 @@ export function useAgent() {
   const changesRepoRef = useRef<string | null>(null)
   /** The repositories of the conversation and the one the Git panel shows. */
   const [repos, setRepos] = useState<RepoInfo[]>([])
+  const [projectFolderList, setProjectFolderList] = useState<{ folder: string; entries: ProjectFolder[] } | null>(null)
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null)
   /** The repository the folder itself is in (null: none); the branch above the prompt is its. */
   const [folderRepo, setFolderRepo] = useState<string | null>(null)
@@ -1064,6 +1080,9 @@ export function useAgent() {
           }
           break
         }
+        case "project_folders":
+          setProjectFolderList({ folder: message.folder, entries: message.entries })
+          break
         case "worktree_mode":
           setWorktreeMode(message.enabled)
           break
@@ -1857,6 +1876,10 @@ export function useAgent() {
     post({ type: "refresh_repos" })
   }, [])
 
+  const requestProjectFolders = useCallback(() => {
+    post({ type: "get_project_folders" })
+  }, [])
+
   /**
    * Asks an agent for its models and global agent configs (it is started briefly in the home
    * folder); "models", "agents" and "lists_refreshed" follow.
@@ -1947,6 +1970,8 @@ export function useAgent() {
     folderRepo,
     selectRepo,
     refreshRepos,
+    projectFolderList,
+    requestProjectFolders,
     seenChanges,
     workFiles,
     fileContents,

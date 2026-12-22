@@ -24,6 +24,7 @@ import { highestLimit } from "@/lib/quota"
 import { PromptInput } from "@/components/prompt-input"
 import { RepoChip, RepoSelect } from "@/components/repo-chip"
 import { FilesPanel, type TreeRoot } from "@/components/files-panel"
+import { ProjectPanel } from "@/components/project-panel"
 import { SidePanel, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
 import { ResizeHandle, SplitHandle, useStoredSplit } from "@/components/resize-handle"
 import { NO_VIEWS, addTerminal, removeTerminal, viewerKey, type DiffSource, type ViewState, type Viewer } from "@/lib/views"
@@ -69,7 +70,7 @@ const MIN_COLUMN = 280
 /** Where the side panel's state (open, view) and width are kept for the window. */
 const SIDE_PANEL_KEY = "tango.sidePanel"
 const SIDE_WIDTH_KEY = "tango.sidePanelWidth"
-const SIDE_VIEWS: SideView[] = ["git", "files", "outline", "subagent"]
+const SIDE_VIEWS: SideView[] = ["git", "files", "project", "outline", "subagent"]
 
 function readSidePanel(): { open: boolean; view: SideView } {
   try {
@@ -340,10 +341,12 @@ export function App() {
   const chatWidth = beside ? `clamp(${MIN_COLUMN}px, ${chatShare * 100}%, calc(100% - ${MIN_COLUMN}px))` : "100%"
   // A terminal's shell starts when it is added, and runs on while it is hidden.
   const terminalCount = useRef(0)
-  const newTerminal = () => {
+  /** A new terminal in `dir`, shown. */
+  const openTerminalIn = (dir: string) => {
     const id = `terminal:${++terminalCount.current}`
-    updateViews((v) => addTerminal(v, { id, cwd: cwd ?? "" }))
+    updateViews((v) => addTerminal(v, { id, cwd: dir }))
   }
+  const newTerminal = () => openTerminalIn(cwd ?? "")
   const toggleTerminals = () => {
     if (views.terminals.length === 0) newTerminal()
     else updateViews((v) => ({ ...v, drawer: !v.drawer }))
@@ -401,6 +404,7 @@ export function App() {
     ...(cwd !== null
       ? [{ id: "files" as const, hint: filesWritten > 0 ? `The project's files · ${filesWritten} written by the agent` : "The project's files", badge: filesWritten }]
       : []),
+    ...(cwd !== null ? [{ id: "project" as const, hint: "The project's folders and repositories" }] : []),
     ...(hasPrompts ? [{ id: "outline" as const, hint: "The prompts of this conversation (Alt+↑ / ↓)" }] : []),
     ...(subagentList.length > 0
       ? [{ id: "subagent" as const, hint: subagentsWorking > 0 ? `${subagentsWorking} of ${subagentList.length} working` : `${subagentList.length} started by the agent`, badge: subagentsWorking }]
@@ -1196,6 +1200,16 @@ export function App() {
               ) : (
                 <p className="p-3 text-xs text-muted-foreground">No git repository in this folder.</p>
               ))}
+            {sideView === "project" && (
+              <ProjectPanel
+                project={project}
+                entries={agent.projectFolderList?.folder === cwd ? agent.projectFolderList.entries : null}
+                onRequest={agent.requestProjectFolders}
+                onAdd={agent.addProjectFolder}
+                onRemove={agent.removeProjectFolder}
+                onTerminal={openTerminalIn}
+              />
+            )}
             {sideView === "files" && (
                     <FilesPanel
                       // Another project: the tree starts over.

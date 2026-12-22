@@ -89,7 +89,8 @@ export function TerminalMenu({
       open
       items={groups}
       filter={null}
-      autoHighlight="always"
+      // Highlights the first row on open, so Enter works at once. Combobox passes it on, but its types only allow a boolean.
+      autoHighlight={"always" as unknown as boolean}
       value={null}
       inputValue={query}
       onInputValueChange={(text, { reason }) => reason === "input-change" && setQuery(text)}

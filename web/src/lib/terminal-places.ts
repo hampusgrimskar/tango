@@ -41,5 +41,9 @@ export function terminalPlaces(entries: ProjectFolder[], hidden: string | null) 
   )
   // The project's root; without it the first repository linked to the project, else the first folder.
   const start = (hidden === null ? places[0] : (places.find((p) => p.repo) ?? places[0])) ?? HOME
-  return { places, mains, start }
+  // It comes first in the menu, with the repositories under it.
+  const at = places.indexOf(start)
+  let end = at + 1
+  while (places[end]?.nested) end++
+  return { places: at > 0 ? [...places.slice(at, end), ...places.slice(0, at), ...places.slice(end)] : places, mains, start }
 }

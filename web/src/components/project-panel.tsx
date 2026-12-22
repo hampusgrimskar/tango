@@ -2,9 +2,11 @@ import { useEffect, type ReactNode } from "react"
 import { FolderGit2Icon, FolderIcon, FolderPlusCornerIcon, GitBranchIcon, HouseIcon, Link2Icon, Link2OffIcon, SquareTerminalIcon } from "lucide-react"
 
 import { useAddFolder } from "@/components/add-folder"
+import { MiddleTruncate } from "@/components/middle-truncate"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Project, ProjectFolder } from "@/lib/agent"
+import { ownWorktrees } from "@/lib/terminal-places"
 import { cn } from "@/lib/utils"
 
 const nameOf = (path: string) => path.split("/").filter(Boolean).pop() || path
@@ -49,7 +51,7 @@ function IconAction({
 /**
  * The side panel's Project view: the project's folder and the folders linked to it, with the
  * repositories under them. A linked folder can be removed (nothing is deleted) and more added;
- * every row opens a terminal there.
+ * every row opens a terminal there, except the folder Tango made for the project.
  */
 export function ProjectPanel({
   project,
@@ -66,12 +68,13 @@ export function ProjectPanel({
   onRequest: () => void
   onAdd: (id: string, path: string) => void
   onRemove: (id: string, path: string) => void
-  onTerminal: (path: string) => void
+  onTerminal: (entry: ProjectFolder) => void
 }) {
   const add = useAddFolder(project ?? null, onAdd)
   const linkedFolders = project?.folders.join("\n")
   // The project changes before the server's new list arrives: an unlinked folder's rows go at once.
   const rows = entries?.filter((e) => !project || e.folder === project.root || project.folders.includes(e.folder)) ?? null
+  const separate = ownWorktrees(rows ?? [])
   // On showing, when the project's folders change, and on coming back to the window (a branch may
   // have been switched elsewhere).
   useEffect(() => {
@@ -97,6 +100,8 @@ export function ProjectPanel({
           {rows.map((entry) => {
             const Icon = entry.repo ? FolderGit2Icon : FolderIcon
             const name = nameOf(entry.nested ? entry.path : entry.folder)
+            // As in the terminals' tabs: amber is not a worktree Tango made for the session.
+            const color = separate.has(entry.folder) ? "text-muted-foreground" : "text-tg-attention-text"
             const linked = !entry.nested && project?.folders.includes(entry.folder) === true
             return (
               <li
@@ -104,19 +109,24 @@ export function ProjectPanel({
                 className={cn("flex h-7 min-w-0 items-center gap-0.5 pr-1 pl-3 hover:bg-tg-side-hover", entry.nested && "pl-7")}
               >
                 <span className="flex min-w-0 flex-1 items-center gap-1.5" title={entry.path}>
-                  <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className={cn("truncate", entry.repo && "max-w-[60%] shrink-0")}>{name}</span>
+                  <Icon className={cn("size-4 shrink-0", color)} aria-hidden />
+                  <MiddleTruncate text={name} />
                   {entry.repo && (
-                    <span className="ml-1 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                    <span className={cn("ml-1 flex max-w-2/5 shrink-0 items-center gap-1 text-xs", color)}>
                       <GitBranchIcon className="size-3 shrink-0" aria-hidden />
                       <span className="truncate">{entry.branch ?? "No commit"}</span>
                       {entry.worktree && <span className="shrink-0">· worktree</span>}
                     </span>
                   )}
                 </span>
-                <IconAction label={`Open ${name} in terminal`} hint="Open in terminal" onClick={() => onTerminal(entry.path)}>
-                  <SquareTerminalIcon />
-                </IconAction>
+                {project?.own && entry.folder === project.root ? (
+                  // Tango made it for its own files: not a place for the user to work.
+                  <span className="size-6 shrink-0" aria-hidden />
+                ) : (
+                  <IconAction label={`Open ${name} in terminal`} hint="Open in terminal" onClick={() => onTerminal(entry)}>
+                    <SquareTerminalIcon />
+                  </IconAction>
+                )}
                 {linked ? (
                   <IconAction
                     label={`Unlink ${name}`}

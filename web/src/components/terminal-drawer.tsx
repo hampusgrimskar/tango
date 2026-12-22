@@ -1,16 +1,20 @@
 import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react"
+import { useEffect, useRef } from "react"
 
+import { MiddleTruncate } from "@/components/middle-truncate"
+import { PlaceIcon } from "@/components/terminal-menu"
 import { TerminalPanel } from "@/components/terminal-panel"
-import type { TerminalInfo } from "@/lib/views"
+import type { TerminalPlaces } from "@/lib/terminal-places"
 import { cn } from "@/lib/utils"
+import type { TerminalInfo } from "@/lib/views"
 
 const iconButton =
   "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
 
 /**
- * The terminals under the chat: a row with one name per terminal of the open session, and the
- * chosen one below. The terminals of every session stay mounted (`all`), also while the drawer is
- * closed: their shells run on.
+ * The terminals under the chat: a row with a tab per terminal of the open session, named after its
+ * folder, then the "+" for a new one (it asks where if there is a choice); below, the chosen terminal. The terminals of every session
+ * stay mounted (`all`), also while the drawer is closed: their shells run on.
  */
 export function TerminalDrawer({
   open,
@@ -21,6 +25,8 @@ export function TerminalDrawer({
   onClose,
   onNew,
   onHide,
+  places,
+  onAsk,
 }: {
   open: boolean
   terminals: TerminalInfo[]
@@ -29,33 +35,60 @@ export function TerminalDrawer({
   onSelect: (id: string) => void
   /** Ends its shell. */
   onClose: (id: string) => void
+  /** In the main folder. */
   onNew: () => void
   onHide: () => void
+  /** Where a new terminal can start; null until the server has sent the session's folders. */
+  places: TerminalPlaces | null
+  /** Opens the menu that asks for the folder, at the "+" (TerminalMenu). */
+  onAsk: (at: DOMRect) => void
 }) {
+  // The chosen tab stays in view, also when the row gets narrower: with many of them it scrolls.
+  const tabs = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    const row = tabs.current
+    if (!open || !row) return
+    const show = () => row.querySelector("[aria-current]")?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    show()
+    const observer = new ResizeObserver(show)
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [open, active])
+  const choice = places !== null && places.places.length + places.mains.length > 1
   return (
     <section aria-label="Terminals" data-terminals className={cn("flex h-full min-w-0 flex-col", !open && "hidden")}>
       <header className="flex h-8 shrink-0 items-center gap-1 px-2">
-        <ul aria-label="Open terminals" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+        <ul ref={tabs} aria-label="Open terminals" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
           {terminals.map((terminal, index) => {
-            const name = `Terminal ${index + 1}`
+            // The list has its branch of now; without it (not sent yet, unlinked) the one it started with.
+            const path = terminal.place?.path
+            const place = [...(places?.places ?? []), ...(places?.mains ?? [])].find((p) => p.path === path) ?? terminal.place
+            // The second one in the same folder is "name (2)".
+            const same = terminals.slice(0, index).filter((t) => t.place?.path === path).length
+            const count = same > 0 ? ` (${same + 1})` : ""
+            const name = `${place?.name ?? "Terminal"}${count}`
             const selected = terminal.id === active
             return (
               <li
                 key={terminal.id}
                 className={cn(
                   "group flex h-6 shrink-0 items-center rounded-md text-xs",
-                  selected ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-                  selected && terminals.length > 1 && "bg-tg-row-active"
+                  selected ? "bg-tg-row-active text-foreground" : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 <button
                   type="button"
                   aria-current={selected ? "true" : undefined}
-                  title={terminal.cwd}
+                  title={path || undefined}
                   onClick={() => onSelect(terminal.id)}
-                  className="rounded-md py-1 pr-1 pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="flex items-center gap-1.5 rounded-md py-1 pr-1 pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
-                  {name}
+                  {place && <PlaceIcon place={place} />}
+                  <MiddleTruncate text={place?.name ?? "Terminal"} className="max-w-52 font-medium" />
+                  {count && <span className="-ml-1 shrink-0 whitespace-pre">{count}</span>}
+                  {place?.note && (
+                    <span className={cn("max-w-40 truncate", place.original ? "text-tg-attention-text" : "text-muted-foreground")}>{place.note}</span>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -70,9 +103,22 @@ export function TerminalDrawer({
             )
           })}
         </ul>
-        <button type="button" aria-label="New terminal" title="New terminal" onClick={onNew} className={iconButton}>
-          <PlusIcon className="size-3.5" aria-hidden />
-        </button>
+        {!choice ? (
+          <button type="button" aria-label="New terminal" title="New terminal" onClick={() => onNew()} className={iconButton}>
+            <PlusIcon className="size-3.5" aria-hidden />
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-label="New terminal"
+            aria-haspopup="dialog"
+            title="New terminal"
+            onClick={(event) => onAsk(event.currentTarget.getBoundingClientRect())}
+            className={iconButton}
+          >
+            <PlusIcon className="size-3.5" aria-hidden />
+          </button>
+        )}
         <button
           type="button"
           aria-label="Hide terminals"
@@ -83,12 +129,12 @@ export function TerminalDrawer({
           <ChevronDownIcon className="size-4" aria-hidden />
         </button>
       </header>
-      <div className="min-h-0 flex-1">
-        {all.map((terminal) => {
-          const visible = open && terminal.id === active
+      <div className="min-h-0 flex-1 bg-tg-term-bg">
+        {all.map(({ id, place }) => {
+          const visible = open && id === active
           return (
-            <div key={terminal.id} className={cn("h-full", !visible && "hidden")}>
-              <TerminalPanel cwd={terminal.cwd} visible={visible} />
+            <div key={id} data-shown={visible || undefined} className={cn("h-full", !visible && "hidden")}>
+              {place && <TerminalPanel cwd={place.path} visible={visible} />}
             </div>
           )
         })}

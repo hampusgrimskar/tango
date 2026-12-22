@@ -91,14 +91,24 @@ function ComboboxContent({
   align = "start",
   alignOffset = 0,
   anchor,
+  backdrop = false,
   ...props
 }: ComboboxPrimitive.Popup.Props &
   Pick<
     ComboboxPrimitive.Positioner.Props,
     "side" | "align" | "sideOffset" | "alignOffset" | "anchor"
-  >) {
+  > & {
+    /** Dims and blurs what is behind it, as a dialog does. */
+    backdrop?: boolean
+  }) {
   return (
     <ComboboxPrimitive.Portal>
+      {backdrop && (
+        <ComboboxPrimitive.Backdrop
+          data-slot="combobox-backdrop"
+          className="fixed inset-0 isolate z-50 bg-tg-scrim duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
+        />
+      )}
       <ComboboxPrimitive.Positioner
         side={side}
         sideOffset={sideOffset}

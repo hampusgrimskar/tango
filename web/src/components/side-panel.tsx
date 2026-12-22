@@ -8,7 +8,7 @@ import type { Subagent } from "@/lib/agent"
 import { formatBinding, useKeybinds } from "@/lib/keybinds"
 import { cn } from "@/lib/utils"
 
-/** What the side panel can show; one at a time, picked by the icons across its top. */
+/** What the side panel can show; one at a time, picked by SideViewButtons. */
 export type SideView = "git" | "files" | "project" | "outline" | "subagent"
 
 const VIEWS: Record<SideView, { name: string; icon: typeof BotIcon }> = {
@@ -29,69 +29,74 @@ export interface SideViewInfo {
 }
 
 /**
- * The panel at the right of the window: the views it offers as icons across its top (with a
- * count beside it where there is one) and the chosen view below. Its toggle lies
- * over the right end of that row (components/title-bar.tsx).
+ * The side panel's views as icons in the window's top right corner, there also while the panel is
+ * closed: a click opens the panel on that view, a click on the open one closes it.
  */
-export function SidePanel({
+export function SideViewButtons({
   views,
-  view,
-  onView,
-  children,
+  open,
+  onToggle,
 }: {
   views: SideViewInfo[]
-  view: SideView
-  onView: (view: SideView) => void
-  children: ReactNode
+  /** The view that shows; null while the panel is closed. */
+  open: SideView | null
+  onToggle: (view: SideView) => void
 }) {
   const keys = useKeybinds()
+  if (views.length === 0) return null
+  return (
+    <div role="group" aria-label="Side panel views" className="flex items-center gap-0.5">
+      {views.map(({ id, hint, badge }) => {
+        const { name, icon: Icon } = VIEWS[id]
+        // The Project view has no shortcut.
+        const binding = id === "project" ? null : keys[id]
+        return (
+          <Tooltip key={id}>
+            <TooltipTrigger
+              delay={300}
+              render={
+                <button
+                  type="button"
+                  aria-pressed={open === id}
+                  aria-label={name}
+                  onClick={() => onToggle(id)}
+                  className={cn(
+                    "no-drag flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+                    // The open view: a neutral grey fill with a teal icon.
+                    open === id
+                      ? "bg-tg-row-active text-tg-accent"
+                      : "text-muted-foreground hover:bg-tg-nav-hover hover:text-foreground"
+                  )}
+                />
+              }
+            >
+              <Icon className="size-4" aria-hidden />
+              {badge ? (
+                <span className="text-xs leading-none tabular-nums">
+                  {badge > 99 ? "99+" : badge}
+                </span>
+              ) : null}
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              <span className="flex items-baseline justify-between gap-3">
+                <span className="font-medium">{name}</span>
+                {binding && <kbd className="font-sans opacity-70">{formatBinding(binding)}</kbd>}
+              </span>
+              <span className="block opacity-70">{hint}</span>
+            </TooltipContent>
+          </Tooltip>
+        )
+      })}
+    </div>
+  )
+}
+
+/** The panel at the right of the window. SideViewButtons lies over its top row. */
+export function SidePanel({ children }: { children: ReactNode }) {
   return (
     <aside aria-label="Side panel" className="flex h-full min-w-0 flex-col bg-tg-side islands:bg-transparent">
-      <header style={{ paddingRight: TITLE_BAR_END_WIDTH }} className="flex h-10 shrink-0 pl-1.5 islands:mb-1.5 islands:h-7">
-        <div role="tablist" aria-label="Side panel views" className="flex min-w-0 flex-1 items-center gap-0.5 [-webkit-app-region:drag]">
-          {views.map(({ id, hint, badge }) => {
-            const { name, icon: Icon } = VIEWS[id]
-            // The Project view has no shortcut.
-            const binding = id === "project" ? null : keys[id]
-            return (
-              <Tooltip key={id}>
-                <TooltipTrigger
-                  delay={300}
-                  render={
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={view === id}
-                      aria-label={name}
-                      onClick={() => onView(id)}
-                      className={cn(
-                        "no-drag flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
-                        // The open view: a neutral grey fill with a teal icon.
-                        view === id
-                          ? "bg-tg-row-active text-tg-accent"
-                          : "text-muted-foreground hover:bg-tg-nav-hover hover:text-foreground"
-                      )}
-                    />
-                  }
-                >
-                  <Icon className="size-4" aria-hidden />
-                  {badge ? (
-                    <span className="text-xs leading-none tabular-nums">
-                      {badge > 99 ? "99+" : badge}
-                    </span>
-                  ) : null}
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="font-medium">{name}</span>
-                    {binding && <kbd className="font-sans opacity-70">{formatBinding(binding)}</kbd>}
-                  </span>
-                  <span className="block opacity-70">{hint}</span>
-                </TooltipContent>
-              </Tooltip>
-            )
-          })}
-        </div>
+      <header style={{ paddingRight: TITLE_BAR_END_WIDTH }} className="flex h-10 shrink-0 islands:mb-1.5 islands:h-7">
+        <div className="min-w-0 flex-1 [-webkit-app-region:drag]" />
       </header>
       <div className="min-h-0 flex-1 overflow-hidden islands:rounded-xl islands:border islands:bg-tg-side">{children}</div>
     </aside>

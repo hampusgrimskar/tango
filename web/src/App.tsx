@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { ArchiveIcon, ArrowDownIcon, GitBranchIcon } from "lucide-react"
 
 import { NewSession } from "@/components/new-session"
@@ -25,14 +25,16 @@ import { PromptInput } from "@/components/prompt-input"
 import { RepoChip, RepoSelect } from "@/components/repo-chip"
 import { FilesPanel, type TreeRoot } from "@/components/files-panel"
 import { ProjectPanel } from "@/components/project-panel"
-import { SidePanel, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
+import { SidePanel, SideViewButtons, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
 import { ResizeHandle, SplitHandle, useStoredSplit } from "@/components/resize-handle"
-import { NO_VIEWS, addTerminal, removeTerminal, viewerKey, type DiffSource, type ViewState, type Viewer } from "@/lib/views"
+import { NO_VIEWS, addTerminal, removeTerminal, startTerminals, terminalAt, viewerKey, type DiffSource, type ViewState, type Viewer } from "@/lib/views"
 import { ViewerFrameContext, type ViewerFrame } from "@/lib/viewer-frame"
 import { blockPicker, emptySelection, signatureOf, type CommitSelection } from "@/lib/commit-selection"
 import { SessionSidebar, yourTurn } from "@/components/session-sidebar"
 import { SubagentPanel } from "@/components/subagent-panel"
 import { ToolGroup } from "@/components/tool-group"
+import { terminalPlaces, type TerminalPlace } from "@/lib/terminal-places"
+import { TerminalMenu } from "@/components/terminal-menu"
 import { TerminalDrawer } from "@/components/terminal-drawer"
 import { ThinkingIndicator } from "@/components/thinking-indicator"
 import { Button } from "@/components/ui/button"
@@ -249,8 +251,9 @@ export function App() {
   // again brings it back. A conversation without a session yet keys on its number. Terminals belong
   // to their session too; their shells keep running while another session is on screen.
   const [viewsBySession, setViewsBySession] = useState<Record<string, ViewState>>({})
-  // By the session's id alone: it stays when the conversation moves to another agent.
-  const sessionKey = session ? session.sessionId : `new:${agent.conversation}`
+  // By the session's id alone: it stays when the conversation moves to another agent. Known before
+  // the agent has loaded the session, so what was open shows at once.
+  const sessionKey = agent.shownSessionId ?? `new:${agent.conversation}`
   const keysRef = useRef({ session: sessionKey, conversation: `new:${agent.conversation}` })
   useEffect(() => {
     keysRef.current = { session: sessionKey, conversation: `new:${agent.conversation}` }
@@ -339,16 +342,46 @@ export function App() {
     return Math.min(Math.max(clientX - box.left, MIN_COLUMN), box.width - MIN_COLUMN) / box.width
   }
   const chatWidth = beside ? `clamp(${MIN_COLUMN}px, ${chatShare * 100}%, calc(100% - ${MIN_COLUMN}px))` : "100%"
-  // A terminal's shell starts when it is added, and runs on while it is hidden.
+  // Where the open session's terminals can start (lib/terminal-places.ts).
+  const sessionFolders = agent.projectFolderList?.folder === cwd ? agent.projectFolderList.entries : null
+  const ownRoot = project?.own ? project.root : null
+  const terminalFolders = useMemo(() => sessionFolders && terminalPlaces(sessionFolders, ownRoot), [sessionFolders, ownRoot])
+  // A terminal's shell starts once it has a place, and runs on while it is hidden.
   const terminalCount = useRef(0)
-  /** A new terminal in `dir`, shown. */
-  const openTerminalIn = (dir: string) => {
+  /** A new terminal, shown; without a place in the project's root (or its first repository). */
+  const newTerminal = (place: TerminalPlace | null = terminalFolders?.start ?? null) => {
     const id = `terminal:${++terminalCount.current}`
-    updateViews((v) => addTerminal(v, { id, cwd: dir }))
+    updateViews((v) => addTerminal(v, { id, place }))
   }
-  const newTerminal = () => openTerminalIn(cwd ?? "")
-  const toggleTerminals = () => {
-    if (views.terminals.length === 0) newTerminal()
+  // Opened before the server had sent the folders.
+  const waitingPlace = views.terminals.some((t) => t.place === null) ? terminalFolders?.start : undefined
+  useEffect(() => {
+    if (waitingPlace) updateViews((v) => startTerminals(v, waitingPlace))
+  }, [waitingPlace, updateViews])
+  // Where a new terminal starts is asked for a session's first one and by the "+", if there is a
+  // choice (TerminalMenu). "Go to terminal" has the same menu, which shows the folder's terminal if
+  // it has one. Asked before the server has sent the folders, it shows once they are
+  // there, if the session is still on screen.
+  const [terminalMenu, setTerminalMenu] = useState<{ session: string; at: DOMRect | null; for: "first" | "new" | "go"; skip: boolean } | null>(null)
+  const askingPlace = terminalMenu?.session === sessionKey
+  const askPlace = (at: DOMRect | null, reason: "first" | "new" | "go") => {
+    // The button or the shortcut again closes it.
+    if (askingPlace) return setTerminalMenu(null)
+    // A branch may have changed, or a repository been cloned.
+    agent.requestProjectFolders()
+    setTerminalMenu({ session: sessionKey, at, for: reason, skip: reason === "first" || (reason === "go" && views.terminals.length === 0) })
+  }
+  /** The terminal of a folder: the one it has, else a new one. */
+  const goToTerminal = (place: TerminalPlace) => {
+    const there = terminalAt(views, place.path)
+    if (!there) return newTerminal(place)
+    updateViews((v) => ({ ...v, terminal: there.id, drawer: true }))
+    // The closing menu gives the focus back to where it was; the terminal gets it after that.
+    setTimeout(() => document.querySelector<HTMLElement>("[data-terminals] [data-shown] textarea")?.focus(), 50)
+  }
+  /** `at`: the button clicked; none for the shortcut. */
+  const toggleTerminals = (at: DOMRect | null = null) => {
+    if (askingPlace || views.terminals.length === 0) askPlace(at, "first")
     else updateViews((v) => ({ ...v, drawer: !v.drawer }))
   }
   const openDiff = (diff: DiffSource) => setViewer({ kind: "diff", diff })
@@ -398,6 +431,10 @@ export function App() {
   // Subagents with subagents.
   const subagentsWorking = subagentList.filter(isSubagentActive).length
   const sideViews: SideViewInfo[] = [
+    // First: it comes and goes, and the icons are aligned right, so the others stay in place.
+    ...(subagentList.length > 0
+      ? [{ id: "subagent" as const, hint: subagentsWorking > 0 ? `${subagentsWorking} of ${subagentList.length} working` : `${subagentList.length} started by the agent`, badge: subagentsWorking }]
+      : []),
     ...(hasRepo
       ? [{ id: "git" as const, hint: changedCount > 0 ? `${changedCount} changed file${changedCount === 1 ? "" : "s"} · history · stash` : "Changes, history and stash", badge: changedCount }]
       : []),
@@ -406,12 +443,9 @@ export function App() {
       : []),
     ...(cwd !== null ? [{ id: "project" as const, hint: "The project's folders and repositories" }] : []),
     ...(hasPrompts ? [{ id: "outline" as const, hint: "The prompts of this conversation (Alt+↑ / ↓)" }] : []),
-    ...(subagentList.length > 0
-      ? [{ id: "subagent" as const, hint: subagentsWorking > 0 ? `${subagentsWorking} of ${subagentList.length} working` : `${subagentList.length} started by the agent`, badge: subagentsWorking }]
-      : []),
   ]
   // The view chosen, or the first one offered if it is not (no repository any more, say).
-  const sideView: SideView = sideViews.some((v) => v.id === sidePanel.view) ? sidePanel.view : (sideViews[0]?.id ?? sidePanel.view)
+  const sideView: SideView = sideViews.some((v) => v.id === sidePanel.view) ? sidePanel.view : (sideViews.find((v) => v.id !== "subagent")?.id ?? sideViews[0]?.id ?? sidePanel.view)
   const sidePanelOpen = sidePanel.open && sideViews.length > 0
   const openSideView = (view: SideView) => {
     if (view === "git") {
@@ -421,7 +455,7 @@ export function App() {
     }
     setSidePanel({ open: true, view })
   }
-  // A shortcut or a status bar chip: opens the side panel on that view; pressed again it closes
+  // Its icon, a shortcut or a status bar chip: opens the side panel on that view; pressed again it closes
   // it. The terminal's opens or hides the drawer (its shells keep running).
   const togglePanel = (panel: SideView | "terminal") => {
     if (panel === "terminal") return toggleTerminals()
@@ -443,6 +477,12 @@ export function App() {
       event.preventDefault()
       event.stopPropagation()
       setSearchOpen((open) => !open)
+      return
+    }
+    if (action === "terminalMenu") {
+      event.preventDefault()
+      event.stopPropagation()
+      askPlace(null, "go")
       return
     }
     // In a terminal it closes that one, else the viewer. With nothing to close it does nothing:
@@ -733,7 +773,6 @@ export function App() {
       nav.jumpTo(index)
     },
   }
-  const toggleSidePanel = () => setSidePanel((p) => ({ ...p, open: !p.open }))
   const diffView = (source: DiffSource) => {
     if (source.kind === "commit") {
       return (
@@ -766,7 +805,7 @@ export function App() {
   }
   const viewerFrame: ViewerFrame = {
     start: !sidebarOpen && !beside,
-    end: !sidePanelOpen,
+    end: true,
     beside,
     onBeside: roomForBoth ? toggleBeside : undefined,
     onClose: () => setViewer(null),
@@ -781,7 +820,11 @@ export function App() {
     <div className="relative flex h-svh flex-col bg-tg-root text-sm">
     <TitleBarStart sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((open) => !open)} />
     {/* The sessions, the chat with the viewer and the terminals, and the side panel, edge to edge. */}
-    <div className="flex min-h-0 flex-1 islands:gap-1.5 islands:p-1.5 islands:pb-0">
+    <div
+      // Read by the top row beside the side panel (HeaderRow in components/title-bar.tsx).
+      style={{ "--tg-side-width": sidePanelOpen ? `${sidePanelWidth}px` : "0px" } as CSSProperties}
+      className="flex min-h-0 flex-1 islands:gap-1.5 islands:p-1.5 islands:pb-0"
+    >
       {/* The sessions (the logo and their toggle lie over the top, TitleBarStart). Slides in and out: the width (and the gap,
           via the margin) animate to 0 while the list slides left; closed, it is inert. */}
       <div
@@ -847,16 +890,8 @@ export function App() {
             // The session being opened at once, else the open one.
             title={(target ? agent.sessions.find((s) => s.id === target.sessionId) : saved)?.title || "New session"}
             onRename={saved ? (title) => agent.renameSession(saved.connectorId, saved.id, title) : undefined}
-            archive={
-              saved && {
-                archived: saved.archived === true,
-                disabled: saved.state === "running" || saved.state === "waiting",
-                keys: keybinds.archive ? formatBinding(keybinds.archive) : null,
-                onToggle: () => archiveSessions([saved], saved.archived !== true),
-              }
-            }
             start={!sidebarOpen}
-            end={!sidePanelOpen && !beside}
+            end={!beside}
           />
           <div className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 pb-3 pl-6", isNew && "justify-center")}>
             {/* Messages fade out under the top row, which has no line. */}
@@ -1126,8 +1161,10 @@ export function App() {
             active={views.terminal}
             onSelect={(id) => updateViews((v) => ({ ...v, terminal: id }))}
             onClose={(id) => updateViews((v) => removeTerminal(v, id))}
-            onNew={newTerminal}
+            onNew={() => newTerminal()}
             onHide={() => updateViews((v) => ({ ...v, drawer: false }))}
+            places={terminalFolders}
+            onAsk={(at) => askPlace(at, "new")}
           />
         </div>
       </div>
@@ -1143,11 +1180,7 @@ export function App() {
         )}
       >
         <div style={{ width: sidePanelWidth }} className="h-full">
-          <SidePanel
-            views={sideViews}
-            view={sideView}
-            onView={(view) => openSideView(view)}
-          >
+          <SidePanel>
             {sideView === "git" &&
               (agent.changes ? (
                       <ChangesPanel
@@ -1203,11 +1236,11 @@ export function App() {
             {sideView === "project" && (
               <ProjectPanel
                 project={project}
-                entries={agent.projectFolderList?.folder === cwd ? agent.projectFolderList.entries : null}
+                entries={sessionFolders}
                 onRequest={agent.requestProjectFolders}
                 onAdd={agent.addProjectFolder}
                 onRemove={agent.removeProjectFolder}
-                onTerminal={openTerminalIn}
+                onTerminal={(entry) => newTerminal(terminalFolders?.places.find((p) => p.path === entry.path))}
               />
             )}
             {sideView === "files" && (
@@ -1267,10 +1300,24 @@ export function App() {
           />
         )}
       </div>
-      <TitleBarEnd
-        terminal={{ open: views.drawer, onToggle: toggleTerminals }}
-        sidePanel={sideViews.length > 0 ? { open: sidePanelOpen, onToggle: toggleSidePanel } : null}
-      />
+      <TitleBarEnd terminal={{ open: views.drawer, onToggle: toggleTerminals }} sidePanelOpen={sidePanelOpen}>
+        <SideViewButtons views={sideViews} open={sidePanelOpen ? sideView : null} onToggle={togglePanel} />
+      </TitleBarEnd>
+      {askingPlace && terminalFolders && (
+        <TerminalMenu
+          at={terminalMenu.at}
+          align={terminalMenu.for === "new" ? "start" : "end"}
+          skip={terminalMenu.skip}
+          running={terminalMenu.for === "go" ? new Set(views.terminals.flatMap((t) => t.place?.path ?? [])) : null}
+          places={terminalFolders}
+          onPick={(place) => {
+            setTerminalMenu(null)
+            if (terminalMenu.for === "go") goToTerminal(place)
+            else newTerminal(place)
+          }}
+          onClose={() => setTerminalMenu(null)}
+        />
+      )}
       <SearchPalette
         open={searchOpen}
         onOpenChange={setSearchOpen}

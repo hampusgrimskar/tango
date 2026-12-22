@@ -1,22 +1,18 @@
-import { ArchiveIcon, ArchiveRestoreIcon } from "lucide-react"
 import { useState } from "react"
 
 import { HeaderRow } from "@/components/title-bar"
 import { Input } from "@/components/ui/input"
 
-/** The chat's top row: the session's name (a double click renames it) and its archive button. */
+/** The chat's top row: the session's name (a double click renames it). */
 export function ChatHeader({
   title,
   onRename,
-  archive,
   start,
   end,
 }: {
   title: string
   /** Once the session is saved. */
   onRename?: (title: string) => void
-  /** Once the session is saved; `keys` is its shortcut, if any. */
-  archive?: { archived: boolean; disabled: boolean; keys: string | null; onToggle: () => void }
   start: boolean
   end: boolean
 }) {
@@ -26,7 +22,6 @@ export function ChatHeader({
     if (name !== null && name.trim() && name.trim() !== title) onRename?.(name.trim())
     setName(null)
   }
-  const verb = archive?.archived ? "Unarchive" : "Archive"
   return (
     <HeaderRow start={start} end={end}>
       {name !== null ? (
@@ -58,18 +53,6 @@ export function ChatHeader({
             {title}
           </button>
         </h1>
-      )}
-      {archive && (
-        <button
-          type="button"
-          aria-label={`${verb} session`}
-          title={`${verb} session${archive.keys ? ` (${archive.keys})` : ""}`}
-          disabled={archive.disabled}
-          onClick={archive.onToggle}
-          className="no-drag ml-auto flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-40"
-        >
-          {archive.archived ? <ArchiveRestoreIcon className="size-4" aria-hidden /> : <ArchiveIcon className="size-4" aria-hidden />}
-        </button>
       )}
     </HeaderRow>
   )

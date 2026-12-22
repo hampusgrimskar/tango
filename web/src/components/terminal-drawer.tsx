@@ -21,10 +21,10 @@ import type { TerminalInfo } from "@/lib/views"
 const iconButton =
   "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
 
-/** A repository or a folder. Folders are amber, and so is a repository outside the session's worktrees. */
+/** A repository or a folder; amber when it is the user's own one, not a worktree. */
 function PlaceIcon({ place }: { place: TerminalPlace }) {
   const Icon = place.repo ? GitBranchIcon : FolderIcon
-  return <Icon className={cn("size-3.5 shrink-0", place.shared || !place.repo ? "text-tg-attention-text!" : "text-muted-foreground")} aria-hidden />
+  return <Icon className={cn("size-3.5 shrink-0", place.original ? "text-tg-attention-text!" : "text-muted-foreground")} aria-hidden />
 }
 
 function PlaceItem({ place, onOpen }: { place: TerminalPlace; onOpen: (place: TerminalPlace) => void }) {
@@ -33,7 +33,7 @@ function PlaceItem({ place, onOpen }: { place: TerminalPlace; onOpen: (place: Te
       <PlaceIcon place={place} />
       <span className="truncate">{place.name}</span>
       {place.detail && (
-        <span className={cn("ml-auto max-w-48 shrink-0 truncate pl-6 text-xs", place.shared ? "text-tg-attention-text!" : "text-muted-foreground")}>
+        <span className={cn("ml-auto max-w-48 shrink-0 truncate pl-6 text-xs", place.original ? "text-tg-attention-text!" : "text-muted-foreground")}>
           {place.detail}
         </span>
       )}
@@ -110,7 +110,7 @@ export function TerminalDrawer({
                   {place && <PlaceIcon place={place} />}
                   <span className="max-w-48 truncate font-medium">{name}</span>
                   {place?.note && (
-                    <span className={cn("max-w-40 truncate", place.shared ? "text-tg-attention-text" : "text-muted-foreground")}>{place.note}</span>
+                    <span className={cn("max-w-40 truncate", place.original ? "text-tg-attention-text" : "text-muted-foreground")}>{place.note}</span>
                   )}
                 </button>
                 <button

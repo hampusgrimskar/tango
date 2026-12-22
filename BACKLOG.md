@@ -21,8 +21,9 @@ things a browser cannot: starting agent processes, file access, streaming output
 - Also done, terminals (user's design): a tab shows its folder or repository and its worktree's
   branch. The first terminal opens in the project's root, or its first linked repository when Tango made the
   root; "+" lists all folders, that one first, and "Main checkouts" (`lib/terminal-places.ts`,
-  `terminal-drawer.tsx`). Folders have an amber icon; in a session with worktrees, what is
-  outside them also says so ("shared folder"). The folder Tango made for a project is not offered for terminals (user). The server sends
+  `terminal-drawer.tsx`). What is not a worktree (folders, the real
+  repositories) is amber (user); in a session with worktrees it also says so ("shared folder").
+  The folder Tango made for a project is not offered for terminals (user). The server sends
   the folder list ahead, when a session opens or its project changes.
 - Checked in the browser with a fake agent and throwaway repositories. Not checked: Electron.
 - Next step: the user reviews and merges the PR.

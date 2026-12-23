@@ -223,8 +223,8 @@ export function App() {
   const isNew = connected && entries.length === 0 && !running && !agent.opening
   // Forking opens another session: not while this one replies or a session starts.
   const canFork = connected && !running && !pending
-  /** The search box (Cmd+K) and the app settings dialog, which the search opens at a tab too. */
-  const [searchOpen, setSearchOpen] = useState(false)
+  /** The search box (Cmd+K: everything, Cmd+P: files only) and the app settings dialog, which the search opens at a tab too. */
+  const [searchMode, setSearchMode] = useState<"all" | "files" | null>(null)
   const [appSettingsOpen, setAppSettingsOpen] = useState(false)
   const [appSettingsTab, setAppSettingsTab] = useState<SettingsTab>("general")
   /** The prompt bar's settings dialog (Settings2): its button and the context ring open it. */
@@ -468,8 +468,9 @@ export function App() {
     if (sidePanelOpen && sideView === panel) return setSidePanel((p) => ({ ...p, open: false }))
     openSideView(panel)
   }
-  // A path clicked in a reply: it is a bookmark now, and the Bookmarks tab shows; a file opens in
-  // the viewer too.
+  // A path clicked in a reply or a folder picked in the search: it is a bookmark now, and the
+  // Bookmarks tab shows; a file opens in the viewer too, a folder opens in the tab.
+  const [revealedFolder, setRevealedFolder] = useState<{ path: string; n: number } | null>(null)
   useEffect(() =>
     agent.onPathOpened((result) => {
       if (result.error || !result.resolved) {
@@ -478,6 +479,7 @@ export function App() {
       }
       setSidePanel({ open: true, view: "bookmarks" })
       if (!result.dir) openFile(result.resolved)
+      else setRevealedFolder((prev) => ({ path: result.resolved!, n: (prev?.n ?? 0) + 1 }))
     })
   )
   // The Bookmarks tab on screen: its new bookmarks are seen (also those that come while it is).
@@ -517,10 +519,12 @@ export function App() {
     if (!action || action === "theme") return
     const binding = keybinds[action]
     if (binding && !hasCommandModifier(binding) && isEditableTarget(event.target)) return
-    if (action === "search") {
+    if (action === "search" || action === "searchFiles") {
       event.preventDefault()
       event.stopPropagation()
-      setSearchOpen((open) => !open)
+      // Its own key closes it; the other one switches what it searches.
+      const mode = action === "search" ? "all" : "files"
+      setSearchMode((open) => (open === mode ? null : mode))
       return
     }
     // In a terminal it closes that one, else the viewer. With nothing to close it does nothing:
@@ -1285,6 +1289,7 @@ export function App() {
                 onOpen={openFile}
                 shown={shownFile}
                 onRemove={(path) => agent.setBookmarked(path, false)}
+                reveal={revealedFolder}
               />
             )}
             {sideView === "project" && (
@@ -1377,22 +1382,25 @@ export function App() {
         />
       )}
       <SearchPalette
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
+        open={searchMode !== null}
+        onOpenChange={(open) => setSearchMode(open ? "all" : null)}
+        filesOnly={searchMode === "files"}
         sessions={agent.sessions}
         connected={connected}
         running={running}
-        cwd={cwd}
         gitBranch={agent.gitBranch}
         gitBranches={agent.gitBranches}
         gitRemoteBranches={agent.gitRemoteBranches}
         onOpenSession={agent.openSession}
-        onSetCwd={setCwd}
         onSwitchBranch={agent.switchBranch}
         onOpenSettings={(tab) => {
           setAppSettingsTab(tab)
           setAppSettingsOpen(true)
         }}
+        files={agent.fileList}
+        onRequestFiles={agent.requestFileList}
+        onOpenFile={openFile}
+        onOpenFolder={agent.openPath}
       />
     </div>
     <StatusBar

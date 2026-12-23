@@ -21,6 +21,7 @@ export function BookmarksPanel({
   onOpen,
   shown,
   onRemove,
+  reveal,
 }: {
   bookmarks: Bookmark[]
   listings: Record<string, DirListing>
@@ -29,8 +30,15 @@ export function BookmarksPanel({
   /** The file in the viewer, if any. */
   shown: string | null
   onRemove: (path: string) => void
+  /** A folder to open (a new `n` each time): it was picked in a reply or the search. */
+  reveal?: { path: string; n: number } | null
 }) {
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(reveal ? [reveal.path] : []))
+  const [revealed, setRevealed] = useState(reveal?.n ?? 0)
+  if (reveal && reveal.n !== revealed) {
+    setRevealed(reveal.n)
+    setExpanded((prev) => new Set([...prev, reveal.path]))
+  }
   const toggle = (path: string) =>
     setExpanded((prev) => {
       const next = new Set(prev)

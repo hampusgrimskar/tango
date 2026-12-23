@@ -374,6 +374,21 @@ export async function gitRepoRoot(dir: string): Promise<string | null> {
 }
 
 /**
+ * The files of `dir` and the folders under it that git has or would add (tracked, and untracked
+ * ones it does not ignore), relative to `dir`; null outside a repository. Deleted ones are left out.
+ */
+export async function gitListFiles(dir: string): Promise<string[] | null> {
+  const result = await runRaw(dir, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"], {
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: 10_000,
+  })
+  if (!result.ok) return null
+  const deleted = await runRaw(dir, ["ls-files", "-z", "--deleted"], { maxBuffer: 64 * 1024 * 1024, timeout: 10_000 })
+  const gone = new Set(deleted.ok ? deleted.stdout.split("\0") : [])
+  return result.stdout.split("\0").filter((file) => file && !gone.has(file))
+}
+
+/**
  * The repository `dir` is in, for a list of folders: its branch (as gitBranch) and whether `dir` is
  * in a linked worktree (`git worktree add`), not the main checkout. null outside a repository. One
  * git process where it can be: a list may have 50 folders.

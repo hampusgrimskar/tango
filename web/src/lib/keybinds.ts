@@ -5,6 +5,7 @@ import { useSetting, type StoredKeybinds } from "@/lib/settings"
 /** What a key can be set for. */
 export type KeybindAction =
   | "search"
+  | "searchFiles"
   | "git"
   | "files"
   | "terminal"
@@ -23,7 +24,8 @@ export interface KeybindInfo {
 
 /** In the order the settings list them. */
 export const KEYBIND_ACTIONS: KeybindInfo[] = [
-  { id: "search", name: "Search", description: "Sessions, messages, folders, branches and settings." },
+  { id: "search", name: "Search", description: "Sessions, files, messages, folders, branches and settings." },
+  { id: "searchFiles", name: "Search files", description: "The files of the session's folders, by name." },
   { id: "git", name: "Git panel", description: "Changes, History and Stash." },
   { id: "files", name: "Files panel", description: "The files the agent wrote and read, and pinned ones." },
   { id: "terminal", name: "Terminal", description: "Pick an open terminal or a folder; hides the terminals while they show." },
@@ -51,6 +53,7 @@ const MOD = isMac ? "Meta" : "Ctrl"
  */
 export const DEFAULT_KEYBINDS: Record<KeybindAction, Binding> = {
   search: `${MOD}+KeyK`,
+  searchFiles: `${MOD}+KeyP`,
   git: `${MOD}+KeyG`,
   files: `${MOD}+KeyU`,
   terminal: `${MOD}+KeyJ`,

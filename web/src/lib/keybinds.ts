@@ -18,7 +18,7 @@ export type KeybindAction =
 export interface KeybindInfo {
   id: KeybindAction
   name: string
-  description: string
+  description?: string
 }
 
 /** In the order the settings list them. */
@@ -28,7 +28,7 @@ export const KEYBIND_ACTIONS: KeybindInfo[] = [
   { id: "git", name: "Git panel", description: "Changes, History and Stash." },
   { id: "terminal", name: "Terminal", description: "Pick an open terminal or a folder; hides the terminals while they show." },
   { id: "outline", name: "Outline", description: "The prompts of the conversation." },
-  { id: "subagent", name: "Subagents", description: "The work of the subagents." },
+  { id: "subagent", name: "Subagents" },
   { id: "closeTab", name: "Close view", description: "The open diff, file or subagent, or the terminal you are in." },
   { id: "archive", name: "Archive session", description: "Marks the open session as done; again to bring it back." },
   { id: "theme", name: "Switch light and dark", description: "Not while typing in a field." },

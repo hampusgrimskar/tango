@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react"
-import { FolderPlusIcon, LockIcon, Trash2Icon } from "lucide-react"
+import { FolderInputIcon, FolderPlusIcon, LockIcon, Trash2Icon } from "lucide-react"
 
 import { AgentIcon } from "@/components/agent-icon"
 import { useFolderPicker } from "@/components/folder-picker"
+import { Info, ListBar, SettingsGroup, SettingsPage } from "@/components/settings-parts"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { ConnectorInfo, Skill, SkillList, SkillRequest, SkillState } from "@/lib/agent"
+import { useSettingMatch } from "@/lib/settings-search"
 import { cn } from "@/lib/utils"
 
 /** The tooltip of a connector's switch. */
@@ -23,7 +25,7 @@ function hint(skill: Skill, connector: ConnectorInfo, state: SkillState) {
 }
 
 /**
- * The Skills tab: the library's skills and those the agents have in their own folders, with a
+ * The Skills page: the library's skills and those the agents have in their own folders, with a
  * switch per agent, and adding a skill folder to the library.
  */
 export function SkillSettings({
@@ -38,6 +40,8 @@ export function SkillSettings({
 }) {
   /** The skill whose move or removal waits for a second click. */
   const [asking, setAsking] = useState<{ name: string; type: "adopt_skill" | "delete_skill" } | null>(null)
+  const [filter, setFilter] = useState("")
+  const matches = useSettingMatch()
   const folders = useFolderPicker({
     title: "Add a skill",
     description: "A folder with a SKILL.md. It is copied into Tango's library.",
@@ -47,41 +51,50 @@ export function SkillSettings({
     onRequest({ type: "get_skills" })
   }, [onRequest])
 
+  const shown = list?.skills.filter(
+    (skill) =>
+      matches(`${skill.name} skill`) &&
+      `${skill.name} ${skill.description}`.toLowerCase().includes(filter.trim().toLowerCase())
+  )
+
   return (
-    <div className="flex flex-col gap-3">
-      <p className="text-muted-foreground">
-        Switch a skill on per agent. It links the skill into the agent's own skills folder, so it also applies in the
-        terminal. Skills of a project's repositories load by themselves and are not listed here.
-      </p>
-      <div>
-        <Button variant="outline" size="sm" onClick={() => folders.pick("~", (path) => onRequest({ type: "import_skill", path }))}>
+    <SettingsPage
+      title="Skills"
+      info="Switch a skill on per connector. It then also applies in the terminal. Skills in a project's repositories load by themselves and are not listed."
+    >
+      <ListBar value={filter} onChange={setFilter} placeholder={list ? `Filter ${list.skills.length} skills` : "Filter skills"}>
+        <Button
+          variant="outline"
+          title="Add a folder with a SKILL.md"
+          onClick={() => folders.pick("~", (path) => onRequest({ type: "import_skill", path }))}
+        >
           <FolderPlusIcon />
-          Add skill folder…
+          Add…
         </Button>
-        {folders.dialog}
-      </div>
+      </ListBar>
+      {folders.dialog}
       {list?.error && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="mb-3 text-xs text-destructive">
           {list.error}
         </p>
       )}
-      {!list ? (
-        <p className="text-xs text-muted-foreground">Loading skills…</p>
-      ) : list.skills.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No skills yet.</p>
+      {!shown?.length ? (
+        <p className="text-muted-foreground">
+          {!list ? "Loading skills…" : list.skills.length === 0 ? "No skills yet." : "No skills match."}
+        </p>
       ) : (
-        <ul aria-label="Skills" className="flex flex-col divide-y">
-          {list.skills.map((skill) => {
+        <SettingsGroup>
+          {shown.map((skill) => {
             const owner = connectors.find((c) => skill.connectors[c.id]?.state === "own")
             const confirming = asking?.name === skill.name ? asking.type : null
             return (
-              <li key={skill.name} className="flex flex-col gap-1.5 py-2">
-                <div className="flex items-start gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium" title={skill.file}>
+              <div key={skill.name} data-setting className="flex flex-col gap-1.5 px-3 py-1.5">
+                <div className="flex min-h-8 items-center gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-1">
+                    <span className="truncate" title={skill.file}>
                       {skill.name}
-                    </div>
-                    <div className="line-clamp-2 text-xs text-muted-foreground">{skill.description}</div>
+                    </span>
+                    {skill.description && <Info about={skill.name}>{skill.description}</Info>}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {connectors.map((connector) => {
@@ -137,13 +150,23 @@ export function SkillSettings({
                       >
                         <Trash2Icon />
                       </Button>
+                    ) : owner ? (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Move ${skill.name} to the library`}
+                        title="Move to the library, to switch it per connector"
+                        onClick={() => setAsking({ name: skill.name, type: "adopt_skill" })}
+                      >
+                        <FolderInputIcon />
+                      </Button>
                     ) : (
                       // Keeps the switches in one column.
                       <span className="size-7" aria-hidden />
                     )}
                   </div>
                 </div>
-                {confirming ? (
+                {confirming && (
                   <div className="flex items-center gap-2 text-xs">
                     <span className="min-w-0 flex-1">
                       {confirming === "delete_skill"
@@ -165,21 +188,12 @@ export function SkillSettings({
                       {confirming === "delete_skill" ? "Delete" : "Move"}
                     </Button>
                   </div>
-                ) : (
-                  !skill.inLibrary &&
-                  owner && (
-                    <div>
-                      <Button variant="link" size="xs" className="h-auto px-0" onClick={() => setAsking({ name: skill.name, type: "adopt_skill" })}>
-                        Move to library
-                      </Button>
-                    </div>
-                  )
                 )}
-              </li>
+              </div>
             )
           })}
-        </ul>
+        </SettingsGroup>
       )}
-    </div>
+    </SettingsPage>
   )
 }

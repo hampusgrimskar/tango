@@ -1,6 +1,8 @@
 import { XIcon } from "lucide-react"
 
+import { SettingRow, SettingsGroup, SettingsPage } from "@/components/settings-parts"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
 import type { ConnectorInfo } from "@/lib/agent"
 import { AUTO_KINDS, type AutoApproveRules, type AutoKindId } from "@/lib/auto-approve"
 
@@ -10,7 +12,7 @@ interface AutoApproveSettingsProps {
   onChange: (rules: AutoApproveRules) => void
 }
 
-/** The Auto-approve tab of the app settings: tool kinds, and the MCP servers approved per agent. */
+/** The Permissions page: the tool kinds and, per connector, the MCP servers approved without asking. */
 export function AutoApproveSettings({ rules, connectors, onChange }: AutoApproveSettingsProps) {
   const toggleKind = (id: AutoKindId, checked: boolean) =>
     onChange({
@@ -23,67 +25,57 @@ export function AutoApproveSettings({ rules, connectors, onChange }: AutoApprove
     onChange({ ...rules, mcp: left.length > 0 ? { ...others, [connectorId]: left } : others })
   }
 
-  // Agents that have approved servers; a connector that is gone still shows under its id.
-  const withServers = Object.entries(rules.mcp).filter(([, servers]) => servers.length > 0)
+  // Connectors that have approved servers; one that is gone still shows under its id.
+  const servers = Object.entries(rules.mcp).flatMap(([connectorId, names]) =>
+    names.map((server) => ({ connectorId, server }))
+  )
 
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-muted-foreground">
-        Requests of these kinds are answered with “allow once” instead of asking you. For all
-        conversations and agents. What an agent allows by itself is not changed, and requests
-        without an “allow once” answer are still asked.
-      </p>
-      <div className="flex flex-col gap-3">
+    <SettingsPage title="Permissions">
+      <SettingsGroup
+        title="Allow without asking"
+        info="Tango answers these requests with “allow once”, for all connectors. Requests without that answer still ask you."
+      >
         {AUTO_KINDS.map((kind) => (
-          <label key={kind.id} className="flex cursor-pointer items-start gap-3">
-            <input
-              type="checkbox"
-              className="mt-0.5 size-4 shrink-0"
+          <SettingRow
+            key={kind.id}
+            name={kind.name}
+            info={"description" in kind ? kind.description : undefined}
+            keywords="auto-approve allow without asking"
+          >
+            <Switch
+              aria-label={kind.name}
               checked={rules.kinds.includes(kind.id)}
-              onChange={(event) => toggleKind(kind.id, event.target.checked)}
+              onCheckedChange={(checked) => toggleKind(kind.id, checked)}
             />
-            <span className="min-w-0">
-              <span className="block font-medium">{kind.name}</span>
-              <span className="block text-xs text-muted-foreground">{kind.description}</span>
-            </span>
-          </label>
+          </SettingRow>
         ))}
-      </div>
-      <hr className="border-border" />
-      <div className="flex flex-col gap-2">
-        <div className="font-medium">MCP servers</div>
-        {withServers.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            An MCP tool is not covered by the kinds above. Choose “Auto-approve” on one of its
-            requests to approve all tools of its server for that agent. Only Claude Code names
-            the server.
-          </p>
+      </SettingsGroup>
+      <SettingsGroup
+        title="MCP servers"
+        info="Choose “Auto-approve” on a request of an MCP tool to allow all tools of its server for that connector. Only Claude Code names the server."
+      >
+        {servers.length === 0 ? (
+          <SettingRow name="None approved" keywords="mcp servers" />
         ) : (
-          withServers.map(([connectorId, servers]) => (
-            <div key={connectorId}>
-              <div className="text-xs text-muted-foreground">
+          servers.map(({ connectorId, server }) => (
+            <SettingRow key={`${connectorId}/${server}`} name={server} keywords="mcp servers auto-approve">
+              <span className="shrink-0 text-xs text-muted-foreground">
                 {connectors.find((c) => c.id === connectorId)?.name ?? connectorId}
-              </div>
-              <ul className="mt-1 flex flex-col gap-1">
-                {servers.map((server) => (
-                  <li key={server} className="flex items-center justify-between gap-2 rounded-md border px-2 py-1">
-                    <span className="min-w-0 truncate font-mono text-xs">{server}</span>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={`Stop approving ${server} automatically`}
-                      title="Remove"
-                      onClick={() => removeServer(connectorId, server)}
-                    >
-                      <XIcon />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`Stop approving ${server} automatically`}
+                title="Remove"
+                onClick={() => removeServer(connectorId, server)}
+              >
+                <XIcon />
+              </Button>
+            </SettingRow>
           ))
         )}
-      </div>
-    </div>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }

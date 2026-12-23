@@ -1,35 +1,60 @@
-import { useEffect, useRef } from "react"
-import { RefreshCwIcon, SettingsIcon, StarIcon } from "lucide-react"
+import { useState } from "react"
+import {
+  BotIcon,
+  BoxIcon,
+  CpuAiIcon,
+  KeyboardIcon,
+  PaletteIcon,
+  SettingsIcon,
+  ShieldCheckIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react"
 
-import { AgentIcon } from "@/components/agent-icon"
 import { AutoApproveSettings } from "@/components/auto-approve-settings"
 import { ChoiceSelect } from "@/components/choice-select"
+import { FavouriteSettings } from "@/components/favourite-settings"
 import { useFolderPicker } from "@/components/folder-picker"
 import { KeybindSettings } from "@/components/keybind-settings"
+import { SettingRow, SettingsGroup, SettingsPage } from "@/components/settings-parts"
 import { SkillSettings } from "@/components/skill-settings"
 import { useTheme, type Theme } from "@/components/theme-provider"
-import { EXTRA_THEMES } from "@/lib/themes"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Spinner } from "@/components/ui/spinner"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
 import type { ChoiceList, ConnectorInfo, ListRefresh, SkillList, SkillRequest } from "@/lib/agent"
 import type { AutoApproveRules } from "@/lib/auto-approve"
-import { useFavourites, type FavouriteKind } from "@/lib/favourite-models"
 import type { NotificationSetting } from "@/lib/notifications"
 import { CODE_SIZES, DEFAULT_PROJECTS_FOLDER, setSetting, useSetting } from "@/lib/settings"
+import { findsPage, SettingsSearch } from "@/lib/settings-search"
+import { EXTRA_THEMES } from "@/lib/themes"
 import { cn } from "@/lib/utils"
 
-const TABS = [
-  { id: "general", name: "General" },
-  { id: "models", name: "Models" },
-  { id: "agents", name: "Agents" },
-  { id: "skills", name: "Skills" },
-  { id: "auto-approve", name: "Auto-approve" },
-  { id: "keybinds", name: "Keybinds" },
+/** The pages in the sidebar, by group. A new page is a line here and one in `renderPage`. */
+const GROUPS = [
+  {
+    name: "App",
+    tabs: [
+      { id: "general", name: "General", icon: SlidersHorizontalIcon },
+      { id: "appearance", name: "Appearance", icon: PaletteIcon },
+      { id: "keybinds", name: "Keybinds", icon: KeyboardIcon },
+    ],
+  },
+  {
+    name: "Agents",
+    tabs: [
+      { id: "models", name: "Models", icon: CpuAiIcon },
+      { id: "agents", name: "Agents", icon: BotIcon },
+      { id: "skills", name: "Skills", icon: BoxIcon },
+      { id: "permissions", name: "Permissions", icon: ShieldCheckIcon },
+    ],
+  },
 ] as const
 
+const TABS = GROUPS.flatMap((group) => [...group.tabs])
+
 export type SettingsTab = (typeof TABS)[number]["id"]
-/** The settings tabs, for the search. */
+/** The settings pages, for the search box (Cmd+K). */
 export const SETTINGS_TABS = TABS
 
 interface AppSettingsProps {
@@ -53,11 +78,61 @@ interface AppSettingsProps {
 }
 
 /**
- * The app's own settings, for all conversations and agents: theme and notifications, favourite
- * models and agents, auto-approve. A cogwheel at the bottom of the sessions pane opens them.
+ * The app's own settings, for all conversations and connectors: a sidebar with the pages and a
+ * search through all of them. A cogwheel at the bottom of the sessions pane opens them.
  */
 export function AppSettings(props: AppSettingsProps) {
-  const { open, onOpenChange: setOpen, tab, onTabChange: setTab } = props
+  const { open, onOpenChange, tab, onTabChange } = props
+  const [search, setSearch] = useState("")
+  const query = search.trim().toLowerCase()
+  const found = TABS.filter((page) => findsPage(page.name, query))
+  const setOpen = (next: boolean) => {
+    if (next) setSearch("")
+    onOpenChange(next)
+  }
+
+  const renderPage = (id: SettingsTab) => {
+    switch (id) {
+      case "general":
+        return <GeneralSettings notifications={props.notifications} />
+      case "appearance":
+        return <AppearanceSettings />
+      case "keybinds":
+        return <KeybindSettings />
+      case "models":
+        return (
+          <FavouriteSettings
+            kind="favouriteModels"
+            connectors={props.connectors}
+            lists={props.models}
+            listRefresh={props.listRefresh}
+            onRefresh={props.onRefreshLists}
+          />
+        )
+      case "agents":
+        return (
+          <FavouriteSettings
+            kind="favouriteAgents"
+            // Only connectors that have agent configs.
+            connectors={props.connectors.filter((c) => c.agentOption)}
+            lists={props.agents}
+            listRefresh={props.listRefresh}
+            onRefresh={props.onRefreshLists}
+          />
+        )
+      case "skills":
+        return <SkillSettings connectors={props.connectors} list={props.skills} onRequest={props.onSkillRequest} />
+      case "permissions":
+        return (
+          <AutoApproveSettings
+            rules={props.autoApprove}
+            connectors={props.connectors}
+            onChange={props.onAutoApproveChange}
+          />
+        )
+    }
+  }
+
   return (
     <>
       <Button
@@ -72,83 +147,72 @@ export function AppSettings(props: AppSettingsProps) {
         <SettingsIcon className="transition-transform duration-500 ease-out group-hover:rotate-90 motion-reduce:transition-none" />
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Settings</DialogTitle>
-          </DialogHeader>
-          <div role="tablist" aria-label="Settings" className="flex gap-1 border-b pb-2">
-            {TABS.map(({ id, name }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                id={`settings-tab-${id}`}
-                aria-selected={tab === id}
-                aria-controls="settings-tabpanel"
-                onClick={() => setTab(id)}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-sm transition-colors",
-                  tab === id ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {name}
-              </button>
-            ))}
+        <DialogContent className="flex h-[min(600px,85vh)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl sm:flex-row">
+          <DialogTitle className="sr-only">Settings</DialogTitle>
+          <div className="flex shrink-0 flex-col gap-2 border-b p-3 sm:w-48 sm:border-r sm:border-b-0">
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                // Esc clears the search first, then closes the dialog.
+                if (event.key !== "Escape" || !search) return
+                event.stopPropagation()
+                setSearch("")
+              }}
+              placeholder="Search settings"
+              aria-label="Search settings"
+              className="max-sm:w-[calc(100%-2rem)]"
+            />
+            <nav aria-label="Settings" className="flex min-h-0 gap-1 overflow-auto sm:flex-1 sm:flex-col sm:gap-3">
+              {GROUPS.map((group) => (
+                <div key={group.name} role="group" aria-label={group.name} className="flex gap-1 sm:flex-col sm:gap-0.5">
+                  <div aria-hidden className="px-2 py-1 text-xs text-muted-foreground max-sm:hidden">
+                    {group.name}
+                  </div>
+                  {group.tabs.map(({ id, name, icon: Icon }) => {
+                    const current = !query && tab === id
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-current={current ? "page" : undefined}
+                        onClick={() => {
+                          setSearch("")
+                          onTabChange(id)
+                        }}
+                        className={cn(
+                          "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+                          current ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <Icon className="size-4 shrink-0" aria-hidden />
+                        {name}
+                      </button>
+                    )
+                  })}
+                </div>
+              ))}
+            </nav>
           </div>
-          <div
-            id="settings-tabpanel"
-            role="tabpanel"
-            aria-labelledby={`settings-tab-${tab}`}
-            className="-mr-4 min-h-0 flex-1 overflow-y-auto pr-4"
-          >
-            {tab === "general" && <GeneralSettings notifications={props.notifications} />}
-            {tab === "models" && (
-              <FavouriteSettings
-                kind="favouriteModels"
-                connectors={props.connectors}
-                lists={props.models}
-                listRefresh={props.listRefresh}
-                onRefresh={props.onRefreshLists}
-              />
+          {/* The key starts each page at its top. The margins keep the scrollbar out of the round corners. */}
+          <div key={query ? "search" : tab} className="group/results my-3 mr-1 min-h-0 min-w-0 flex-1 overflow-y-auto pr-3 pl-4">
+            {query ? (
+              <div className="flex flex-col gap-6">
+                {/* The pages found by their name first. */}
+                {[...found, ...TABS.filter((page) => !found.includes(page))].map((page) => (
+                  <SettingsSearch key={page.id} value={{ query, all: found.includes(page) }}>
+                    {renderPage(page.id)}
+                  </SettingsSearch>
+                ))}
+                <p className="text-muted-foreground group-has-data-setting/results:hidden">No settings found.</p>
+              </div>
+            ) : (
+              renderPage(tab)
             )}
-            {tab === "agents" && (
-              <FavouriteSettings
-                kind="favouriteAgents"
-                // Only agents that have agent configs.
-                connectors={props.connectors.filter((c) => c.agentOption)}
-                lists={props.agents}
-                listRefresh={props.listRefresh}
-                onRefresh={props.onRefreshLists}
-              />
-            )}
-            {tab === "skills" && (
-              <SkillSettings connectors={props.connectors} list={props.skills} onRequest={props.onSkillRequest} />
-            )}
-            {tab === "auto-approve" && (
-              <AutoApproveSettings
-                rules={props.autoApprove}
-                connectors={props.connectors}
-                onChange={props.onAutoApproveChange}
-              />
-            )}
-            {tab === "keybinds" && <KeybindSettings />}
           </div>
         </DialogContent>
       </Dialog>
     </>
-  )
-}
-
-/** One setting: its name and description on the left, its control on the right. */
-function Row({ name, description, children }: { name: string; description: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <div className="min-w-0">
-        <div className="font-medium">{name}</div>
-        <div className="text-xs text-muted-foreground">{description}</div>
-      </div>
-      {children}
-    </div>
   )
 }
 
@@ -163,56 +227,76 @@ const THEMES = [
   ...EXTRA_THEMES.map(({ id, name }) => ({ id, name })),
 ]
 
-function GeneralSettings({ notifications }: { notifications: NotificationSetting }) {
+function AppearanceSettings() {
   const { theme, setTheme } = useTheme()
   const codeSize = useSetting("codeSize") ?? 12
+  return (
+    <SettingsPage title="Appearance">
+      <SettingsGroup>
+        <SettingRow name="Theme" info="System follows your computer: Rounded Light or Rounded Dark.">
+          <ChoiceSelect
+            label="Theme"
+            choices={THEMES}
+            value={theme}
+            placeholder="System"
+            readOnly={false}
+            onChange={(value) => setTheme(value as Theme)}
+            className="w-44 max-w-none shrink-0 justify-between"
+          />
+        </SettingRow>
+        <SettingRow name="Code font size" info="In diffs and in the code blocks of replies. The default is 12 px.">
+          <ChoiceSelect
+            label="Code font size"
+            choices={CODE_SIZES.map((size) => ({ id: String(size), name: `${size} px` }))}
+            value={String(codeSize)}
+            placeholder="12 px"
+            readOnly={false}
+            onChange={(value) => setSetting("codeSize", Number(value))}
+            className="w-44 max-w-none shrink-0 justify-between"
+          />
+        </SettingRow>
+      </SettingsGroup>
+    </SettingsPage>
+  )
+}
+
+function GeneralSettings({ notifications }: { notifications: NotificationSetting }) {
   const projectsFolder = useSetting("projectsFolder") ?? DEFAULT_PROJECTS_FOLDER
   const folders = useFolderPicker({
     title: "Projects folder",
     description: "New empty projects get a folder of their own in this folder.",
     action: "Use this folder",
   })
-  const notificationNote = !notifications.supported
+  const problem = !notifications.supported
     ? "This browser cannot show notifications."
     : notifications.blocked
-      ? "Blocked in the browser's site settings; only those can allow them again."
-      : "When a reply is done or needs your answer while the window is not in front."
+      ? "Blocked in the browser's site settings."
+      : null
   return (
-    <div className="flex flex-col gap-4">
-      <Row name="Theme" description="System follows the light or dark setting of your computer: Rounded Light or Rounded Dark. Press D to switch.">
-        <ChoiceSelect
-          label="Theme"
-          choices={THEMES}
-          value={theme}
-          placeholder="System"
-          readOnly={false}
-          onChange={(value) => setTheme(value as Theme)}
-          className="w-40 max-w-none shrink-0 justify-between"
-        />
-      </Row>
-      <Row name="Code font size" description="The size of code in diffs and in the code blocks of replies.">
-        <ChoiceSelect
-          label="Code font size"
-          choices={CODE_SIZES.map((size) => ({ id: String(size), name: size === 12 ? "12 px (default)" : `${size} px` }))}
-          value={String(codeSize)}
-          placeholder="12 px"
-          readOnly={false}
-          onChange={(value) => setSetting("codeSize", Number(value))}
-          className="w-32 max-w-none shrink-0 justify-between"
-        />
-      </Row>
-      {/* Its own layout: the path needs the width that the description takes in a Row. */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="font-medium">Projects folder</div>
-          <div className="text-xs text-muted-foreground">
-            Where a new empty project gets its folder. Projects of an existing folder stay in that folder.
-          </div>
-          <div className="mt-1 truncate font-mono text-xs" title={projectsFolder}>
-            {projectsFolder}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
+    <SettingsPage title="General">
+      <SettingsGroup>
+        <SettingRow
+          name="Notifications"
+          info="When a reply is done or needs your answer while the window is not in front."
+          note={problem && <p className="text-xs text-muted-foreground">{problem}</p>}
+        >
+          <Switch
+            aria-label="Notifications"
+            checked={notifications.enabled}
+            // Only the browser's settings can lift a block.
+            disabled={problem !== null}
+            onCheckedChange={(on) => (on ? void notifications.enable() : notifications.disable())}
+          />
+        </SettingRow>
+        <SettingRow
+          name="Projects folder"
+          info="New empty projects get their folder here. A project made from an existing folder stays there."
+          note={
+            <p className="truncate font-mono text-xs text-muted-foreground" title={projectsFolder}>
+              {projectsFolder}
+            </p>
+          }
+        >
           {projectsFolder !== DEFAULT_PROJECTS_FOLDER && (
             <Button
               variant="ghost"
@@ -231,152 +315,9 @@ function GeneralSettings({ notifications }: { notifications: NotificationSetting
           >
             Change…
           </Button>
-        </div>
-        {folders.dialog}
-      </div>
-      <Row name="Notifications" description={notificationNote}>
-        <ChoiceSelect
-          label="Notifications"
-          choices={[
-            { id: "on", name: "On" },
-            { id: "off", name: "Off" },
-          ]}
-          value={notifications.enabled ? "on" : "off"}
-          placeholder="Off"
-          // Only the browser's settings can lift a block.
-          readOnly={!notifications.supported || (notifications.blocked && !notifications.enabled)}
-          onChange={(value) => (value === "on" ? void notifications.enable() : notifications.disable())}
-          className="w-32 max-w-none shrink-0 justify-between"
-        />
-      </Row>
-    </div>
-  )
-}
-
-/** What the Models and Agents tabs say. */
-const FAVOURITE_TEXT = {
-  favouriteModels: {
-    noun: "models",
-    intro:
-      "Star the models you use. The model picker shows them first, and the others under “Show more models…”. Without stars it shows all of them.",
-    empty: (name: string) =>
-      `No models known yet. They are saved when a conversation with ${name} starts, or with Refresh.`,
-    none: (name: string) => `${name} reported no models.`,
-  },
-  favouriteAgents: {
-    noun: "agents",
-    intro:
-      "Star the agents you use. The agent picker shows them first, and the others under “Show more agents…”. Only global agents are listed here (Kiro's own and ~/.kiro/agents, Claude Code's ~/.claude/agents); a project's own agents are in the picker only.",
-    empty: (name: string) => `Asking ${name} for its agents…`,
-    none: (name: string) =>
-      name === "Claude Code"
-        ? "Claude Code reported no agents. It lists custom agents only, from ~/.claude/agents."
-        : `${name} reported no agents.`,
-  },
-} as const
-
-/**
- * The Models or Agents tab: each agent's list with a star per row and a Refresh button. Agent lists
- * come only from a refresh (in the home folder), so the tab asks for a missing one once by itself.
- */
-function FavouriteSettings({
-  kind,
-  connectors,
-  lists,
-  listRefresh,
-  onRefresh,
-}: {
-  kind: FavouriteKind
-  connectors: ConnectorInfo[]
-  lists: Record<string, ChoiceList>
-  listRefresh: Record<string, ListRefresh>
-  onRefresh: (connectorId: string) => void
-}) {
-  const { favourites, toggle } = useFavourites(kind)
-  const text = FAVOURITE_TEXT[kind]
-  const asked = useRef(new Set<string>())
-  useEffect(() => {
-    if (kind !== "favouriteAgents") return
-    for (const connector of connectors) {
-      if (lists[connector.id] || listRefresh[connector.id] || asked.current.has(connector.id)) continue
-      asked.current.add(connector.id)
-      onRefresh(connector.id)
-    }
-  }, [kind, connectors, lists, listRefresh, onRefresh])
-  return (
-    <div className="flex flex-col gap-5">
-      <p className="text-muted-foreground">{text.intro}</p>
-      {connectors.map((connector) => {
-        const list = lists[connector.id]
-        const refresh = listRefresh[connector.id]
-        const starred = favourites[connector.id] ?? []
-        const working = refresh?.status === "working"
-        const headingId = `${kind}-${connector.id}`
-        return (
-          <section key={connector.id} aria-labelledby={headingId} className="flex flex-col gap-2">
-            <div className="flex items-center gap-2">
-              <AgentIcon connectorId={connector.id} className="size-4 shrink-0" />
-              <h3 id={headingId} className="font-medium">
-                {connector.name}
-              </h3>
-              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                {list
-                  ? `${list.choices.length} ${text.noun}, ${starred.length} starred · as of ${new Date(list.updatedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`
-                  : null}
-              </span>
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={working}
-                onClick={() => onRefresh(connector.id)}
-                title={`Start ${connector.name} briefly to ask for its models and agents`}
-              >
-                {working ? <Spinner /> : <RefreshCwIcon />}
-                Refresh
-              </Button>
-            </div>
-            {refresh?.status === "error" && (
-              <p role="alert" className="text-xs text-destructive">
-                {refresh.error}
-              </p>
-            )}
-            {list && list.choices.length > 0 ? (
-              <ul className="flex flex-col">
-                {list.choices.map((item) => {
-                  const on = starred.includes(item.id)
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() => toggle(connector.id, item.id)}
-                        title={item.description}
-                        className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-muted"
-                      >
-                        <StarIcon
-                          aria-hidden
-                          className={cn(
-                            "size-4 shrink-0",
-                            on ? "fill-tg-star text-tg-star" : "text-muted-foreground"
-                          )}
-                        />
-                        <span className="min-w-0 truncate">{item.name}</span>
-                        {item.name !== item.id && (
-                          <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">{item.id}</span>
-                        )}
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                {list ? text.none(connector.name) : refresh?.status === "error" ? null : text.empty(connector.name)}
-              </p>
-            )}
-          </section>
-        )
-      })}
-    </div>
+        </SettingRow>
+      </SettingsGroup>
+      {folders.dialog}
+    </SettingsPage>
   )
 }

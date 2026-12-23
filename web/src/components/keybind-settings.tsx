@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { RotateCcwIcon } from "lucide-react"
 
+import { SettingRow, SettingsGroup, SettingsPage } from "@/components/settings-parts"
 import { Button } from "@/components/ui/button"
 import {
   bindingOf,
@@ -15,7 +16,7 @@ import {
 import { getSetting, setSetting } from "@/lib/settings"
 import { cn } from "@/lib/utils"
 
-/** The Keybinds tab: each action with its key; click a key, then press the new one. */
+/** The Keybinds page: each action with its key; click a key, then press the new one. */
 export function KeybindSettings() {
   const keys = useKeybinds()
   const [recording, setRecordingId] = useState<KeybindAction | null>(null)
@@ -73,22 +74,30 @@ export function KeybindSettings() {
   }, [recording, keys])
 
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-muted-foreground">
-        Click a key, then press the new one. Esc cancels, Backspace removes the key. The browser and the system
-        keep some keys for themselves (Cmd+W, Cmd+T), which cannot be used.
-      </p>
-      <ul className="flex flex-col gap-3">
+    <SettingsPage
+      title="Keybinds"
+      info="Click a key, then press the new one. Esc cancels, Backspace removes the key. The browser and the system keep some keys, such as Cmd+T."
+    >
+      <SettingsGroup>
         {KEYBIND_ACTIONS.map((action) => {
           const binding = keys[action.id]
           const isRecording = recording === action.id
           const changed = binding !== DEFAULT_KEYBINDS[action.id]
           return (
-            <li key={action.id} className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="font-medium">{action.name}</div>
-                <div className="text-xs text-muted-foreground">{action.description}</div>
-              </div>
+            <SettingRow
+              key={action.id}
+              name={action.name}
+              info={action.description}
+              keywords="keybind shortcut"
+              note={
+                isRecording &&
+                error && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {error}
+                  </p>
+                )
+              }
+            >
               <div className="flex shrink-0 items-center gap-1">
                 <Button
                   variant="ghost"
@@ -119,7 +128,7 @@ export function KeybindSettings() {
                       setError(null)
                     }
                   }}
-                  className="w-36 justify-center font-sans"
+                  className="w-32 justify-center font-sans"
                 >
                   {isRecording ? (
                     <span className="text-muted-foreground">Press keys…</span>
@@ -130,15 +139,10 @@ export function KeybindSettings() {
                   )}
                 </Button>
               </div>
-            </li>
+            </SettingRow>
           )
         })}
-      </ul>
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
-    </div>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }

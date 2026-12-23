@@ -139,6 +139,14 @@ describe("agent socket", () => {
           command: process.execPath,
           args: [fakeAgent, "--v3", "--close", `--store=${path.join(state, "sessions.json")}`],
         },
+        {
+          // Like OpenCode: reads its skills once, so its process is replaced when they change.
+          id: "skilled",
+          name: "Skilled",
+          command: process.execPath,
+          args: [fakeAgent, "--v3", "--close", `--store=${path.join(state, "sessions.json")}`],
+          skills: { dir: path.join(state, "skilled-skills"), restartOnChange: true },
+        },
       ],
     })
   })
@@ -163,6 +171,7 @@ describe("agent socket", () => {
       { id: "fork-cursors", name: "Fork at cursors" },
       { id: "fork-kiro", name: "Fork at Kiro ids" },
       { id: "shared", name: "Shared" },
+      { id: "skilled", name: "Skilled" },
     ])
     c.socket.close()
   })
@@ -2507,5 +2516,42 @@ describe("agent socket", () => {
     assert.equal(bad.status, 400)
     assert.match((await bad.json()).error, /Not a folder/)
     assert.equal((await fetch(`${server.url}/api/dirs`)).status, 401)
+  })
+
+  test("skills: imports and switches them, and moves an agent that reads them once to a new process", async () => {
+    const source = path.join(state, "skill-source", "greet")
+    await mkdir(source, { recursive: true })
+    await writeFile(path.join(source, "SKILL.md"), "---\ndescription: Says hello.\n---\n")
+    const pidOf = (text) => text.match(/pid (\d+)/)?.[1]
+    const c = await open(server)
+    send(c, { type: "start", connectorId: "skilled" })
+    await c.until((m) => m.type === "session" && m.connectorId === "skilled")
+    const ask = async (text) => {
+      const from = c.messages.length
+      c.prompt(text, "skilled")
+      await c.until((m) => m.type === "turn_end" && c.messages.indexOf(m) >= from)
+      return pidOf(textOf(c.messages.slice(from)))
+    }
+    const before = await ask("one")
+
+    send(c, { type: "import_skill", path: source })
+    const imported = await c.until((m) => m.type === "skills")
+    assert.equal(imported.error, undefined)
+    assert.deepEqual(
+      imported.skills.map((s) => [s.name, s.description, s.connectors.skilled.state]),
+      [["greet", "Says hello.", "off"]]
+    )
+
+    const from = c.messages.length
+    send(c, { type: "set_skill", name: "greet", connectorId: "skilled", enabled: true })
+    await c.until((m) => m.type === "skills" && m.skills[0].connectors.skilled.state === "on")
+    // The conversation is opened again, on the new process.
+    await c.until((m) => m.type === "session" && c.messages.indexOf(m) >= from)
+    assert.notEqual(await ask("two"), before)
+
+    send(c, { type: "set_skill", name: "greet", connectorId: "nobody", enabled: true })
+    const refused = await c.until((m) => m.type === "skills" && m.error !== undefined)
+    assert.match(refused.error, /Unknown connector/)
+    c.socket.close()
   })
 })

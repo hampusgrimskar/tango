@@ -26,6 +26,20 @@ export interface Connector {
    * this; Claude Code tells its model again on every start.
    */
   foldersOnlyAtStart?: boolean
+  /** Where it loads the user's skills from (skills.ts); none: Tango does not manage its skills. */
+  skills?: {
+    /** Its own global skills folder ("~/..." or absolute): a skill is switched on by a link there. */
+    dir: string
+    /** Other global skills folders it reads too. */
+    alsoReads?: string[]
+    /**
+     * Other agents' global skills folders it would read too: Tango denies those skills that are not
+     * in its own folder, so its switches are its own (OpenCode; skills.ts, hiddenSkillsEnv).
+     */
+    hides?: string[]
+    /** It reads its skills once: its process is replaced when they change. */
+    restartOnChange?: boolean
+  }
 }
 
 // Claude Code has no ACP mode of its own: the official adapter (a dependency of this package)
@@ -39,16 +53,20 @@ const claudeAgentAcp = path.join(
   "dist/index.js"
 )
 
+const claudeSkills = path.join(process.env.CLAUDE_CONFIG_DIR ?? "~/.claude", "skills")
+const opencodeSkills = path.join(process.env.XDG_CONFIG_HOME ?? "~/.config", "opencode", "skills")
+
 export const DEFAULT_CONNECTORS: Connector[] = [
   // The V3 engine explicitly: plain `acp` may start the V2 engine, which cannot fork a session
   // (no `sessionCapabilities.fork`) and never answers `session/fork`.
-  { id: "kiro", name: "Kiro CLI", command: "kiro-cli", args: ["acp", "--agent-engine=v3"], agentOption: "mode", foldersOnlyAtStart: true },
+  { id: "kiro", name: "Kiro CLI", command: "kiro-cli", args: ["acp", "--agent-engine=v3"], agentOption: "mode", foldersOnlyAtStart: true, skills: { dir: "~/.kiro/skills", alsoReads: ["~/.agents/skills"] } },
   {
     id: "claude",
     name: "Claude Code",
     command: process.execPath,
     args: [claudeAgentAcp],
     agentOption: "agent",
+    skills: { dir: claudeSkills },
     env: {
       ELECTRON_RUN_AS_NODE: "1",
       // Recent Claude models leave their reasoning out of the stream unless asked; with this the
@@ -62,7 +80,13 @@ export const DEFAULT_CONNECTORS: Connector[] = [
   },
   // OpenCode speaks ACP itself (`opencode acp`, protocol version 1) and uses the provider
   // logins from `opencode auth login`.
-  { id: "opencode", name: "OpenCode", command: "opencode", args: ["acp"] },
+  {
+    id: "opencode",
+    name: "OpenCode",
+    command: "opencode",
+    args: ["acp"],
+    skills: { dir: opencodeSkills, alsoReads: ["~/.agents/skills"], hides: [claudeSkills], restartOnChange: true },
+  },
 ]
 
 /** What the UI is allowed to see about a connector (not the command line). */

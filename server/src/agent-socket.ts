@@ -60,6 +60,7 @@ import type { SessionOptionsStore } from "./session-options-store.js"
 import type { AppSettings, SettingsStore } from "./settings-store.js"
 import { compactTranscript, userTurns, type TranscriptStore } from "./transcript-store.js"
 import { removeProjectFiles, writeProjectFiles } from "./project-files.js"
+import { SKILLS_DIR, type SkillStore } from "./skills.js"
 import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type ProjectStore } from "./project-store.js"
 import {
   checkWorktrees,
@@ -146,6 +147,13 @@ import {
  *                                              configs with a process of its own, in the home folder
  *                                              (at once, also while a reply runs); answered with
  *                                              "models", "agents" and "lists_refreshed"
+ *   { type: "get_skills" }                      the skill library and the connectors' skills
+ *                                              (answer "skills", with "error" if a change failed)
+ *   { type: "set_skill", name, connectorId, enabled }   link a library skill into a connector's
+ *                                              skills folder, or remove the link
+ *   { type: "import_skill", path }              copy a folder with a SKILL.md into the library
+ *   { type: "adopt_skill", name, connectorId }  move a connector's own skill into the library
+ *   { type: "delete_skill", name }              remove it from the library (to the trash) and its links
  *   { type: "set_settings", settings }         store these app settings in settings.json (the
  *                                              others stay); answered with "settings" (at once).
  *                                              Stored only: interactive replies and auto-approve
@@ -453,6 +461,11 @@ export type ClientMessage =
   | { type: "refresh_repos" }
   | { type: "get_project_folders" }
   | { type: "refresh_lists"; connectorId: string }
+  | { type: "get_skills" }
+  | { type: "set_skill"; name: string; connectorId: string; enabled: boolean }
+  | { type: "import_skill"; path: string }
+  | { type: "adopt_skill"; name: string; connectorId: string }
+  | { type: "delete_skill"; name: string }
   | { type: "set_settings"; settings: AppSettings }
   | { type: "get_log"; all?: boolean }
   | { type: "get_stashes" }
@@ -482,6 +495,8 @@ export interface AgentSocketOptions {
   optionsStore: SessionOptionsStore
   /** The agent processes, shared by the server's connections (one per connector where it can be). */
   processes?: AgentProcesses
+  /** The skill library and the connectors' skill folders. */
+  skillStore: SkillStore
   /** Where agents are asked for their global agent configs (refresh_lists). Defaults to ~. */
   homeDir?: string
   /** The app settings (settings.json). */
@@ -762,7 +777,7 @@ const MAX_QUEUED = 10
  * another agent, session or folder.
  */
 export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions) {
-  const { connectors, sessionStore, modelCache, agentCache, optionsStore, settingsStore, transcriptStore, projectStore } = options
+  const { connectors, sessionStore, modelCache, agentCache, optionsStore, settingsStore, transcriptStore, projectStore, skillStore } = options
   const homeDir = options.homeDir ?? os.homedir()
   const processes = options.processes ?? new AgentProcesses()
   let cwd = options.cwd
@@ -1548,6 +1563,11 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     if (!previous || !previous.canLoad || view?.busy) return
     const project = (await projectStore.list()).find((p) => p.id === projectId)
     if (!project || project.root !== cwd) return
+    await reloadSession(previous)
+  }
+
+  /** Opens the session on screen again (its agent reads its folders or skills anew). */
+  async function reloadSession(previous: AgentSession) {
     const log = view?.log ?? []
     // Its worktrees stay its own (not removed with the slot that closes).
     const tree = view?.worktree
@@ -1556,6 +1576,48 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     // The same conversation: what is on screen stays (it was not sent again).
     if (view) view.log = log
     await restoreSelection(previous, next)
+  }
+
+  /**
+   * The connector's process was replaced (its skills changed). Once the new one is up, the
+   * session on screen moves to it, unless it is replying: that one keeps the old skills.
+   */
+  function moveToNewProcess(connectorId: string) {
+    void processes.restarted(connectorId).then(() => {
+      queue = queue.then(async () => {
+        const previous = session
+        if (closed || !previous || previous.connector.id !== connectorId || view?.busy) return
+        try {
+          // One that never got a prompt is not saved: a new one instead, as for a folder change.
+          if (!(await sessionStore.get(connectorId, previous.id))) {
+            endSession()
+            send({ type: "conversation", sessionId: null })
+            void previous.deleteFromAgent().catch(() => {})
+            await restoreSelection(previous, await ensureSession(connectorId))
+          } else if (previous.canLoad) await reloadSession(previous)
+        } catch (error) {
+          if (!(error instanceof StartCancelled)) send({ type: "error", message: error instanceof Error ? error.message : String(error) })
+        }
+      })
+    })
+  }
+
+  const stopSkills = skillStore.subscribe((changed) => {
+    for (const connector of connectors) {
+      if (connector.skills?.restartOnChange && changed.includes(connector.id)) moveToNewProcess(connector.id)
+    }
+  })
+
+  /** Sends the skills, after the change `work` if given. */
+  async function answerSkills(work?: () => Promise<unknown>) {
+    let failed: string | undefined
+    try {
+      await work?.()
+    } catch (error) {
+      failed = error instanceof Error ? error.message : String(error)
+    }
+    const skills = await skillStore.list()
+    send({ type: "skills", skills, ...(failed === undefined ? {} : { error: failed }) })
   }
 
   /** Sends a message of a session: on screen it goes to the UI; it is always kept for later. */
@@ -2308,6 +2370,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         if (!name.trim()) throw new UserError("A project needs a name")
         const folderName = folderNameOf(name)
         if (folderName === PROJECT_FILES_DIR) throw new UserError(`"${PROJECT_FILES_DIR}" is the name of the folder of Tango's project files`)
+        if (folderName === SKILLS_DIR) throw new UserError(`"${SKILLS_DIR}" is the name of the folder of Tango's skills`)
         if (folderName === WORKTREES_DIR) throw new UserError(`"${WORKTREES_DIR}" is the name of the folder of Tango's worktrees`)
         made = path.join(base, folderName)
         // Never a folder that is there already (it may hold the user's files).
@@ -2825,6 +2888,22 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       }
       return
     }
+    // Not in the agent's queue: a reply under way does not hold them up.
+    const skillChange = ((): (() => Promise<unknown>) | null => {
+      const m = message as { type?: unknown; name?: unknown; connectorId?: unknown; enabled?: unknown; path?: unknown } | null
+      const text = (value: unknown) => (typeof value === "string" ? value : "")
+      if (m?.type === "set_skill") return () => skillStore.set(text(m.name), text(m.connectorId), m.enabled === true)
+      if (m?.type === "import_skill") return () => skillStore.import(text(m.path))
+      if (m?.type === "adopt_skill") return () => skillStore.adopt(text(m.name), text(m.connectorId))
+      if (m?.type === "delete_skill") return () => skillStore.delete(text(m.name))
+      return null
+    })()
+    if (skillChange || message?.type === "get_skills") {
+      void answerSkills(skillChange ?? undefined).catch((error) =>
+        send({ type: "error", message: `Could not read the skills: ${error instanceof Error ? error.message : String(error)}` })
+      )
+      return
+    }
     if (message?.type === "set_settings") {
       // Stored; every connection (this one too) gets "settings".
       if (!message.settings || typeof message.settings !== "object") {
@@ -2921,6 +3000,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     // An agent still starting would outlive the connection.
     starting?.controller.abort()
     stopSettings()
+    stopSkills()
     clearInterval(changesPoll)
     clearTimeout(changesDebounce)
     clearTimeout(statusTimer)

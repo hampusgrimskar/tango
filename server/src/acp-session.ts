@@ -5,6 +5,7 @@ import { Readable, Writable } from "node:stream"
 // turn), which the stable one rejects. Everything else is the same.
 import * as acp from "@agentclientprotocol/sdk/unstable"
 import type { Connector } from "./connectors.js"
+import { hiddenSkillsEnv } from "./skills.js"
 import { proposeChange, type Proposal } from "./proposal.js"
 import { mcpServerOf, summarizeToolCall, type ToolCallInfo } from "./tool-calls.js"
 
@@ -626,6 +627,8 @@ interface SessionRoute {
 
 /** Messages of a session id not claimed yet, kept while a session starts; at most this many per id. */
 const HELD_LIMIT = 1000
+/** How long a retired process lives on after its last session. */
+const RETIRE_DELAY_MS = 10_000
 
 /**
  * One ACP agent process and its connection. It may serve several sessions (an agent that can
@@ -645,6 +648,8 @@ export class AgentProcess {
   /** `ready` has settled (shareable is known). */
   known = false
   alive = true
+  /** No new sessions: stopped a while after its last one (AgentProcesses.restart). */
+  private retired = false
   private readonly child: ReturnType<typeof spawn>
   private readonly routes = new Set<SessionRoute>()
   private readonly byId = new Map<string, SessionRoute>()
@@ -653,9 +658,10 @@ export class AgentProcess {
   private readonly held = new Map<string, Array<(route: SessionRoute) => void>>()
 
   constructor(readonly connector: Connector, cwd: string) {
+    const env = { ...connector.env, ...(connector.skills ? hiddenSkillsEnv(connector.skills) : {}) }
     const child = spawn(connector.command, connector.args, {
       cwd,
-      env: connector.env ? { ...process.env, ...connector.env } : process.env,
+      env: { ...process.env, ...env },
       stdio: ["pipe", "pipe", "pipe"],
     })
     this.child = child
@@ -790,6 +796,7 @@ export class AgentProcess {
         this.routes.delete(route)
         for (const [id, r] of this.byId) if (r === route) this.byId.delete(id)
         started()
+        this.stopIfRetired()
       },
     }
   }
@@ -797,6 +804,19 @@ export class AgentProcess {
   /** How many sessions use the process. */
   get sessions() {
     return this.routes.size
+  }
+
+  retire() {
+    this.retired = true
+    this.stopIfRetired()
+  }
+
+  private stopIfRetired() {
+    if (!this.retired || this.routes.size > 0) return
+    // Not at once: the last session's close, and the delete of an empty one, still go to it.
+    setTimeout(() => {
+      if (this.routes.size === 0) this.kill()
+    }, RETIRE_DELAY_MS).unref()
   }
 
   kill() {
@@ -820,6 +840,8 @@ export class AgentProcesses {
   private readonly all = new Set<AgentProcess>()
   /** Connectors whose agent cannot close a single session: a process per session. */
   private readonly single = new Set<string>()
+  /** The latest restart of each connector (restarted). */
+  private readonly restarts = new Map<string, Promise<void>>()
 
   private spawn(connector: Connector, cwd: string) {
     const proc = new AgentProcess(connector, cwd)
@@ -883,6 +905,25 @@ export class AgentProcesses {
     if (init.agentCapabilities?.sessionCapabilities?.delete) {
       await Promise.race([proc.connection.agent.request(acp.methods.agent.session.delete, { sessionId }), proc.exited])
     }
+  }
+
+  /**
+   * Replaces the connector's shared process, if it has one (e.g. its skills changed): new
+   * sessions get a new process, started here; open ones stay on the old one until they close.
+   */
+  restart(connector: Connector, cwd: string) {
+    const running = this.shared.get(connector.id)
+    if (!running) return this.restarted(connector.id)
+    this.shared.delete(connector.id)
+    running.retire()
+    const restart = this.warm(connector, cwd)
+    this.restarts.set(connector.id, restart.catch(() => {}))
+    return restart
+  }
+
+  /** Resolves once the latest restart of the connector is done (also when it failed). */
+  restarted(connectorId: string) {
+    return this.restarts.get(connectorId) ?? Promise.resolve()
   }
 
   /** Stops every agent process (the server closes). */

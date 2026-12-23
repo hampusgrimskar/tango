@@ -14,6 +14,31 @@ export interface ConnectorInfo {
   agentOption?: string
 }
 
+// Mirrors Skill in server/src/skills.ts.
+export type SkillState = { state: "on" | "own" | "off" } | { state: "via"; folder: string }
+
+export interface Skill {
+  name: string
+  description: string
+  file: string
+  inLibrary: boolean
+  /** By connector id. */
+  connectors: Record<string, SkillState>
+}
+
+export interface SkillList {
+  skills: Skill[]
+  /** Why the last change failed. */
+  error?: string
+}
+
+export type SkillRequest =
+  | { type: "get_skills" }
+  | { type: "set_skill"; name: string; connectorId: string; enabled: boolean }
+  | { type: "import_skill"; path: string }
+  | { type: "adopt_skill"; name: string; connectorId: string }
+  | { type: "delete_skill"; name: string }
+
 /** One value of a setting (or a connector). */
 export interface Choice {
   id: string
@@ -487,6 +512,7 @@ type ServerMessage =
   | { type: "hello"; connectors: ConnectorInfo[]; cwd: string; settings?: unknown }
   /** The app settings, after a window changed them (lib/settings.ts). */
   | { type: "settings"; settings: unknown }
+  | ({ type: "skills" } & SkillList)
   | ({ type: "session" } & SessionInfo)
   | { type: "sessions"; sessions: SavedSession[] }
   | { type: "projects"; projects: Project[] }
@@ -820,6 +846,7 @@ export function useAgent() {
   const [models, setModels] = useState<Record<string, ChoiceList>>({})
   const [agentLists, setAgentLists] = useState<Record<string, ChoiceList>>({})
   /** Refreshes of those lists that run or failed, by connector id. */
+  const [skills, setSkills] = useState<SkillList | null>(null)
   const [listRefresh, setListRefresh] = useState<Record<string, ListRefresh>>({})
   const [queue, setQueue] = useState<QueuedMessage[]>([])
   /** Queued messages that were not sent, for the prompt box; `count` marks each new return. */
@@ -1484,6 +1511,9 @@ export function useAgent() {
           }
           break
         }
+        case "skills":
+          setSkills({ skills: message.skills, error: message.error })
+          break
         case "models":
           setModels(message.agents)
           break
@@ -1847,10 +1877,14 @@ export function useAgent() {
     post({ type: "get_project_folders" })
   }, [])
 
+  /** A skills message; "skills" answers it. */
+  const requestSkills = useCallback((request: SkillRequest) => void post(request), [])
+
   /**
    * Asks an agent for its models and global agent configs (it is started briefly in the home
    * folder); "models", "agents" and "lists_refreshed" follow.
    */
+
   const refreshLists = useCallback((connectorId: string) => {
     if (post({ type: "refresh_lists", connectorId })) {
       setListRefresh((prev) => ({ ...prev, [connectorId]: { status: "working" } }))
@@ -1982,6 +2016,8 @@ export function useAgent() {
     agentLists,
     listRefresh,
     refreshLists,
+    skills,
+    requestSkills,
     conversation,
     changesSeen,
     sessions,

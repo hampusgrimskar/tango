@@ -875,6 +875,8 @@ export function App() {
                   agents={agent.agentLists}
                   listRefresh={agent.listRefresh}
                   onRefreshLists={agent.refreshLists}
+                  skills={agent.skills}
+                  onSkillRequest={agent.requestSkills}
                 />
               }
               notice={sidebarOpen && <Toast inline toast={toast} onDismiss={() => setToast(null)} />}

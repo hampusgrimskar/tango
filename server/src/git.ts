@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 
@@ -390,17 +390,31 @@ export async function gitListFiles(dir: string): Promise<string[] | null> {
 
 /**
  * The repository `dir` is in, for a list of folders: its branch (as gitBranch) and whether `dir` is
- * in a linked worktree (`git worktree add`), not the main checkout. null outside a repository. One
- * git process where it can be: a list may have 50 folders.
+ * in a linked worktree (`git worktree add`), not the main checkout. null outside a repository. Read
+ * from git's files: a list may have 50 folders, and a git process for each takes half a second.
  */
 export async function gitPlace(dir: string): Promise<{ branch: string | null; worktree: boolean } | null> {
-  const result = await runRaw(dir, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"])
-  const [top, own, common] = result.stdout.trim().split("\n")
-  if (!result.ok || !top) return null
-  const head = await readFile(path.join(own, "HEAD"), "utf8").catch(() => "")
-  // Git answers for a detached HEAD, and for the reftable format (its HEAD file names ".invalid").
-  const name = /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1]
-  return { branch: name && name !== ".invalid" ? name : await gitBranch(dir), worktree: own !== common }
+  let folder = await realpath(dir).catch(() => null)
+  while (folder !== null) {
+    const dotGit = path.join(folder, ".git")
+    // A linked worktree and a submodule have a file that names git's folder.
+    const link = /^gitdir: (.+)$/m.exec(await readFile(dotGit, "utf8").catch(() => ""))?.[1]
+    const own = link ? path.resolve(folder, link) : dotGit
+    const head = await readFile(path.join(own, "HEAD"), "utf8").catch(() => null)
+    if (head !== null) {
+      // Only a linked worktree's folder has this file: it names the repository's own.
+      const worktree = await stat(path.join(own, "commondir")).then(
+        () => true,
+        () => false
+      )
+      // Git answers for a detached HEAD, and for the reftable format (its HEAD file names ".invalid").
+      const name = /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1]
+      return { branch: name && name !== ".invalid" ? name : await gitBranch(dir), worktree }
+    }
+    const parent = path.dirname(folder)
+    folder = parent === folder ? null : parent
+  }
+  return null
 }
 
 /** The root of the repository a file is in; the file (and its folder) need not exist yet. */
@@ -478,7 +492,7 @@ export async function gitRepoSummary(root: string): Promise<RepoSummary | null> 
   return {
     root: status.root,
     name: path.basename(status.root),
-    branch: await gitBranch(status.root),
+    branch: (await gitPlace(status.root))?.branch ?? null,
     files: status.files.length,
     added,
     removed,

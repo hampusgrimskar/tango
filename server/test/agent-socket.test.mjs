@@ -939,6 +939,13 @@ describe("agent socket", () => {
     // The fake agent, like Claude Code, reports none when a session is loaded.
     const usage = await c.until((m) => m.type === "usage")
     assert.deepEqual([usage.percent, usage.used, usage.size], [85, 170000, 200000])
+    // Before the agent has loaded it, which can take seconds; and once only.
+    await c.until((m) => m.type === "session")
+    await c.until((m) => m.type === "project_folders")
+    const order = c.messages.map((m) => m.type)
+    assert.ok(order.indexOf("usage") > order.indexOf("conversation"))
+    assert.ok(order.indexOf("usage") < order.indexOf("session"))
+    assert.equal(order.filter((type) => type === "usage").length, 1)
     c.socket.close()
   })
 
@@ -2076,6 +2083,7 @@ describe("agent socket", () => {
     send(c, { type: "select_repo", root: b })
     const changes = await c.until((m) => m.type === "changes" && m.repo === b)
     assert.deepEqual(changes.files.map((f) => f.path), ["new.txt"])
+    assert.equal((await c.until((m) => m.type === "git")).own, false, "the workspace folder is in no repository")
     assert.equal((await c.until((m) => m.type === "repos")).selected, b)
     send(c, { type: "get_diff", path: "new.txt" })
     assert.match((await c.until((m) => m.type === "diff" && m.path === "new.txt")).text, /^\+x$/m)
@@ -2097,8 +2105,7 @@ describe("agent socket", () => {
     send(c, { type: "set_cwd", path: a })
     const back = await c.until((m) => m.type === "repos")
     assert.equal(back.selected, a)
-    assert.equal(back.folderRepo, a)
-    assert.equal(listed.folderRepo, null, "the workspace folder is in no repository")
+    assert.equal((await c.until((m) => m.type === "git" && m.own)).branch, "main")
     c.socket.close()
     await rm(workspace, { recursive: true, force: true })
   })
@@ -2118,7 +2125,6 @@ describe("agent socket", () => {
     c.messages.length = 0
     c.prompt(`write-to ${path.join(far, "src", "..", "far.txt")}`)
     const repos = await c.until((m) => m.type === "repos" && m.repos.some((r) => r.root === far && r.files === 1))
-    assert.equal(repos.folderRepo, null)
     assert.deepEqual(repos.repos.find((r) => r.root === far).changes.map((f) => f.path), ["far.txt"])
     await c.until((m) => m.type === "turn_end")
     // Stored with the session: opened again, it still knows the repository.

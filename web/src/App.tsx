@@ -327,7 +327,7 @@ export function App() {
   // Where the open session's terminals can start (lib/terminal-places.ts).
   const sessionFolders = agent.projectFolderList?.folder === cwd ? agent.projectFolderList.entries : null
   // The branch on screen is the session folder's own repository's.
-  const ownBranch = agent.folderRepo !== null && agent.selectedRepo === agent.folderRepo
+  const ownBranch = agent.gitOwn
   const ownRoot = project?.own ? project.root : null
   const terminalFolders = useMemo(() => sessionFolders && terminalPlaces(sessionFolders, ownRoot), [sessionFolders, ownRoot])
   // A terminal's shell starts once it has a place, and runs on while it is hidden.

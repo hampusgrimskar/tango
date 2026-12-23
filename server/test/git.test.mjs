@@ -25,6 +25,7 @@ import {
   gitStatus,
   gitSwitch,
   findRepos,
+  gitPlace,
   gitRepoOf,
   gitRepoSummary,
 } from "../dist/git.js"
@@ -736,6 +737,30 @@ describe("several repositories", () => {
       path.join(dir, "group/two"),
       path.join(dir, "one"),
     ])
+  })
+
+  test("gitPlace tells the branch and a linked worktree from git's files", async () => {
+    const one = path.join(dir, "one")
+    assert.deepEqual(await gitPlace(one), { branch: "main", worktree: false })
+    await mkdir(path.join(one, "sub"))
+    assert.deepEqual(await gitPlace(path.join(one, "sub")), { branch: "main", worktree: false })
+    assert.equal(await gitPlace(dir), null)
+    assert.equal(await gitPlace(path.join(one, "missing")), null)
+    // A repository without commits, a linked worktree, a detached one and a submodule.
+    assert.deepEqual(await gitPlace(path.join(dir, "group/two")), { branch: "main", worktree: false })
+    const elsewhere = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-place-")))
+    git(one, "worktree", "add", "--quiet", "-b", "feat/x", path.join(elsewhere, "tree"))
+    assert.deepEqual(await gitPlace(path.join(elsewhere, "tree")), { branch: "feat/x", worktree: true })
+    git(path.join(elsewhere, "tree"), "checkout", "--quiet", "--detach")
+    assert.deepEqual(await gitPlace(path.join(elsewhere, "tree")), { branch: git(one, "rev-parse", "--short", "HEAD"), worktree: true })
+    const parent = path.join(elsewhere, "parent")
+    await mkdir(parent)
+    git(parent, "init", "--quiet", "--initial-branch=main")
+    git(parent, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", one, "module")
+    assert.deepEqual(await gitPlace(path.join(parent, "module")), { branch: "main", worktree: false })
+    git(one, "worktree", "remove", path.join(elsewhere, "tree"))
+    await rm(path.join(one, "sub"), { recursive: true })
+    await rm(elsewhere, { recursive: true, force: true })
   })
 
   test("gitRepoOf finds the repository of a file that does not exist yet", async () => {

@@ -14,8 +14,8 @@ things a browser cannot: starting agent processes, file access, streaming output
 ## In progress
 
 **Status bar redesign** (user, 2026-12-23)
-- Done so far: built as under Decisions, "What the status bar shows"; the limit and the ring open popovers.
-- Next step: the PR is open and not to be merged yet (user): loading the folders and branches for the bar is slow and has to be made faster first (comment on the PR).
+- Done so far: built as under Decisions, "What the status bar shows"; the limit and the ring open popovers. Loading made faster: branches are read from git's files (`gitPlace`), and a session's folders and context use are sent when it is opened, before its agent has loaded it.
+- Next step: the user tries it and decides on merging PR #170 (not to be merged before that).
 
 ## Next up
 

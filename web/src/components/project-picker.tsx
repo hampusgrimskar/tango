@@ -16,6 +16,7 @@ import {
 
 import { useFolderPicker } from "@/components/folder-picker"
 import { ProjectFoldersDialog } from "@/components/project-folders-dialog"
+import { STATUS_ITEM } from "@/components/status-bar"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -323,10 +324,7 @@ export function ProjectPicker({
       ) : variant === "status" ? (
         <button
           type="button"
-          className={cn(
-            "inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-md px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
-            className
-          )}
+          className={cn(STATUS_ITEM, className)}
           disabled={disabled || !cwd}
           title={cwd ?? undefined}
           aria-label={triggerLabel}

@@ -1,6 +1,6 @@
 import { ChevronDownIcon, GitBranchIcon } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
+import { STATUS_ITEM } from "@/components/status-bar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   DropdownMenu,
@@ -12,9 +12,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { RepoInfo } from "@/lib/agent"
+import { cn } from "@/lib/utils"
 
 /**
- * The changes of the conversation's repositories, above the prompt: "+120 −30", with "in 2 repos"
+ * The changes of the conversation's repositories, in the status bar while there are any: "+120 −30", with "in 2 repos"
  * when more than one has changes. A click opens or closes the Git panel.
  */
 export function RepoChip({ repos, open, onToggle }: { repos: RepoInfo[]; open: boolean; onToggle: () => void }) {
@@ -24,34 +25,26 @@ export function RepoChip({ repos, open, onToggle }: { repos: RepoInfo[]; open: b
   const removed = changed.reduce((sum, repo) => sum + repo.removed, 0)
   const more = changed.some((repo) => repo.truncated) ? "+" : ""
   const where = changed.length > 1 ? ` in ${changed.length} repos` : ""
-  const summary =
-    files > 0 ? `${files}${more} changed file${files === 1 ? "" : "s"}, ${added} lines added, ${removed} removed${where}` : ""
+  const summary = `${files}${more} changed file${files === 1 ? "" : "s"}, ${added} lines added, ${removed} removed${where}`
   return (
     <Tooltip>
       <TooltipTrigger
         delay={300}
         render={
-          <Button
-            variant="ghost"
-            size="xs"
+          <button
+            type="button"
             aria-expanded={open}
-            aria-label={!summary ? "No changes. Show the Git panel" : `${summary}. Review them`}
+            aria-label={`${summary}. Review them`}
             onClick={onToggle}
-            className="shrink-0 font-mono text-muted-foreground hover:text-foreground"
+            className={cn(STATUS_ITEM, "shrink-0")}
           />
         }
       >
-        {!summary ? (
-          "No changes"
-        ) : (
-          <>
-            {/* Binary files only: no lines to count, so the files are. */}
-            {added === 0 && removed === 0 && `${files}${more} changed`}
-            {added > 0 && <span className="text-tg-diff-add">+{added}</span>}
-            {removed > 0 && <span className="text-tg-diff-del">−{removed}</span>}
-            {where && <span>{where}</span>}
-          </>
-        )}
+        {/* Binary files only: no lines to count, so the files are. */}
+        {added === 0 && removed === 0 && `${files}${more} changed`}
+        {added > 0 && <span className="text-tg-diff-add">+{added}</span>}
+        {removed > 0 && <span className="text-tg-diff-del">−{removed}</span>}
+        {where && <span>{where}</span>}
       </TooltipTrigger>
       {/* Like a menu (light in the light theme, dark in the dark one), not the inverted tooltip. */}
       <TooltipContent

@@ -297,6 +297,15 @@ export interface PathOpened {
   error?: string
 }
 
+/** The files of the session's folders, for the search palette (the server's "file_list"). */
+export interface ProjectFileList {
+  /** Files relative to `root` (absolute), with "/"; `dirs`: folders read outside a repository (also empty ones). */
+  folders: Array<{ root: string; files: string[]; dirs?: string[] }>
+  /** Not all of them: there were more than the server lists. */
+  truncated: boolean
+  error?: string
+}
+
 /** One entry of a folder in the Files panel's tree (the server's "dir_listing"). */
 export interface DirEntry {
   name: string
@@ -529,6 +538,7 @@ type ServerMessage =
   | { type: "files"; files: WorkFile[] }
   | { type: "bookmarks"; bookmarks: Bookmark[] }
   | { type: "path_opened"; path: string; resolved?: string; dir?: boolean; error?: string }
+  | ({ type: "file_list" } & ProjectFileList)
   | { type: "dir_listing"; path: string; entries?: DirEntry[]; truncated?: boolean; error?: string }
   | { type: "file_content"; path: string; text?: string; binary?: boolean; truncated?: boolean; mtime?: number; error?: string }
   | { type: "path_op"; op: PathOpResult["op"]; path: string; dir?: boolean; to?: string; error?: string }
@@ -878,6 +888,8 @@ export function useAgent() {
   const [workFiles, setWorkFiles] = useState<WorkFile[]>([])
   /** The conversation's Bookmarks tab. */
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
+  /** The files of the session's folders, asked for when the search palette opens; null until they come. */
+  const [fileList, setFileList] = useState<ProjectFileList | null>(null)
   const [fileContents, setFileContents] = useState<Record<string, FileContentInfo>>({})
   /** The last answer to a save, per file. */
   const [fileSaves, setFileSaves] = useState<Record<string, FileSaveResult>>({})
@@ -1209,6 +1221,9 @@ export function useAgent() {
         case "path_opened":
           pathOpenedHandler.current?.({ path: message.path, resolved: message.resolved, dir: message.dir ?? false, error: message.error })
           break
+        case "file_list":
+          setFileList({ folders: message.folders, truncated: message.truncated, error: message.error })
+          break
         case "dir_listing":
           setDirListings((prev) => {
             const listing = {
@@ -1329,6 +1344,7 @@ export function useAgent() {
           workMtimes.current = new Map()
           setWorkFiles([])
           setBookmarks([])
+          setFileList(null)
           setFileContents({})
           setFileSaves({})
           setPathOp(null)
@@ -1374,6 +1390,7 @@ export function useAgent() {
           setCwdState(message.path)
           folder = message.path
           setProjectFolderList(null)
+          setFileList(null)
           setFileContents({})
           setFileSaves({})
           setPathOp(null)
@@ -1906,6 +1923,11 @@ export function useAgent() {
     post({ type: "delete_project", id })
   }, [])
 
+  /** The files of the session's folders for the search palette; they land in fileList (the old list stays until then). */
+  const requestFileList = useCallback(() => {
+    post({ type: "list_files" })
+  }, [])
+
   /** Lists a folder of the project for the Files panel's tree; it lands in dirListings. */
   const requestDir = useCallback((path: string) => {
     post({ type: "list_dir", path })
@@ -2055,6 +2077,8 @@ export function useAgent() {
     onPathOpened,
     dirListings,
     requestDir,
+    fileList,
+    requestFileList,
     touched,
     diff,
     commit,

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
+  FileIcon,
   FolderIcon,
   GitBranchIcon,
   MonitorIcon,
@@ -16,8 +17,9 @@ import { EXTRA_THEMES } from "@/lib/themes"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
-import type { SavedSession } from "@/lib/agent"
+import type { ProjectFileList, SavedSession } from "@/lib/agent"
 import { apiFetch } from "@/lib/api"
+import { searchFiles, type FileHit } from "@/lib/file-search"
 import { formatBinding, useKeybinds } from "@/lib/keybinds"
 import { cn } from "@/lib/utils"
 
@@ -38,6 +40,8 @@ const CONTENT_DELAY = 250
 const RECENT_SESSIONS = 6
 /** Most results per group while typing (messages: all the server returns). */
 const GROUP_LIMIT = 8
+/** Most files listed when only files are searched (Cmd+P). */
+const FILES_ONLY_LIMIT = 50
 
 interface Item {
   id: string
@@ -56,25 +60,33 @@ interface Item {
 export interface SearchPaletteProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Files only (Cmd+P), else everything (Cmd+K). */
+  filesOnly?: boolean
   sessions: SavedSession[]
   /** The backend is connected: sessions can be opened, folders and branches changed. */
   connected: boolean
   /** A reply is running: the folder and the branch cannot change now. */
   running: boolean
-  cwd: string | null
   gitBranch: string | null
   gitBranches: string[]
   gitRemoteBranches: string[]
   onOpenSession: (connectorId: string, sessionId: string) => void
-  onSetCwd: (path: string) => void
   onSwitchBranch: (branch: string) => void
   onOpenSettings: (tab: SettingsTab) => void
+  /** The files of the session's folders; null until the server sent them. */
+  files: ProjectFileList | null
+  /** Asks the server for `files` (each time the palette opens). */
+  onRequestFiles: () => void
+  /** Opens a file in the viewer. */
+  onOpenFile: (path: string) => void
+  /** Bookmarks a folder and shows it in the Bookmarks tab. */
+  onOpenFolder: (path: string) => void
 }
 
 /**
- * The search box (Cmd+K): sessions, the messages in them, folders, branches and settings in one
- * list. Sessions, folders, branches and settings are matched here; the messages are searched by
- * the server in the agents' history files. Every word typed must be found.
+ * The search box (Cmd+K): sessions, files, the messages in sessions, folders, branches and settings
+ * in one list. Sessions, files, folders, branches and settings are matched here; the messages are
+ * searched by the server in the agents' history files. Every word typed must be found.
  */
 export function SearchPalette(props: SearchPaletteProps) {
   return (
@@ -91,15 +103,14 @@ export function SearchPalette(props: SearchPaletteProps) {
   )
 }
 
-/** The last part of a path. */
-const baseName = (folder: string) => folder.replace(/\/+$/, "").split("/").pop() || folder
-
 function PaletteBody(props: SearchPaletteProps) {
-  const { sessions, connected, running, cwd, gitBranch, onOpenChange } = props
+  const { sessions, connected, running, gitBranch, onOpenChange, files, onRequestFiles } = props
   const [query, setQuery] = useState("")
   const [active, setActive] = useState(0)
   const { setTheme } = useTheme()
-  const searchKey = useKeybinds().search
+  const keys = useKeybinds()
+  const filesOnly = props.filesOnly === true
+  const searchKey = filesOnly ? keys.searchFiles : keys.search
   const listRef = useRef<HTMLDivElement>(null)
   const text = query.trim()
   const words = useMemo(() => text.toLowerCase().split(/\s+/).filter(Boolean), [text])
@@ -107,11 +118,23 @@ function PaletteBody(props: SearchPaletteProps) {
     const haystack = fields.filter(Boolean).join("\n").toLowerCase()
     return words.every((word) => haystack.includes(word))
   }
+  // The files, asked for again at each opening (the agent may have made some).
+  useEffect(() => {
+    if (connected) onRequestFiles()
+  }, [connected, onRequestFiles])
+  const fileHits = useMemo(
+    () => (files && text ? searchFiles(files, text, filesOnly ? FILES_ONLY_LIMIT : GROUP_LIMIT, filesOnly ? "both" : "files") : []),
+    [files, text, filesOnly]
+  )
+  const folderHits = useMemo(
+    () => (files && text && !filesOnly ? searchFiles(files, text, GROUP_LIMIT, "folders") : []),
+    [files, text, filesOnly]
+  )
 
   // The messages: asked from the server once typing pauses; an older answer is dropped.
   const [content, setContent] = useState<{ query: string; hits: ContentHit[] | "failed" } | null>(null)
   useEffect(() => {
-    if (text.length < MIN_CONTENT_QUERY) return
+    if (filesOnly || text.length < MIN_CONTENT_QUERY) return
     const controller = new AbortController()
     const timer = setTimeout(() => {
       apiFetch(`/api/search?q=${encodeURIComponent(text)}`, { signal: controller.signal })
@@ -126,12 +149,31 @@ function PaletteBody(props: SearchPaletteProps) {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [text])
-  const searchingContent = text.length >= MIN_CONTENT_QUERY && content?.query !== text
+  }, [text, filesOnly])
+  const searchingContent = !filesOnly && text.length >= MIN_CONTENT_QUERY && content?.query !== text
 
   const items = useMemo(() => {
     const close = () => onOpenChange(false)
     const list: Item[] = []
+    const toItem =
+      (group: string) =>
+      (hit: FileHit): Item => ({
+        id: `file-${hit.path}`,
+        group,
+        icon: hit.dir ? <FolderIcon className="size-4" /> : <FileIcon className="size-4" />,
+        title: hit.name,
+        detail: hit.folder || undefined,
+        hint: hit.dir ? "bookmark" : undefined,
+        run: () => {
+          close()
+          if (hit.dir) props.onOpenFolder(hit.path)
+          else props.onOpenFile(hit.path)
+        },
+      })
+    // Files only: files and folders in one list. Else files and folders each in a group of their own.
+    if (filesOnly) return fileHits.map(toItem("Files and folders"))
+    const fileItems = fileHits.map(toItem("Files"))
+    const folderItems = folderHits.map(toItem("Folders"))
     const sorted = [...sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     const titleOf = (session: SavedSession) => session.title || "New session"
     const open = (session: SavedSession) => () => {
@@ -154,6 +196,9 @@ function PaletteBody(props: SearchPaletteProps) {
       })
     }
 
+    // Files of the session's folders, by name and path.
+    list.push(...fileItems)
+
     // Messages in sessions.
     if (text && content?.query === text && content.hits !== "failed") {
       for (const hit of content.hits) {
@@ -173,22 +218,8 @@ function PaletteBody(props: SearchPaletteProps) {
     }
 
     if (text) {
-      // Folders: those the sessions were in, and the current one.
-      const folders = [...new Set([...(cwd ? [cwd] : []), ...sorted.map((s) => s.cwd)])]
-      for (const folder of folders.filter((f) => matches(f)).slice(0, GROUP_LIMIT)) {
-        list.push({
-          id: `folder-${folder}`,
-          group: "Folders",
-          icon: <FolderIcon className="size-4" />,
-          title: baseName(folder),
-          detail: folder,
-          hint: folder === cwd ? "current" : running ? "wait for the reply" : undefined,
-          run: () => {
-            close()
-            if (folder !== cwd && !running) props.onSetCwd(folder)
-          },
-        })
-      }
+      // The project's folders, and those in them.
+      list.push(...folderItems)
 
       // Branches of the open folder.
       const branches = [...props.gitBranches, ...props.gitRemoteBranches]
@@ -250,7 +281,7 @@ function PaletteBody(props: SearchPaletteProps) {
     return list
     // matches() depends on `words` only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessions, connected, text, words, content, cwd, running, gitBranch, props.gitBranches, props.gitRemoteBranches])
+  }, [sessions, connected, text, words, content, fileHits, folderHits, filesOnly, running, gitBranch, props.gitBranches, props.gitRemoteBranches])
 
   const current = Math.min(active, items.length - 1)
   useEffect(() => {
@@ -270,8 +301,6 @@ function PaletteBody(props: SearchPaletteProps) {
     }
   }
 
-  // Group headings go where the group changes.
-  let lastGroup = ""
   const noResults = items.length === 0 && !searchingContent
   return (
     <>
@@ -283,8 +312,8 @@ function PaletteBody(props: SearchPaletteProps) {
           aria-expanded
           aria-controls="search-results"
           aria-activedescendant={items[current] ? `search-item-${current}` : undefined}
-          aria-label="Search sessions, messages, folders, branches and settings"
-          placeholder="Search sessions, messages, folders, branches, settings…"
+          aria-label={filesOnly ? "Search files" : "Search sessions, files, messages, folders, branches and settings"}
+          placeholder={filesOnly ? "Search files by name…" : "Search sessions, files, messages, folders, branches, settings…"}
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -304,8 +333,8 @@ function PaletteBody(props: SearchPaletteProps) {
       </div>
       <div ref={listRef} id="search-results" role="listbox" className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {items.map((item, index) => {
-          const heading = item.group !== lastGroup ? item.group : null
-          lastGroup = item.group
+          // Group headings go where the group changes.
+          const heading = index === 0 || items[index - 1].group !== item.group ? item.group : null
           return (
             <div key={item.id}>
               {heading && (
@@ -348,7 +377,15 @@ function PaletteBody(props: SearchPaletteProps) {
             The messages could not be searched.
           </p>
         )}
-        {noResults && <p className="px-2 py-6 text-center text-muted-foreground">Nothing found for “{text}”.</p>}
+        {noResults && text && <p className="px-2 py-6 text-center text-muted-foreground">Nothing found for “{text}”.</p>}
+        {filesOnly && !text && (
+          <p className="px-2 py-6 text-center text-muted-foreground">
+            {files === null ? "Listing the files…" : "Type a file or folder name, or a part of its path."}
+          </p>
+        )}
+        {filesOnly && files?.truncated && text && (
+          <p className="px-2 pb-2 text-xs text-muted-foreground">Only the first 50 000 files are searched.</p>
+        )}
       </div>
     </>
   )

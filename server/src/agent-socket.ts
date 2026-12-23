@@ -18,6 +18,7 @@ import { autoApproveOption, NO_AUTO_APPROVE, parseAutoApprove } from "./auto-app
 import { publicConnector, type Connector } from "./connectors.js"
 import { DirectoryError, resolveDirectory } from "./dirs.js"
 import { createEntry, FileOpError, moveEntry, removeEntry, renameEntry, trashEntry } from "./file-ops.js"
+import { listFiles } from "./file-list.js"
 import { layoutGraph } from "./graph.js"
 import { watchProject, type ProjectEvent, type ProjectWatch } from "./project-watch.js"
 import { watchAll, type WriteWatch } from "./write-watch.js"
@@ -132,6 +133,10 @@ import {
  *   { type: "list_dir", path }                 a folder of the project's folders (the working one
  *                                              and the linked ones, also by real path): the answer
  *                                              is "dir_listing" (at once)
+ *   { type: "list_files" }                     the files of the folders of the session on screen
+ *                                              (its worktrees, if any; not the project's own folder,
+ *                                              Tango's), for the search palette; the
+ *                                              answer is "file_list" (at once)
  *   { type: "add_bookmark", path } / { type: "remove_bookmark", path }   the user bookmarks a file
  *                                              or folder of the project for the conversation on
  *                                              screen, or removes one (its agent's replies do not
@@ -371,6 +376,10 @@ import {
  *                                              what is in a bookmarked folder
  *   { type: "path_opened", path, resolved, dir }   answer to open_path: path as sent, resolved = the
  *                                              absolute path (now a bookmark); or { path, error }
+ *   { type: "file_list", folders: [{ root, files }], truncated, error? }   answer to list_files:
+ *                                              files relative to their folder's root ("/"), what git
+ *                                              lists in a repository, at most 50 000 in all
+ *                                              (file-list.ts)
  *   { type: "file_content", path, text, binary, truncated, mtime }   answer to get_file (mtime: modified
  *                                              time in ms); or { path, error }
  *   { type: "file_saved", path, mtime }        answer to write_file; or { path, error, conflict? }
@@ -1104,8 +1113,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   /** The UI may see this path: it is in a folder of the project on screen, also by its real path (a link out is not). */
   async function shownInProject(file: string) {
     if (!path.isAbsolute(file)) return false
-    // Also before an agent started: the project of the working folder.
-    const roots = await Promise.all([cwd, ...(await projectFolders(cwd))].map((r) => realpath(r).catch(() => r)))
+    // Also before an agent started: the project of the working folder. And the session's own
+    // folders: its worktrees, when it works in some.
+    const own = view?.session ? [view.session.cwd, ...view.folders] : []
+    const roots = await Promise.all([cwd, ...(await projectFolders(cwd)), ...own].map((r) => realpath(r).catch(() => r)))
     const real = await realpath(file).catch(() => null)
     return real !== null && roots.some((root) => within(real, root))
   }
@@ -1235,6 +1246,22 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     if (json === lastBookmarks) return
     lastBookmarks = json
     send(message)
+  }
+
+  /** list_files: the files of the folders of the session on screen (its worktrees, if any), for the search palette. */
+  async function sendFileList() {
+    const slot = view
+    // Not the project's own folder, Tango's: agents do not work there.
+    const own = slot?.session ? slot.ownFolder === true : (await projectStore.forRoot(cwd))?.own === true
+    const working = slot?.session ? [slot.session.cwd, ...slot.folders] : [cwd, ...(await projectFolders(cwd))]
+    const roots = own ? working.slice(1) : working
+    try {
+      const { folders, truncated } = await listFiles(roots)
+      if (slot !== view) return
+      send({ type: "file_list", folders, truncated })
+    } catch (error) {
+      send({ type: "file_list", folders: [], truncated: false, error: error instanceof Error ? error.message : String(error) })
+    }
   }
 
   /** list_dir: one folder of the project for the Files panel's tree, folders first. */
@@ -3004,6 +3031,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     }
     if (message?.type === "list_dir") {
       void sendDirListing(message.path)
+      return
+    }
+    if (message?.type === "list_files") {
+      void sendFileList()
       return
     }
     if (message?.type === "add_bookmark" || message?.type === "remove_bookmark") {

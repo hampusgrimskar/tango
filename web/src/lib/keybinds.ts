@@ -8,6 +8,7 @@ export type KeybindAction =
   | "searchFiles"
   | "git"
   | "terminal"
+  | "terminalMenu"
   | "outline"
   | "subagent"
   // Named so in the settings people already saved: it closes the viewer or a terminal.
@@ -26,7 +27,8 @@ export const KEYBIND_ACTIONS: KeybindInfo[] = [
   { id: "search", name: "Search", description: "Sessions, files, messages, folders, branches and settings." },
   { id: "searchFiles", name: "Search files", description: "The files of the session's folders, by name." },
   { id: "git", name: "Git panel", description: "Changes, History and Stash." },
-  { id: "terminal", name: "Terminal", description: "Pick an open terminal or a folder; hides the terminals while they show." },
+  { id: "terminal", name: "Terminal", description: "Shows and hides the terminals." },
+  { id: "terminalMenu", name: "Go to terminal", description: "Pick an open terminal or a folder." },
   { id: "outline", name: "Outline", description: "The prompts of the conversation." },
   { id: "subagent", name: "Subagents" },
   { id: "closeTab", name: "Close view", description: "The open diff, file or subagent, or the terminal you are in." },
@@ -54,6 +56,7 @@ export const DEFAULT_KEYBINDS: Record<KeybindAction, Binding> = {
   searchFiles: `${MOD}+KeyP`,
   git: `${MOD}+KeyG`,
   terminal: `${MOD}+KeyJ`,
+  terminalMenu: `${MOD}+KeyO`,
   outline: `${MOD}+KeyB`,
   subagent: `${MOD}+KeyI`,
   closeTab: `${MOD}+KeyW`,

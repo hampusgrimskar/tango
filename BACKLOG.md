@@ -13,9 +13,7 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-**Rounded themes: boxes under the top row** (user, 2026-12-23)
-- Done so far: the logo, title and top right buttons lie on the window, the rounded boxes start under them (`App.tsx`, `side-panel.tsx`, `title-bar.tsx`); the title is in line with the logo at every zoom; the macOS traffic lights follow the zoom (`set-traffic-lights-centre`, `desktop/src/main.ts`). Checked in Electron, except dragging the window.
-- Next step: the user reviews it, then commit and open a PR.
+None.
 
 ## Next up
 
@@ -33,11 +31,11 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-23: Rounded themes: boxes under the top row (user; PR #166). The logo, title and top right buttons lie on the window, the chat and right panel boxes start under them (`App.tsx` draws the chat's box, `side-panel.tsx`, `title-bar.tsx`). The macOS traffic lights follow the page's zoom (`set-traffic-lights-centre`, `desktop/src/main.ts`). Not checked: Windows and Linux.
 - 2026-12-23: Light and Dark restyled (user; PR #165). Colours in `index.css`; the `plain:` variant covers Light, Dark and their Rounded versions only. In the Rounded themes the right panel is as high as the chat and the top right buttons do not move when it opens. Not checked: Electron, the look of Rounded Darcula.
 - 2026-12-23: Pull request links (user; PRs #163, #164). `behaviour.md` tells agents to link pull and merge requests, with "PR #12" or "MR !12" and the title as the text the first time. `web-link.tsx`: web links in replies are blue and underlined; github.com and gitlab.* links have the logo in its own colours. Checked in the browser with the fake agent, light and dark. Not checked: Electron, a real agent.
 - 2026-12-23: Manage skills per connector (user; PR #161; Decisions: "Skills are global, switched on per connector"). Settings tab `skill-settings.tsx`; `server/src/skills.ts` (the folders are the state); `skills` of each connector in `connectors.ts`; messages `get_skills`, `set_skill`, `import_skill`, `adopt_skill`, `delete_skill`, answered by "skills"; `AgentProcesses.restart` for OpenCode. Checked in the browser with a throwaway `HOME`, light and dark. Not checked: Electron, the restart with the real OpenCode. Known: OpenCode's `/` menu still lists denied skills; skills nested in `~/.claude/skills/synced` are not denied.
 - 2026-12-23: Files tab deleted (user; PR #160; Decisions: "Bookmarks replace the Files tab"). Bookmarks, links in replies and file search open files; the file editor stays. Gone with it: `files-panel.tsx`, the Cmd+U key, the working set ("files" message, `noteFiles`, `noteMissing`, `write-watch.ts`, `StoredSession.files`), create / move / rename / trash (`file-ops.ts`, `gitTrackedAndClean`, `gitRepoAt`), the desktop's open-path and show-item-in-folder, the prompt box's mention insert. A stored side panel view "files" falls back to Git. Checked in the browser with the fake agent. Not checked: Electron.
-- 2026-12-23: Search files and folders by name (user; PR #159). `list_files` answered by "file_list" (`server/src/file-list.ts`): the files of the session's folders (its worktrees, if any), `git ls-files` in a repository, else the folders read without hidden ones and node_modules (every folder read reported as `dirs`, also empty ones); not Tango's own project folder; at most 50 000; asked each time the palette opens. Cmd+K has the project's "Files" and "Folders" groups (`lib/file-search.ts`); the "Folders" group no longer lists other sessions' folders. Cmd+P ("Search files" in `lib/keybinds.ts`) searches files and folders only. A file opens in the viewer; a folder is bookmarked (`open_path`) and opens in the Bookmarks tab (`reveal` of `BookmarksPanel`). `shownInProject` takes the session's worktree folders too. Checked in the browser with the fake agent. Not checked: a session in worktrees, a large repository, Cmd+P in Electron.
 
 ## Decisions
 

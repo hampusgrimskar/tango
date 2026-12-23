@@ -198,6 +198,9 @@
     --tg-logo-kiro: #9046FF;
     --tg-logo-kiro-ghost: #FFFFFF;
     --tg-logo-kiro-eyes: #000000;
+    --tg-logo-gitlab: #E24329;
+    --tg-logo-gitlab-mid: #FC6D26;
+    --tg-logo-gitlab-light: #FCA326;
 
     /* The terminal is always dark. ANSI colours are for the programs' own output. */
     --tg-term-bg: #1D1D20;

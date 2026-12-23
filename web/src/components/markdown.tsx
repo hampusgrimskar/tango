@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm"
 
 import { HighlightedCode } from "@/components/highlighted-code"
 import { LocalImage, ReplyImages } from "@/components/image-thumb"
+import { WebLink } from "@/components/web-link"
 import { isLocalPath } from "@/lib/image-paths"
 import { PathLinkContext } from "@/lib/path-links"
 import { HtmlBlock, MermaidBlock } from "@/components/rich-blocks"
@@ -88,16 +89,14 @@ function PathLink({ path, onOpen, children }: { path: string; onOpen: (path: str
   )
 }
 
-/** External links open outside the app (Electron routes them to the default browser); a link to a file or folder ([spec.md](/abs/spec.md)) opens it. */
-const ExternalLink = styled("a", "underline underline-offset-2 hover:text-muted-foreground", {
-  target: "_blank",
-  rel: "noopener noreferrer",
-})
+/** A link to a file or folder ([spec.md](/abs/spec.md)) opens it; other links are web links. */
 function Link(props: ComponentProps<"a"> & ExtraProps) {
+  const { node, ...anchor } = props
+  void node
   const openPath = use(PathLinkContext)
   const href = props.href
   const target = href ? safeDecode(href).replace(/^file:\/\//, "") : ""
-  if (!openPath || !target || target.startsWith("#") || !isLocalPath(target)) return <ExternalLink {...props} />
+  if (!openPath || !target || target.startsWith("#") || !isLocalPath(target)) return <WebLink {...anchor} />
   return (
     <PathLink path={target} onOpen={openPath}>
       {props.children}

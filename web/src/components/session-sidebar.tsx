@@ -387,7 +387,7 @@ export function SessionSidebar({
               placeholder="Search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              className={cn("h-7 w-full pl-7 text-xs focus-visible:ring-0 md:text-xs", searchKey && "pr-11")}
+              className={cn("h-7 w-full pl-7 text-xs focus-visible:ring-0 md:text-xs plain:border-tg-line plain:bg-tg-field plain:focus-visible:border-tg-focus", searchKey && "pr-11")}
             />
             {searchKey && (
               <kbd
@@ -402,7 +402,7 @@ export function SessionSidebar({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="ml-auto shrink-0 hover:bg-tg-nav-hover"
+          className="ml-auto shrink-0 hover:bg-tg-nav-hover plain:text-tg-text-2 plain:hover:bg-tg-row-active plain:hover:text-foreground"
           aria-label="New session"
           title="New session"
           disabled={disabled}
@@ -666,7 +666,7 @@ export function SessionSidebar({
                                   className={cn(
                                     "flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground",
                                     // A working one: the line in the accent text.
-                                    session.state === "running" && "text-tg-accent-text"
+                                    session.state === "running" && "text-tg-accent-text plain:text-tg-text-2"
                                   )}
                                 >
                                   <span className="sr-only">{agentName},</span>
@@ -799,7 +799,7 @@ export function SessionSidebar({
                       <button
                         type="button"
                         onClick={() => setTurnAll(!turnAll)}
-                        className="w-full px-4 py-1.5 pl-10 text-left text-xs font-medium text-tg-accent-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 islands:rounded-md islands:pl-8"
+                        className="w-full px-4 py-1.5 pl-10 text-left text-xs font-medium text-tg-accent-text outline-none hover:underline plain:text-muted-foreground plain:hover:text-foreground plain:hover:no-underline focus-visible:ring-2 focus-visible:ring-ring/50 islands:rounded-md islands:pl-8"
                       >
                         {turnAll ? "Show less" : `Show ${needsYou.length - TURN_COUNT} more`}
                       </button>

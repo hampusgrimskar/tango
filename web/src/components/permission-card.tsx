@@ -95,9 +95,9 @@ export function PermissionCard({
       role="group"
       aria-label={`Permission request: ${request.title}`}
       className={cn(
-        "flex flex-col gap-2 rounded-lg border p-3",
+        "flex flex-col gap-2 rounded-lg border p-3 plain:rounded-xl plain:bg-tg-raised plain:shadow-[var(--tg-card-shadow)]",
         // Waiting for the user: the amber border.
-        answer === null && "border-tg-attention"
+        answer === null && "border-tg-attention plain:border-tg-attention/50"
       )}
     >
       <div className="flex items-start gap-2">

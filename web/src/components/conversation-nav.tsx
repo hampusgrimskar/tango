@@ -468,11 +468,13 @@ export function PinnedPrompt({ nav }: { nav: ConversationNav }) {
           type="button"
           title="Go to this prompt (Alt+↑)"
           onClick={() => jumpTo(pinned)}
-          className="absolute inset-x-0 top-0 block w-full truncate border-b bg-background py-1.5 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground"
+          className="absolute inset-x-0 top-0 block w-full truncate border-b bg-background py-1.5 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground plain:border-b-0"
         >
           {turn.label}
         </button>
       )}
+      {/* Light and Dark: the text fades out under it instead of being cut by a line. */}
+      {turn && <div aria-hidden className="pointer-events-none absolute inset-x-0 top-7 hidden h-8 bg-linear-to-b from-background from-20% to-transparent plain:block" />}
     </div>
   )
 }

@@ -70,7 +70,7 @@ function Refs({ refs }: { refs: CommitRef[] }) {
 }
 
 const REF_STYLE: Record<CommitRef["kind"], string> = {
-  head: "bg-foreground text-background",
+  head: "bg-foreground text-background plain:bg-tg-accent-bg plain:text-foreground",
   tag: "border border-tg-field-border text-tg-text-2",
   remote: "bg-muted text-muted-foreground",
   branch: "bg-tg-pill text-tg-text-2",
@@ -166,7 +166,7 @@ export function HistoryTab({
     <div className="flex min-h-0 flex-1 flex-col">
       {/* The graph stays mounted while a commit is open, so it keeps its scroll position. */}
       <div className={cn("flex min-h-0 flex-1 flex-col", commit && "hidden")}>
-        <label className="flex cursor-pointer items-center gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
+        <label className="flex cursor-pointer items-center gap-2 border-b plain:border-b-0 px-3 py-1 text-xs text-muted-foreground">
           <input
             type="checkbox"
             checked={all}

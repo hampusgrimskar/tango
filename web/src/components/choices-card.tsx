@@ -50,7 +50,7 @@ export function ChoicesCard({ questions, onAnswer, answer }: ChoicesCardProps) {
     <div
       role="group"
       aria-label="Question from the agent"
-      className="flex flex-col gap-4 rounded-lg border p-3"
+      className="flex flex-col gap-4 rounded-lg border p-3 plain:rounded-xl plain:border-tg-line plain:bg-tg-raised plain:shadow-[var(--tg-card-shadow)]"
     >
       {questions.map((question, q) => (
         <div key={q} className="flex flex-col gap-2">
@@ -79,6 +79,9 @@ export function ChoicesCard({ questions, onAnswer, answer }: ChoicesCardProps) {
                   className={cn(
                     "group flex w-full items-start gap-2.5 rounded-md border px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none",
                     open && "cursor-pointer hover:bg-muted",
+                    // Light and Dark: a fill on the card, not a box in a box.
+                    !picked && "plain:border-transparent plain:bg-tg-bubble/70",
+                    open && "plain:hover:bg-tg-pill",
                     picked && "border-foreground/40 bg-muted",
                     !open && !picked && "opacity-60"
                   )}

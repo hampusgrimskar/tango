@@ -63,7 +63,7 @@ export function SideViewButtons({
                   aria-label={dot ? `${name}, new` : name}
                   onClick={() => onToggle(id)}
                   className={cn(
-                    "no-drag relative flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+                    "no-drag flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 islands:h-6 islands:min-w-6",
                     // The open view: a neutral grey fill with a teal icon.
                     open === id
                       ? "bg-tg-row-active text-tg-accent"
@@ -72,8 +72,11 @@ export function SideViewButtons({
                 />
               }
             >
-              <Icon className="size-4" aria-hidden />
-              {dot && <span aria-hidden className="absolute top-0.5 left-0.5 size-1.5 rounded-full bg-tg-attention" />}
+              {/* The dot sits on the icon's corner, so it does not read as the count before it. */}
+              <span className="relative">
+                <Icon className="size-4" aria-hidden />
+                {dot && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-tg-attention" />}
+              </span>
               {badge ? (
                 <span className="text-xs leading-none tabular-nums">
                   {badge > 99 ? "99+" : badge}
@@ -94,14 +97,14 @@ export function SideViewButtons({
   )
 }
 
-/** The panel at the right of the window. SideViewButtons lies over its top row. */
+/** The panel at the right of the window, as high as the chat. SideViewButtons lies over its top row. */
 export function SidePanel({ children }: { children: ReactNode }) {
   return (
-    <aside aria-label="Side panel" className="flex h-full min-w-0 flex-col bg-tg-side islands:bg-transparent">
-      <header style={{ paddingRight: TITLE_BAR_END_WIDTH }} className="flex h-10 shrink-0 islands:mb-1.5 islands:h-7">
+    <aside aria-label="Side panel" className="flex h-full min-w-0 flex-col bg-tg-side islands:overflow-hidden islands:rounded-xl islands:border">
+      <header style={{ paddingRight: TITLE_BAR_END_WIDTH }} className="flex h-10 shrink-0 islands:h-[30px]">
         <div className="min-w-0 flex-1 [-webkit-app-region:drag]" />
       </header>
-      <div className="min-h-0 flex-1 overflow-hidden islands:rounded-xl islands:border islands:bg-tg-side">{children}</div>
+      <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
     </aside>
   )
 }

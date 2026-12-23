@@ -209,7 +209,7 @@ export function ToolCallEntry({
     <div
       role="group"
       aria-label={`Tool call: ${call.title}`}
-      className={cn("flex flex-col gap-1.5", awaitingAnswer && "rounded-lg border border-tg-attention px-3 py-2")}
+      className={cn("flex flex-col gap-1.5", awaitingAnswer && "rounded-lg border border-tg-attention px-3 py-2 plain:rounded-xl plain:border-tg-attention/50 plain:bg-tg-raised plain:py-2.5 plain:shadow-[var(--tg-card-shadow)]")}
     >
       {hasDetails ? (
         <details className="group">

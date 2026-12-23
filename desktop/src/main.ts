@@ -82,6 +82,12 @@ function attentionIconPath() {
 /** The height of the page's title bar (web/src/components/title-bar.tsx, h-10). */
 const TITLE_BAR_HEIGHT = 40
 
+/** macOS: the traffic lights with their middle at `centre` px. They are 14 px high from macOS 26 (Darwin 25), 12 before. */
+function trafficLightPosition(centre: number) {
+  const height = Number.parseInt(os.release(), 10) >= 25 ? 14 : 12
+  return { x: 14, y: Math.round(centre - height / 2) }
+}
+
 async function createWindow(url: string) {
   const win = new BrowserWindow({
     width: 1280,
@@ -89,10 +95,10 @@ async function createWindow(url: string) {
     title: "Tango",
     icon: iconPath(),
     // The page draws the title bar (logo, sessions toggle). macOS puts its traffic lights in it,
-    // centred in its height; Windows and Linux draw their buttons over its right end, in colours
+    // centred in its height (the page sends its middle when it moves, set-traffic-lights-centre); Windows and Linux draw their buttons over its right end, in colours
     // the page sends (set-title-bar-colors).
     ...(process.platform === "darwin"
-      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 14, y: 14 } }
+      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: trafficLightPosition(TITLE_BAR_HEIGHT / 2) }
       : { titleBarStyle: "hidden" as const, titleBarOverlay: { height: TITLE_BAR_HEIGHT } }),
     webPreferences: {
       preload: path.resolve(import.meta.dirname, "preload.cjs"),
@@ -170,6 +176,12 @@ app.whenReady().then(async () => {
     const { color, symbolColor } = (colors ?? {}) as Record<string, unknown>
     if (!win || process.platform === "darwin" || typeof color !== "string" || typeof symbolColor !== "string") return
     win.setTitleBarOverlay({ color, symbolColor, height: TITLE_BAR_HEIGHT })
+  })
+  // macOS: the traffic lights follow the page's title bar when the page is zoomed.
+  ipcMain.on("set-traffic-lights-centre", (event, centre: unknown) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win || process.platform !== "darwin" || typeof centre !== "number" || !(centre > 0 && centre < 200)) return
+    win.setWindowButtonPosition(trafficLightPosition(centre))
   })
   // The app's theme can differ from the system's: the window's edge, menus and dialogs follow the app.
   ipcMain.on("set-appearance", (_event, appearance: unknown) => {

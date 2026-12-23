@@ -1,6 +1,6 @@
 import electron = require("electron")
 
-const { contextBridge, ipcRenderer } = electron
+const { contextBridge, ipcRenderer, webFrame } = electron
 
 // Only present in the desktop app; the web UI checks for it (see directory-picker.tsx).
 contextBridge.exposeInMainWorld("tangoDesktop", {
@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld("tangoDesktop", {
   /** Windows and Linux: the colours of the window buttons drawn over the page's title bar. */
   setTitleBarColors: (colors: { color: string; symbolColor: string }): void =>
     ipcRenderer.send("set-title-bar-colors", colors),
+  /** macOS: the middle of the page's title bar, in the page's px, for the traffic lights. */
+  setTrafficLightsCentre: (y: number): void =>
+    ipcRenderer.send("set-traffic-lights-centre", y * webFrame.getZoomFactor()),
   /** The theme's light or dark side, or "system": macOS draws the window's edge and menus to match. */
   setAppearance: (appearance: "light" | "dark" | "system"): void => ipcRenderer.send("set-appearance", appearance),
   /** How many sessions wait for the user (the dock icon's amber dot). */

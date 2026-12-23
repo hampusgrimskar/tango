@@ -40,6 +40,8 @@ declare global {
       platform?: string
       /** Windows and Linux: the colours of the window buttons over the title bar. */
       setTitleBarColors?: (colors: { color: string; symbolColor: string }) => void
+      /** macOS: the middle of the title bar, in the page's px, for the traffic lights. */
+      setTrafficLightsCentre?: (y: number) => void
       setAppearance?: (appearance: "light" | "dark" | "system") => void
       /** How many sessions wait for the user: the dock icon gets the amber dot while any do. */
       setAttention?: (count: number) => void

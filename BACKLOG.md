@@ -13,7 +13,9 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-None.
+**Rounded themes: boxes under the top row** (user, 2026-12-23)
+- Done so far: the logo, title and top right buttons lie on the window, the rounded boxes start under them (`App.tsx`, `side-panel.tsx`, `title-bar.tsx`); the title is in line with the logo at every zoom; the macOS traffic lights follow the zoom (`set-traffic-lights-centre`, `desktop/src/main.ts`). Checked in Electron, except dragging the window.
+- Next step: the user reviews it, then commit and open a PR.
 
 ## Next up
 

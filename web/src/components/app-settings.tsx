@@ -6,12 +6,13 @@ import { AutoApproveSettings } from "@/components/auto-approve-settings"
 import { ChoiceSelect } from "@/components/choice-select"
 import { useFolderPicker } from "@/components/folder-picker"
 import { KeybindSettings } from "@/components/keybind-settings"
+import { SkillSettings } from "@/components/skill-settings"
 import { useTheme, type Theme } from "@/components/theme-provider"
 import { EXTRA_THEMES } from "@/lib/themes"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
-import type { ChoiceList, ConnectorInfo, ListRefresh } from "@/lib/agent"
+import type { ChoiceList, ConnectorInfo, ListRefresh, SkillList, SkillRequest } from "@/lib/agent"
 import type { AutoApproveRules } from "@/lib/auto-approve"
 import { useFavourites, type FavouriteKind } from "@/lib/favourite-models"
 import type { NotificationSetting } from "@/lib/notifications"
@@ -22,6 +23,7 @@ const TABS = [
   { id: "general", name: "General" },
   { id: "models", name: "Models" },
   { id: "agents", name: "Agents" },
+  { id: "skills", name: "Skills" },
   { id: "auto-approve", name: "Auto-approve" },
   { id: "keybinds", name: "Keybinds" },
 ] as const
@@ -46,6 +48,8 @@ interface AppSettingsProps {
   listRefresh: Record<string, ListRefresh>
   /** Asks an agent for both lists again. */
   onRefreshLists: (connectorId: string) => void
+  skills: SkillList | null
+  onSkillRequest: (request: SkillRequest) => void
 }
 
 /**
@@ -116,6 +120,9 @@ export function AppSettings(props: AppSettingsProps) {
                 listRefresh={props.listRefresh}
                 onRefresh={props.onRefreshLists}
               />
+            )}
+            {tab === "skills" && (
+              <SkillSettings connectors={props.connectors} list={props.skills} onRequest={props.onSkillRequest} />
             )}
             {tab === "auto-approve" && (
               <AutoApproveSettings

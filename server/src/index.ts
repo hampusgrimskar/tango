@@ -21,6 +21,7 @@ import { ProjectStore } from "./project-store.js"
 import { removeOrphanWorktrees } from "./worktrees.js"
 import { handleTerminalSocket } from "./terminal.js"
 import { DEFAULT_CONNECTORS, type Connector } from "./connectors.js"
+import { SKILLS_DIR, SkillStore } from "./skills.js"
 import { DirectoryError, listDirectories, listFiles } from "./dirs.js"
 import { sendImage } from "./images.js"
 import { DEFAULT_HISTORY_ROOTS, searchContent, type HistoryRoots } from "./search.js"
@@ -265,6 +266,26 @@ export async function startServer(
   const projectStore = new ProjectStore(options.projectsFile, options.projectsDir)
   // One process per connector for all connections' sessions (where the agent can share one).
   const processes = new AgentProcesses()
+  const skillStore = new SkillStore(
+    async () => {
+      const folder = (await settingsStore.get()).projectsFolder
+      const home = options.homeDir ?? os.homedir()
+      const parent =
+        folder === undefined ? projectStore.folder : folder === "~" || folder.startsWith("~/") ? path.join(home, folder.slice(1)) : folder
+      return path.join(parent, SKILLS_DIR)
+    },
+    connectors,
+    options.homeDir
+  )
+  // Before any connection's listener: they wait for the restart started here.
+  skillStore.subscribe((changed) => {
+    for (const connector of connectors) {
+      if (!connector.skills?.restartOnChange || !changed.includes(connector.id)) continue
+      void processes.restart(connector, options.homeDir ?? os.homedir()).catch((error) =>
+        console.error(`Could not start ${connector.name} again:`, error instanceof Error ? error.message : error)
+      )
+    }
+  })
   wss.on("connection", (socket) => {
     handleAgentSocket(socket, {
       connectors,
@@ -277,6 +298,7 @@ export async function startServer(
       transcriptStore,
       projectStore,
       processes,
+      skillStore,
       ...(options.homeDir ? { homeDir: options.homeDir } : {}),
     })
   })

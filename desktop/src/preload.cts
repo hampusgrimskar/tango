@@ -7,10 +7,6 @@ contextBridge.exposeInMainWorld("tangoDesktop", {
   /** Opens the system's folder dialog; resolves to the chosen path, or null if cancelled. */
   pickDirectory: (defaultPath: string | null): Promise<string | null> =>
     ipcRenderer.invoke("pick-directory", defaultPath),
-  /** Opens a file with its default app; resolves to "" or the system's error message. */
-  openPath: (file: string): Promise<string> => ipcRenderer.invoke("open-path", file),
-  /** Shows a file in Finder (or the system's file manager). */
-  showItemInFolder: (file: string): Promise<void> => ipcRenderer.invoke("show-item-in-folder", file),
   /** The system: macOS draws its traffic lights inside the page's title bar. */
   platform: process.platform,
   /** Windows and Linux: the colours of the window buttons drawn over the page's title bar. */

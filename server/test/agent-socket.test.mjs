@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
@@ -2122,57 +2122,28 @@ describe("agent socket", () => {
     await rm(folder, { recursive: true, force: true })
   })
 
-  test("files: what the agent wrote and read in the project, get_file, list_dir; kept with the session", async () => {
+  test("list_dir and get_file: a folder and a file of the project, not one elsewhere", async () => {
     const folder = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-docs-")))
     const elsewhere = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-notes-")))
-    const source = path.join(folder, "log.txt")
-    await writeFile(source, "error at 12:00\n")
+    const spec = path.join(folder, "spec.md")
+    await writeFile(spec, "far\n")
+    await writeFile(path.join(folder, "log.txt"), "error at 12:00\n")
+    await writeFile(path.join(elsewhere, "far.md"), "far\n")
+    const repo = path.join(folder, "repo")
+    await mkdir(repo)
+    execFileSync("git", ["-C", repo, "init", "--quiet", "--initial-branch=main"])
+    await writeFile(path.join(repo, "code.ts"), "x\n")
     const c = await open(server)
     await c.until((m) => m.type === "changes")
     send(c, { type: "set_cwd", path: folder })
     await c.until((m) => m.type === "cwd" && m.path === folder)
     send(c, { type: "start", connectorId: "v3" })
     await c.until((m) => m.type === "session")
-    const spec = path.join(folder, "spec.md")
-    const byPath = (m) => Object.fromEntries((m.files ?? []).map((f) => [f.path, f]))
-    // A file in a repository has git's marks: it stays out of "files".
-    const repo = path.join(folder, "repo")
-    await mkdir(repo)
-    execFileSync("git", ["-C", repo, "init", "--quiet", "--initial-branch=main"])
-    c.messages.length = 0
-    c.prompt(`write-to ${path.join(repo, "code.ts")}`, "v3")
-    await c.until((m) => m.type === "repos" && m.repos.some((r) => r.root === repo && r.files === 1))
-    await c.until((m) => m.type === "turn_end")
-    assert.equal(c.messages.some((m) => m.type === "files" && m.files.length > 0), false)
-    c.messages.length = 0
-    c.prompt(`write-to ${spec}`, "v3")
-    const first = byPath(await c.until((m) => m.type === "files" && m.files.length === 1))
-    assert.deepEqual(
-      [first[spec].name, first[spec].exists, first[spec].size, first[spec].written, first[spec].created],
-      ["spec.md", true, 4, true, true]
-    )
-    await c.until((m) => m.type === "turn_end")
-    // Read by a read tool call; written by a shell heredoc (seen by the folder's watch).
-    c.messages.length = 0
-    c.prompt(`read-file ${source}`, "v3")
-    assert.equal(byPath(await c.until((m) => m.type === "files" && m.files.length === 2))[source].read, true)
-    await c.until((m) => m.type === "turn_end")
-    const notes = path.join(folder, "notes.md")
-    c.messages.length = 0
-    c.prompt(`shell-write ${notes}`, "v3")
-    assert.equal(byPath(await c.until((m) => m.type === "files" && m.files.length === 3))[notes].written, true)
-    await c.until((m) => m.type === "turn_end")
-    // Outside the project: not followed.
-    c.messages.length = 0
-    c.prompt(`write-to ${path.join(elsewhere, "far.md")}`, "v3")
-    await c.until((m) => m.type === "turn_end")
-    await new Promise((r) => setTimeout(r, 300))
-    assert.equal(c.messages.some((m) => m.type === "files" && m.files.length > 3), false)
 
-    // The tree: a folder of the project, folders first; one elsewhere is refused.
+    // A folder of the project, folders first; one elsewhere is refused.
     send(c, { type: "list_dir", path: folder })
     const listing = await c.until((m) => m.type === "dir_listing" && m.path === folder)
-    assert.deepEqual(listing.entries.map((e) => [e.name, e.dir]), [["repo", true], ["log.txt", false], ["notes.md", false], ["spec.md", false]])
+    assert.deepEqual(listing.entries.map((e) => [e.name, e.dir]), [["repo", true], ["log.txt", false], ["spec.md", false]])
     send(c, { type: "list_dir", path: elsewhere })
     assert.match((await c.until((m) => m.type === "dir_listing" && m.path === elsewhere)).error, /Not a folder of this project/)
 
@@ -2187,56 +2158,9 @@ describe("agent socket", () => {
     assert.match((await c.until((m) => m.type === "file_content" && m.path === path.join(elsewhere, "far.md"))).error, /Not a file of this project/)
     send(c, { type: "get_file", path: "/etc/hosts" })
     assert.match((await c.until((m) => m.type === "file_content" && m.path === "/etc/hosts")).error, /Not a file of this project/)
-
-    // Opened again, the session brings its files back.
-    // (The fake agent's V3 sessions have ids of their own; its other ones repeat across tests.)
-    const id = c.lastSession.sessionId
-    send(c, { type: "new_session", connectorId: "v3" })
-    await c.until((m) => m.type === "files" && m.files.length === 0)
-    c.messages.length = 0
-    send(c, { type: "open_session", connectorId: "v3", sessionId: id })
-    await c.until((m) => m.type === "files" && m.files.length === 3)
     c.socket.close()
     for (const dir of [folder, elsewhere]) await rm(dir, { recursive: true, force: true })
   })
-
-  for (const [name, run, flag] of [
-    ["written in the folder by a relative path", () => ({ file: "notes.md", command: "echo x > notes.md" }), "written"],
-    ["written in the folder by a script that does not name it", () => ({ file: "report.csv", command: "python3 report.py" }), "written"],
-    ["written in a subfolder by a script", () => ({ file: "out/report.csv", command: "make report" }), "written"],
-    ["written by a command that then failed", () => ({ file: "partial.md", command: "echo x > partial.md; false", fail: true }), "written"],
-    ["written elsewhere and not listed", (dir, far) => ({ file: path.join(far, "unlisted"), command: "python3 create.py" }), null],
-  ]) {
-    test(`files: a file ${name} is ${flag ? `listed as ${flag}` : "not listed"}`, async () => {
-      const folder = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-ws-")))
-      const far = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-far-")))
-      await mkdir(path.join(folder, "out"))
-      const { file, old, missing, ...spec } = run(folder, far)
-      const target = path.resolve(folder, file)
-      if (old) {
-        await writeFile(target, "old\n")
-        await utimes(target, new Date(2020, 0, 1), new Date(2020, 0, 1))
-      }
-      const c = await open(server)
-      try {
-        await c.until((m) => m.type === "changes")
-        send(c, { type: "set_cwd", path: folder })
-        await c.until((m) => m.type === "cwd" && m.path === folder)
-        send(c, { type: "start", connectorId: "fake" })
-        await c.until((m) => m.type === "session")
-        c.messages.length = 0
-        c.prompt(`shell-run ${JSON.stringify({ ...spec, ...(old || missing ? {} : { write: file }) })}`)
-        await c.until((m) => m.type === "turn_end")
-        const find = () => c.messages.flatMap((m) => (m.type === "files" ? m.files : [])).find((f) => f.path === target)
-        for (let i = 0; i < (flag ? 40 : 12) && !find(); i++) await new Promise((r) => setTimeout(r, 50))
-        if (flag) assert.equal(find()?.[flag], true)
-        else assert.equal(find(), undefined)
-      } finally {
-        c.socket.close()
-        for (const dir of [folder, far]) await rm(dir, { recursive: true, force: true })
-      }
-    })
-  }
 
   test("files: with interactive replies off, prompts carry the behaviour note; slash commands not", async () => {
     const c = await open(server)

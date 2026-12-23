@@ -42,8 +42,6 @@ export interface StoredSession {
   messageIds?: MessageId[]
   /** Roots of the repositories its agent changed files in (more may be under its folder). */
   repos?: string[]
-  /** The files of its Files panel: what its agent wrote or read, and what the user pinned. */
-  files?: WorkFile[]
   /** Its Bookmarks tab: files and folders (absolute paths) its agent or the user bookmarked. */
   bookmarks?: string[]
   /** Bookmarks the user removed: its agent's replies do not add them again (the user may). */
@@ -77,16 +75,6 @@ export interface StoredSession {
    * folders instead of the repositories'. `cwd` stays the project's folder.
    */
   worktree?: Worktree
-}
-
-/** A file of a session's working set (absolute path). Older entries are plain paths: written. */
-export interface WorkFile {
-  path: string
-  written?: boolean
-  /** It did not exist before the agent wrote it. */
-  created?: boolean
-  read?: boolean
-  pinned?: boolean
 }
 
 /** The id the UI knows a stored session by. */
@@ -159,7 +147,7 @@ export class SessionStore {
     changes: Partial<
       Pick<
         StoredSession,
-        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "settings" | "branch" | "messageIds" | "repos" | "files" | "bookmarks" | "unbookmarked" | "newBookmarks" | "unread" | "archived" | "failed" | "handoverFrom" | "worktree"
+        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "settings" | "branch" | "messageIds" | "repos" | "bookmarks" | "unbookmarked" | "newBookmarks" | "unread" | "archived" | "failed" | "handoverFrom" | "worktree"
       >
     >
   ) {

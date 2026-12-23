@@ -306,7 +306,7 @@ export interface ProjectFileList {
   error?: string
 }
 
-/** One entry of a folder in the Files panel's tree (the server's "dir_listing"). */
+/** One entry of a folder (the server's "dir_listing"; a bookmarked folder's list). */
 export interface DirEntry {
   name: string
   dir: boolean
@@ -314,7 +314,7 @@ export interface DirEntry {
   link?: boolean
 }
 
-/** A folder of the project, as the tree shows it; `error` when it could not be read. */
+/** A folder of the project as listed; `error` when it could not be read. */
 export interface DirListing {
   path: string
   entries: DirEntry[]
@@ -322,24 +322,7 @@ export interface DirListing {
   error?: string
 }
 
-/** A file of the project the agent wrote or read, outside git (the Files panel's marks; the server's "files"). */
-export interface WorkFile {
-  /** Absolute. */
-  path: string
-  name: string
-  dir: string
-  /** false: deleted since (or not there yet). */
-  exists: boolean
-  size: number | null
-  mtime: number | null
-  /** The agent wrote it; created: it did not exist before. */
-  written?: boolean
-  created?: boolean
-  /** The agent read it. */
-  read?: boolean
-}
-
-/** The text of such a file (get_file). */
+/** The text of a file of the project (get_file). */
 export interface FileContentInfo {
   path: string
   text: string
@@ -347,20 +330,6 @@ export interface FileContentInfo {
   truncated: boolean
   /** Modified time on disk in ms; what a save is checked against. */
   mtime: number | null
-  error?: string
-}
-
-/** The answer to creating, moving or trashing a file or folder of the project. */
-export interface PathOpResult {
-  /** New for each answer. */
-  n: number
-  op: "create" | "move" | "rename" | "trash"
-  /** The new path for "create", else the old one. */
-  path: string
-  /** "create": a folder was made. */
-  dir: boolean
-  /** "move" and "rename": the new path. */
-  to?: string
   error?: string
 }
 
@@ -535,13 +504,11 @@ type ServerMessage =
   | { type: "git"; branch: string | null; branches: string[]; remoteBranches?: string[] }
   | { type: "changes"; repo?: string | null; files: ChangedFile[] | null; truncated: boolean }
   | { type: "repos"; repos: RepoInfo[]; selected: string | null; folderRepo?: string | null }
-  | { type: "files"; files: WorkFile[] }
   | { type: "bookmarks"; bookmarks: Bookmark[] }
   | { type: "path_opened"; path: string; resolved?: string; dir?: boolean; error?: string }
   | ({ type: "file_list" } & ProjectFileList)
   | { type: "dir_listing"; path: string; entries?: DirEntry[]; truncated?: boolean; error?: string }
   | { type: "file_content"; path: string; text?: string; binary?: boolean; truncated?: boolean; mtime?: number; error?: string }
-  | { type: "path_op"; op: PathOpResult["op"]; path: string; dir?: boolean; to?: string; error?: string }
   | { type: "file_saved"; path: string; mtime?: number; error?: string; conflict?: boolean }
   | { type: "branch_result"; branch?: string; error?: string }
   | { type: "worktree_mode"; enabled: boolean }
@@ -884,8 +851,6 @@ export function useAgent() {
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null)
   /** The repository the folder itself is in (null: none); the branch above the prompt is its. */
   const [folderRepo, setFolderRepo] = useState<string | null>(null)
-  /** The conversation's working set (the Files panel), and the text of the files opened. */
-  const [workFiles, setWorkFiles] = useState<WorkFile[]>([])
   /** The conversation's Bookmarks tab. */
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
   /** The files of the session's folders, asked for when the search palette opens; null until they come. */
@@ -894,17 +859,11 @@ export function useAgent() {
   /** The last answer to a save, per file. */
   const [fileSaves, setFileSaves] = useState<Record<string, FileSaveResult>>({})
   const fileSaveCount = useRef(0)
-  /** The last answer to creating, moving or trashing in the Files panel, and who is told of each. */
-  const [pathOp, setPathOp] = useState<PathOpResult | null>(null)
-  const pathOpCount = useRef(0)
-  const pathOpHandler = useRef<((result: PathOpResult) => void) | null>(null)
   /** Who is told of each answer to openPath (the app opens it). */
   const pathOpenedHandler = useRef<((result: PathOpened) => void) | null>(null)
   /** The text of each save sent and not answered yet, to keep fileContents in step when it succeeds. */
   const savesSent = useRef<Map<string, string>>(new Map())
-  /** The files' mtimes in the last "files" message, to drop texts that are out of date. */
-  const workMtimes = useRef<Map<string, number | null>>(new Map())
-  /** The folders of the project the Files panel's tree has listed, by path. */
+  /** The folders of the project listed so far (bookmarked folders), by path. */
   const [dirListings, setDirListings] = useState<Record<string, DirListing>>({})
   /** Files Tango saw change while the agent replied (shell commands too), by fileKey. */
   const [seenChanges, setSeenChanges] = useState<Record<string, SeenChange>>({})
@@ -931,8 +890,6 @@ export function useAgent() {
   const [conversation, setConversation] = useState(0)
   /** The agent changed files during a reply, in this conversation: the panel may open by itself. */
   const [changesSeen, setChangesSeen] = useState(false)
-  /** The agent wrote files outside git during a reply, in this conversation: the Files panel may open. */
-  const [filesSeen, setFilesSeen] = useState(false)
   /** Stop was clicked; waiting for the agent to end the turn. */
   const [stopping, setStopping] = useState(false)
 
@@ -1192,29 +1149,6 @@ export function useAgent() {
           setFileDiffs((prev) => ({ ...prev, [commitDiffKey(message.hash, message.path)]: info }))
           break
         }
-        case "files": {
-          setWorkFiles(message.files)
-          // Files written while a reply ran (shell commands too): that turn wrote them.
-          const previous = workMtimes.current
-          if (runningRef.current) {
-            const changed = message.files.filter(
-              (f) => f.written && f.mtime !== null && (!previous.has(f.path) || previous.get(f.path) !== f.mtime)
-            )
-            if (changed.length > 0) {
-              const seen = { turn: turnsRef.current, at: Date.now() }
-              setSeenChanges((prev) => ({ ...prev, ...Object.fromEntries(changed.map((f) => [f.path, seen])) }))
-              setFilesSeen(true)
-            }
-          }
-          // Opened files that changed since: their text is asked for again.
-          const now = new Map(message.files.map((f) => [f.path, f.mtime]))
-          workMtimes.current = now
-          setFileContents((prev) => {
-            const kept = Object.entries(prev).filter(([path]) => previous.get(path) === now.get(path))
-            return kept.length === Object.keys(prev).length ? prev : Object.fromEntries(kept)
-          })
-          break
-        }
         case "bookmarks":
           setBookmarks(message.bookmarks)
           break
@@ -1253,20 +1187,6 @@ export function useAgent() {
             return { ...prev, [message.path]: content }
           })
           break
-        case "path_op": {
-          pathOpCount.current += 1
-          const result: PathOpResult = {
-            n: pathOpCount.current,
-            op: message.op,
-            path: message.path,
-            dir: message.dir ?? false,
-            to: message.to,
-            error: message.error,
-          }
-          setPathOp(result)
-          pathOpHandler.current?.(result)
-          break
-        }
         case "file_saved": {
           const sent = savesSent.current.get(message.path)
           savesSent.current.delete(message.path)
@@ -1339,15 +1259,11 @@ export function useAgent() {
           setQueue([])
           setConversation((n) => n + 1)
           setChangesSeen(false)
-          setFilesSeen(false)
           setSeenChanges({})
-          workMtimes.current = new Map()
-          setWorkFiles([])
           setBookmarks([])
           setFileList(null)
           setFileContents({})
           setFileSaves({})
-          setPathOp(null)
           setDirListings({})
           repoSignatures.current = null
           // The session left may still be replying, in the background: that is not this one.
@@ -1393,7 +1309,6 @@ export function useAgent() {
           setFileList(null)
           setFileContents({})
           setFileSaves({})
-          setPathOp(null)
           setDirListings({})
           repoSignatures.current = null
           // Another repository: its changes are reported next.
@@ -1860,11 +1775,6 @@ export function useAgent() {
     setCommit((prev) => (prev.status === "committing" || prev.status === "idle" ? prev : { status: "idle", count: prev.count }))
   }, [])
 
-  /** Looks up the changed files again; only a difference is sent back (the Files panel calls it when the window gets the focus). */
-  const pollChanges = useCallback(() => {
-    post({ type: "refresh_changes", quiet: true })
-  }, [])
-
   /** Asks the server to look up the changed files again. */
   const refreshChanges = useCallback(() => {
     post({ type: "refresh_changes" })
@@ -1886,34 +1796,6 @@ export function useAgent() {
     post({ type: "write_file", path, text, baseMtime, force })
   }, [])
 
-  /** A new empty file (a folder with `dir`) called `name` in the folder `parent`; the answer lands in pathOp. */
-  const createPath = useCallback((parent: string, name: string, dir: boolean) => {
-    post({ type: "create_path", path: parent, name, dir })
-  }, [])
-
-  /** Moves a file or folder into the folder `to`. */
-  const movePath = useCallback((path: string, to: string) => {
-    post({ type: "move_path", path, to })
-  }, [])
-
-  /** A new name for a file or folder, in its folder. */
-  const renamePath = useCallback((path: string, name: string) => {
-    post({ type: "rename_path", path, name })
-  }, [])
-
-  /** Moves a file or folder to the Trash. */
-  const trashPath = useCallback((path: string) => {
-    post({ type: "trash_path", path })
-  }, [])
-
-  /** Who is told of each answer to create, move and trash (the viewer of the file concerned). Returns the way to stop. */
-  const onPathOp = useCallback((handler: (result: PathOpResult) => void) => {
-    pathOpHandler.current = handler
-    return () => {
-      if (pathOpHandler.current === handler) pathOpHandler.current = null
-    }
-  }, [])
-
   /** A project's new name; "projects" follows. */
   const renameProject = useCallback((id: string, name: string) => {
     post({ type: "rename_project", id, name })
@@ -1928,7 +1810,7 @@ export function useAgent() {
     post({ type: "list_files" })
   }, [])
 
-  /** Lists a folder of the project for the Files panel's tree; it lands in dirListings. */
+  /** Lists a folder of the project (a bookmarked one); it lands in dirListings. */
   const requestDir = useCallback((path: string) => {
     post({ type: "list_dir", path })
   }, [])
@@ -2059,19 +1941,12 @@ export function useAgent() {
     projectFolderList,
     requestProjectFolders,
     seenChanges,
-    workFiles,
     bookmarks,
     setBookmarked,
     fileContents,
     fileSaves,
     requestFile,
     saveFile,
-    pathOp,
-    createPath,
-    movePath,
-    renamePath,
-    trashPath,
-    onPathOp,
     openPath,
     seenBookmarks,
     onPathOpened,
@@ -2103,14 +1978,12 @@ export function useAgent() {
     fileDiffs,
     requestWorkingDiff,
     refreshChanges,
-    pollChanges,
     models,
     agentLists,
     listRefresh,
     refreshLists,
     conversation,
     changesSeen,
-    filesSeen,
     sessions,
     newSession,
     openSession,

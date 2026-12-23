@@ -7,8 +7,8 @@ import { highestLimit, QUOTA_WARNING, resetText, type QuotaPool } from "@/lib/qu
 import { cn } from "@/lib/utils"
 
 /**
- * The bar along the bottom of the window, like VS Code's: the workspace (branch, changes, files
- * outside git) on the left, how much room is left (plan limit, context window) on the right.
+ * The bar along the bottom of the window, like VS Code's: the workspace (branch, changes) on the
+ * left, how much room is left (plan limit, context window) on the right.
  * Things about the current reply (the plan, the notification prompt) stay above the prompt box.
  */
 export function StatusBar({ left, right }: { left: ReactNode; right: ReactNode }) {

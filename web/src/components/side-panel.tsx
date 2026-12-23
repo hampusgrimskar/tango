@@ -1,4 +1,4 @@
-import { BookmarkIcon, BotIcon, FilesIcon, GitBranchIcon, LayersIcon, TableOfContentsIcon } from "lucide-react"
+import { BookmarkIcon, BotIcon, GitBranchIcon, LayersIcon, TableOfContentsIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { SubagentStatus, SubagentStatusIcon, subagentTitle } from "@/components/subagent-card"
@@ -9,11 +9,10 @@ import { formatBinding, useKeybinds } from "@/lib/keybinds"
 import { cn } from "@/lib/utils"
 
 /** What the side panel can show; one at a time, picked by SideViewButtons. */
-export type SideView = "git" | "files" | "bookmarks" | "project" | "outline" | "subagent"
+export type SideView = "git" | "bookmarks" | "project" | "outline" | "subagent"
 
 const VIEWS: Record<SideView, { name: string; icon: typeof BotIcon }> = {
   git: { name: "Git", icon: GitBranchIcon },
-  files: { name: "Files", icon: FilesIcon },
   bookmarks: { name: "Bookmarks", icon: BookmarkIcon },
   project: { name: "Project", icon: LayersIcon },
   outline: { name: "Outline", icon: TableOfContentsIcon },

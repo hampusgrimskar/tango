@@ -1,15 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react"
 import { PanelLeftIcon, SquareTerminalIcon } from "lucide-react"
 
-import { LogoMark } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import { formatBinding, useKeybinds } from "@/lib/keybinds"
 import { cn } from "@/lib/utils"
 
 /**
  * The top row of the window has no bar of its own: each column (sessions, chat, viewer, side
- * panel) reaches the top in its own colour and starts with a 40 px row. The logo and the sessions
- * toggle lie over its left end (`TitleBarStart`), the side panel's views and the terminal toggle over its
+ * panel) reaches the top in its own colour and starts with a 40 px row. The sessions
+ * toggle lies over its left end (`TitleBarStart`), the side panel's views and the terminal toggle over its
  * right end (`TitleBarEnd`); the column under them keeps that room free (`HeaderRow`). In the Rounded
  * themes the row lies on the window itself and the rounded boxes start under it. In the
  * desktop app the row is the window's title bar: its empty parts move the window, macOS draws its
@@ -22,30 +21,33 @@ import { cn } from "@/lib/utils"
 const desktop = typeof window !== "undefined" ? window.tangoDesktop : undefined
 const trafficLights = desktop?.platform === "darwin"
 
-/** The width TitleBarStart takes, in px; macOS has the traffic lights first (they end at about 66 px). */
-const START_WIDTH = trafficLights ? 200 : 128
+/**
+ * Where the sessions toggle starts. macOS has the traffic lights first: they end at 74 px at
+ * most (macOS 26) and do not grow with the page's zoom, so the room for them is divided by it
+ * (`--tg-zoom`, set by useTrafficLights).
+ */
+const START_PADDING = trafficLights ? "calc(78px / var(--tg-zoom, 1))" : "10px"
+/** The width TitleBarStart takes with the sessions hidden: the toggle is 28 px. */
+const START_WIDTH = `calc(${START_PADDING} + 28px)`
 /** The width of the window buttons on Windows and Linux (the window controls overlay); else 0. */
 const WINDOW_BUTTONS = "(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))"
 /** The width TitleBarEnd takes, with 6 px on both sides (it measures itself). */
 export const TITLE_BAR_END_WIDTH = `calc(${WINDOW_BUTTONS} + var(--tg-title-end, 60px) + 12px)`
 
-/** The logo and the sessions toggle. */
+/** The sessions toggle, always in the same place. */
 export function TitleBarStart({ sidebarOpen, onToggleSidebar }: { sidebarOpen: boolean; onToggleSidebar: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
-  useTrafficLightsCentre(ref)
+  useTrafficLights(ref)
   return (
     <div
       ref={ref}
-      style={{ paddingLeft: trafficLights ? 88 : 16 }}
+      style={{ paddingLeft: START_PADDING }}
       className={cn(
-        "absolute top-0 left-0 z-30 flex h-10 items-center gap-2 select-none [-webkit-app-region:drag]",
+        "absolute top-0 left-0 z-30 flex h-10 items-center select-none [-webkit-app-region:drag]",
         // Over the open sessions the whole width of their column moves the window.
         sidebarOpen && "w-68 islands:w-64"
       )}
     >
-      <LogoMark className="size-[18px] shrink-0" />
-      {/* The title's line height (HeaderRow): zoomed, both texts are then rounded to the same pixel. */}
-      <span className="text-[13px] leading-5 font-semibold text-tg-text-2">tango</span>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -127,14 +129,15 @@ export function HeaderRow({ start, end, className, children }: { start: boolean;
 }
 
 /**
- * macOS: the traffic lights stay in line with the logo. The system draws them, so they do not
- * follow the page's zoom by themselves.
+ * macOS: the traffic lights stay in line with the toggle. The system draws them, so they do not
+ * follow the page's zoom by themselves. The toggle stays as far from them at every zoom.
  */
-function useTrafficLightsCentre(row: RefObject<HTMLDivElement | null>) {
-  useEffect(() => {
+function useTrafficLights(row: RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
     const set = window.tangoDesktop?.setTrafficLightsCentre
     if (!set || !trafficLights) return
     const send = () => {
+      document.documentElement.style.setProperty("--tg-zoom", String(window.tangoDesktop?.zoomFactor?.() ?? 1))
       const rect = row.current?.getBoundingClientRect()
       if (rect) set(rect.top + rect.height / 2)
     }

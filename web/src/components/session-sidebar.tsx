@@ -376,7 +376,7 @@ export function SessionSidebar({
     >
       {/* Search on the left, New session as a square-pen icon on the right; without saved
           sessions only the icon shows. It stays put: only the list below scrolls. As far from
-          the right edge as the logo is from the left one. */}
+          the right edge as the search is from the left one. */}
       <div className="flex shrink-0 items-center gap-1 pb-1 pr-4 islands:pr-0">
         {sessions.length > 0 && (
           <span className="relative min-w-0 flex-1">
@@ -412,7 +412,7 @@ export function SessionSidebar({
         </Button>
       </div>
       {/* The list scrolls; the settings below it stay at the bottom. The flat themes: rows across
-          the whole panel, square, the text in line with the logo. The Rounded themes: rounded
+          the whole panel, square, the text in line with the search. The Rounded themes: rounded
           rows with the same gap on both sides, the scrollbar in the right one. */}
       <div className="group/scroll relative -ml-4 flex min-h-0 flex-1 flex-col islands:-mr-2 islands:ml-0">
       <div

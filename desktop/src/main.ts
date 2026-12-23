@@ -94,7 +94,7 @@ async function createWindow(url: string) {
     height: 800,
     title: "Tango",
     icon: iconPath(),
-    // The page draws the title bar (logo, sessions toggle). macOS puts its traffic lights in it,
+    // The page draws the title bar (sessions toggle). macOS puts its traffic lights in it,
     // centred in its height (the page sends its middle when it moves, set-traffic-lights-centre); Windows and Linux draw their buttons over its right end, in colours
     // the page sends (set-title-bar-colors).
     ...(process.platform === "darwin"

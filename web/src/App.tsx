@@ -833,7 +833,7 @@ export function App() {
       style={{ "--tg-side-width": sidePanelOpen ? `${sidePanelWidth}px` : "0px" } as CSSProperties}
       className="flex min-h-0 flex-1 islands:gap-1.5 islands:px-1.5"
     >
-      {/* The sessions (the logo and their toggle lie over the top, TitleBarStart). Slides in and out: the width (and the gap,
+      {/* The sessions (their toggle lies over the top, TitleBarStart). Slides in and out: the width (and the gap,
           via the margin) animate to 0 while the list slides left; closed, it is inert. */}
       <div
         inert={!sidebarOpen}

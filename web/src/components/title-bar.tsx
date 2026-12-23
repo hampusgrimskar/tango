@@ -92,9 +92,9 @@ export function TitleBarEnd({
         variant="ghost"
         size="icon-sm"
         className="text-tg-text-muted hover:bg-tg-nav-hover hover:text-foreground aria-expanded:bg-tg-row-active aria-expanded:text-tg-accent"
-        aria-label={terminal.open ? "Hide the terminal" : "Show the terminal"}
+        aria-label={terminal.open ? "Hide the terminal" : "Show a terminal"}
         aria-expanded={terminal.open}
-        title={`${terminal.open ? "Hide" : "Show"} the terminal${key ? ` (${formatBinding(key)})` : ""}`}
+        title={`${terminal.open ? "Hide the terminal" : "Show a terminal"}${key ? ` (${formatBinding(key)})` : ""}`}
         onClick={(event) => terminal.onToggle(event.currentTarget.getBoundingClientRect())}
       >
         <SquareTerminalIcon />

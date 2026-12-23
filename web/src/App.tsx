@@ -27,7 +27,7 @@ import { FilesPanel, type TreeRoot } from "@/components/files-panel"
 import { ProjectPanel } from "@/components/project-panel"
 import { SidePanel, SideViewButtons, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
 import { ResizeHandle, SplitHandle, useStoredSplit } from "@/components/resize-handle"
-import { NO_VIEWS, addTerminal, removeTerminal, startTerminals, terminalAt, viewerKey, type DiffSource, type ViewState, type Viewer } from "@/lib/views"
+import { NO_VIEWS, addTerminal, removeTerminal, startTerminals, viewerKey, type DiffSource, type ViewState, type Viewer } from "@/lib/views"
 import { ViewerFrameContext, type ViewerFrame } from "@/lib/viewer-frame"
 import { blockPicker, emptySelection, signatureOf, type CommitSelection } from "@/lib/commit-selection"
 import { SessionSidebar, yourTurn } from "@/components/session-sidebar"
@@ -359,30 +359,33 @@ export function App() {
     if (waitingPlace) updateViews((v) => startTerminals(v, waitingPlace))
   }, [waitingPlace, updateViews])
   // Where a new terminal starts is asked for a session's first one and by the "+", if there is a
-  // choice (TerminalMenu). "Go to terminal" has the same menu, which shows the folder's terminal if
-  // it has one. Asked before the server has sent the folders, it shows once they are
+  // choice (TerminalMenu). The terminal key and button open the same menu with the open terminals
+  // first, to go to one. Asked before the server has sent the folders, it shows once they are
   // there, if the session is still on screen.
-  const [terminalMenu, setTerminalMenu] = useState<{ session: string; at: DOMRect | null; for: "first" | "new" | "go"; skip: boolean } | null>(null)
+  const [terminalMenu, setTerminalMenu] = useState<{ session: string; at: DOMRect | null; for: "terminal" | "new"; skip: boolean } | null>(null)
   const askingPlace = terminalMenu?.session === sessionKey
-  const askPlace = (at: DOMRect | null, reason: "first" | "new" | "go") => {
+  const askPlace = (at: DOMRect | null, reason: "terminal" | "new") => {
     // The button or the shortcut again closes it.
     if (askingPlace) return setTerminalMenu(null)
     // A branch may have changed, or a repository been cloned.
     agent.requestProjectFolders()
-    setTerminalMenu({ session: sessionKey, at, for: reason, skip: reason === "first" || (reason === "go" && views.terminals.length === 0) })
+    setTerminalMenu({ session: sessionKey, at, for: reason, skip: reason === "terminal" && views.terminals.length === 0 })
   }
-  /** The terminal of a folder: the one it has, else a new one. */
-  const goToTerminal = (place: TerminalPlace) => {
-    const there = terminalAt(views, place.path)
-    if (!there) return newTerminal(place)
-    updateViews((v) => ({ ...v, terminal: there.id, drawer: true }))
+  /** Shows a terminal of the session. */
+  const showTerminal = (id: string) => {
+    updateViews((v) => ({ ...v, terminal: id, drawer: true }))
     // The closing menu gives the focus back to where it was; the terminal gets it after that.
     setTimeout(() => document.querySelector<HTMLElement>("[data-terminals] [data-shown] textarea")?.focus(), 50)
   }
-  /** `at`: the button clicked; none for the shortcut. */
+  /** Hides the drawer while it shows, else asks which terminal. `at`: the button clicked; none for the shortcut. */
   const toggleTerminals = (at: DOMRect | null = null) => {
-    if (askingPlace || views.terminals.length === 0) askPlace(at, "first")
-    else updateViews((v) => ({ ...v, drawer: !v.drawer }))
+    if (askingPlace) return askPlace(at, "terminal")
+    if (views.drawer) return updateViews((v) => ({ ...v, drawer: false }))
+    // Nothing to choose: one terminal, and no folder without one. It shows at once.
+    const [only, ...more] = views.terminals
+    const free = terminalFolders && [...terminalFolders.places, ...terminalFolders.mains].some((p) => p.path !== only?.place?.path)
+    if (only && more.length === 0 && !free) return showTerminal(only.id)
+    askPlace(at, "terminal")
   }
   const openDiff = (diff: DiffSource) => setViewer({ kind: "diff", diff })
   const openFile = (path: string) => setViewer({ kind: "file", path })
@@ -456,7 +459,7 @@ export function App() {
     setSidePanel({ open: true, view })
   }
   // Its icon, a shortcut or a status bar chip: opens the side panel on that view; pressed again it closes
-  // it. The terminal's opens or hides the drawer (its shells keep running).
+  // it. The terminal's hides the drawer (its shells keep running), or asks which terminal to show.
   const togglePanel = (panel: SideView | "terminal") => {
     if (panel === "terminal") return toggleTerminals()
     if (sidePanelOpen && sideView === panel) return setSidePanel((p) => ({ ...p, open: false }))
@@ -477,12 +480,6 @@ export function App() {
       event.preventDefault()
       event.stopPropagation()
       setSearchOpen((open) => !open)
-      return
-    }
-    if (action === "terminalMenu") {
-      event.preventDefault()
-      event.stopPropagation()
-      askPlace(null, "go")
       return
     }
     // In a terminal it closes that one, else the viewer. With nothing to close it does nothing:
@@ -1308,12 +1305,16 @@ export function App() {
           at={terminalMenu.at}
           align={terminalMenu.for === "new" ? "start" : "end"}
           skip={terminalMenu.skip}
-          running={terminalMenu.for === "go" ? new Set(views.terminals.flatMap((t) => t.place?.path ?? [])) : null}
+          terminals={terminalMenu.for === "terminal" ? views.terminals : null}
+          active={views.terminal}
           places={terminalFolders}
           onPick={(place) => {
             setTerminalMenu(null)
-            if (terminalMenu.for === "go") goToTerminal(place)
-            else newTerminal(place)
+            newTerminal(place)
+          }}
+          onShow={(id) => {
+            setTerminalMenu(null)
+            showTerminal(id)
           }}
           onClose={() => setTerminalMenu(null)}
         />

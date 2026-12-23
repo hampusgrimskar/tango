@@ -48,10 +48,6 @@ export const addTerminal = (state: ViewState, terminal: TerminalInfo): ViewState
   drawer: true,
 })
 
-/** The terminal that runs in a folder: the shown one if it does, else the newest. */
-export const terminalAt = (state: ViewState, path: string) =>
-  state.terminals.find((t) => t.id === state.terminal && t.place?.path === path) ?? state.terminals.findLast((t) => t.place?.path === path)
-
 /** Starts the terminals that waited for the session's folders. */
 export const startTerminals = (state: ViewState, place: TerminalPlace): ViewState => ({
   ...state,

@@ -17,11 +17,9 @@ import {
 import { autoApproveOption, NO_AUTO_APPROVE, parseAutoApprove } from "./auto-approve.js"
 import { publicConnector, type Connector } from "./connectors.js"
 import { DirectoryError, resolveDirectory } from "./dirs.js"
-import { createEntry, FileOpError, moveEntry, removeEntry, renameEntry, trashEntry } from "./file-ops.js"
 import { listFiles } from "./file-list.js"
 import { layoutGraph } from "./graph.js"
 import { watchProject, type ProjectEvent, type ProjectWatch } from "./project-watch.js"
-import { watchAll, type WriteWatch } from "./write-watch.js"
 import { titleFromReply } from "./reply-title.js"
 import { bookmarksFromReply } from "./reply-bookmarks.js"
 import { previewFromReply } from "./reply-preview.js"
@@ -50,14 +48,13 @@ import {
   gitStashList,
   gitStashPush,
   gitStatus,
-  gitTrackedAndClean,
   gitSwitch,
   type CommitPart,
   type RepoSummary,
 } from "./git.js"
 import type { ToolCallInfo } from "./tool-calls.js"
 import { handoverNote } from "./handover.js"
-import { uiId, type SessionStore, type WorkFile } from "./session-store.js"
+import { uiId, type SessionStore } from "./session-store.js"
 import type { ChoiceCache } from "./model-cache.js"
 import type { SessionOptionsStore } from "./session-options-store.js"
 import type { AppSettings, SettingsStore } from "./settings-store.js"
@@ -111,7 +108,7 @@ import {
  *                                              or of `repo` (a root of "repos"; the answer names it
  *                                              too) (handled at once, also while a reply runs)
  *   { type: "get_file", path }                 the text of a file of the project's folders or of
- *                                              "files" (at most 512 KB); the answer is
+ *                                              its bookmarks (at most 512 KB); the answer is
  *                                              "file_content" (at once)
  *   { type: "write_file", path, text, baseMtime, force? }   replaces the text of an existing file of the
  *                                              project's folders (the editor's autosave). Refused as a
@@ -119,17 +116,6 @@ import {
  *                                              (the one of the "file_content" the editor started from, or of
  *                                              the last "file_saved"), unless `force`; the answer is
  *                                              "file_saved" (at once)
- *   { type: "create_path", path, name, dir? }   a new empty file (a folder with `dir`) called `name` in the
- *                                              folder `path` of the project's folders; never replaces anything
- *   { type: "move_path", path, to }            moves a file or folder of the project into its folder `to`
- *                                              (same name); never replaces anything
- *   { type: "rename_path", path, name }        gives a file or folder of the project a new name in its folder;
- *                                              never replaces anything
- *   { type: "trash_path", path }               deletes a file or folder of the project: for good when git has
- *                                              all of it as it is (git brings it back), else to the Trash
- *                                              (a project folder itself is not moved or trashed); the answer
- *                                              to these three is "path_op" (at once), and the folders
- *                                              concerned follow as "dir_listing"
  *   { type: "list_dir", path }                 a folder of the project's folders (the working one
  *                                              and the linked ones, also by real path): the answer
  *                                              is "dir_listing" (at once)
@@ -147,7 +133,7 @@ import {
  *                                              "path_opened" (at once)
  *   { type: "seen_bookmarks" }                 the user saw the Bookmarks tab: none is new any more
  *                                              ("bookmarks" follows; at once)
- *   { type: "refresh_changes", quiet? }        send "changes" again (at once); with `quiet` only when they differ
+ *   { type: "refresh_changes" }                send "changes" again (at once)
  *   { type: "select_repo", root }              point the Git panel (changes, diffs, history,
  *                                              stash, branch, commit, ...) at this repository of
  *                                              "repos"; the answer is "git", "changes", "repos".
@@ -357,14 +343,6 @@ import {
  *                                              the root of the folder's own repository (null: the
  *                                              folder is in none). Sent when it
  *                                              differs, after each lookup of "changes"
- *   { type: "files", files }                   the files of the project's folders outside git that
- *                                              its agent wrote or read (the Files panel's marks;
- *                                              files in a repository have git's, in "repos"):
- *                                              [{ path, name, dir, exists, size, mtime, written?,
- *                                              created?, read? }]: edit and read tool calls, files
- *                                              seen written in the folders during a reply
- *                                              (StoredSession.files). Sent when it differs: after
- *                                              each lookup of "changes", and when one is added
  *   { type: "bookmarks", bookmarks: [{ path, dir, new? }] }   the Bookmarks tab of the conversation on
  *                                              screen: what a ```bookmarks block of its agent's
  *                                              replies (reply-bookmarks.ts) or the user bookmarked,
@@ -383,10 +361,6 @@ import {
  *   { type: "file_content", path, text, binary, truncated, mtime }   answer to get_file (mtime: modified
  *                                              time in ms); or { path, error }
  *   { type: "file_saved", path, mtime }        answer to write_file; or { path, error, conflict? }
- *   { type: "path_op", op: "create" | "move" | "rename" | "trash", path, dir, to?, error? }   answer to
- *                                              create_path (path: the new one), move_path and rename_path
- *                                              (path: the old one, to: the new one) and trash_path; or
- *                                              { path, error }
  *   { type: "dir_listing", path, entries: [{ name, dir, link? }], truncated }   answer to list_dir,
  *                                              folders first; .git and .DS_Store left out; or
  *                                              { path, error }
@@ -473,12 +447,8 @@ export type ClientMessage =
   | { type: "get_diff"; path: string; repo?: string }
   | { type: "get_file"; path: string }
   | { type: "write_file"; path: string; text: string; baseMtime: number | null; force?: boolean }
-  | { type: "create_path"; path: string; name: string; dir?: boolean }
-  | { type: "move_path"; path: string; to: string }
-  | { type: "rename_path"; path: string; name: string }
-  | { type: "trash_path"; path: string }
   | { type: "list_dir"; path: string }
-  | { type: "refresh_changes"; quiet?: boolean }
+  | { type: "refresh_changes" }
   | { type: "select_repo"; root: string }
   | { type: "refresh_repos" }
   | { type: "get_project_folders" }
@@ -651,13 +621,11 @@ function sameFolders(a: unknown, b: string[]) {
   return known.length === b.length && b.every((f) => known.includes(f))
 }
 
-/** A conversation's Files panel lists at most this many files. */
-const MAX_WORK_FILES = 500
-/** The Files panel's tree lists at most this many entries of a folder. */
+/** A folder's list (list_dir) has at most this many entries. */
 const MAX_DIR_ENTRIES = 2000
-/** Left out of the tree, as in VS Code (everything else shows, git-ignored files too). */
+/** Left out of a folder's list, as in VS Code (everything else shows, git-ignored files too). */
 const HIDDEN_ENTRIES = new Set([".git", ".DS_Store"])
-/** The Files panel shows at most this much of a file. */
+/** The viewer shows at most this much of a file. */
 const MAX_FILE_BYTES = 512 * 1024
 
 /** How often the changed files are looked up while a reply runs. */
@@ -707,14 +675,8 @@ interface Slot {
   state: Map<string, Record<string, unknown>>
   /** Roots of the repositories its agent changed files in (StoredSession.repos). */
   repos: string[]
-  /** Its working set, by absolute path (StoredSession.files; the Files panel). */
-  files: Map<string, WorkFile>
-  /** Files a running tool call may write that did not exist when it started (they are created). */
-  missing: Set<string>
-  /** When the running (or last) reply started (ms), to tell which files a shell command changed. */
+  /** When the running (or last) reply started (ms). */
   turnStarted: number
-  /** Sees the files written in its folder while a reply runs (scripts name none). */
-  watch?: WriteWatch
   /** Its Bookmarks tab, in the order they were added (StoredSession.bookmarks). */
   bookmarks: string[]
   /** Those the user removed (StoredSession.unbookmarked). */
@@ -763,41 +725,6 @@ function readMessageIds(value: unknown): MessageId[] {
 function readRepos(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   return value.filter((r): r is string => typeof r === "string" && path.isAbsolute(r))
-}
-
-/** The working set stored with a session; a plain path (an older entry) was written. */
-function readWorkFiles(value: unknown): Map<string, WorkFile> {
-  const files = new Map<string, WorkFile>()
-  if (!Array.isArray(value)) return files
-  for (const entry of value) {
-    const file: WorkFile | null =
-      typeof entry === "string"
-        ? { path: entry, written: true }
-        : typeof entry?.path === "string"
-          ? {
-              path: entry.path,
-              ...(entry.written === true ? { written: true } : {}),
-              ...(entry.created === true ? { created: true } : {}),
-              ...(entry.read === true ? { read: true } : {}),
-            }
-          : null
-    if (file && path.isAbsolute(file.path) && files.size < MAX_WORK_FILES) files.set(file.path, file)
-  }
-  return files
-}
-
-/** The files a finished tool call read (read tools name them), as absolute paths. */
-function readPaths(call: ToolCallInfo, base: string): string[] {
-  if (call.kind !== "read" || !call.path) return []
-  const file = call.path.startsWith("file://") ? call.path.slice(7) : call.path
-  return [path.resolve(base, file)]
-}
-
-/** Files a finished tool call changed, with whether it created them (no old text in its diff). */
-function writtenPaths(call: ToolCallInfo, base: string): Array<{ file: string; created: boolean }> {
-  const resolve = (file: string) => path.resolve(base, file.startsWith("file://") ? file.slice(7) : file)
-  const created = new Set(call.diffs.filter((d) => d.oldText === null).map((d) => resolve(d.path)))
-  return changedPaths(call, base).map((file) => ({ file, created: created.has(file) }))
 }
 
 /** Files a finished tool call changed (or names, for tools that change files), as absolute paths. */
@@ -901,16 +828,6 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   let workspaceRepos: { folder: string; repos: Promise<string[]> } | null = null
   /** The repository of each folder of a changed file, so a tool call costs no git call twice. */
   const repoOfDir = new Map<string, Promise<string | null>>()
-  /** The repository a file is in (by its folder, looked up once), or null. */
-  function repoOfFile(file: string) {
-    const dir = path.dirname(file)
-    let root = repoOfDir.get(dir)
-    if (!root) {
-      root = gitRepoOf(file)
-      repoOfDir.set(dir, root)
-    }
-    return root
-  }
 
   /**
    * The folder's own repository, then the ones in the folders under it, then the same for each
@@ -945,14 +862,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     return (await gitRepoRoot(worktreeOf(view?.worktree, cwd))) ?? (await knownRepos())[0] ?? cwd
   }
 
-  /**
-   * Adds what a finished tool call worked on: the files it wrote or read to the slot's working
-   * set (the Files panel), and the repositories of the files it changed.
-   */
+  /** Adds the repositories of the files a finished tool call changed to the slot's. */
   async function noteRepos(slot: Slot, call: ToolCallInfo) {
     const base = slot.session?.cwd ?? cwd
     let reposAdded = false
-    let filesChanged = false
     const rootOf = (target: string, lookup: (target: string) => Promise<string | null>) => {
       let root = repoOfDir.get(target)
       if (!root) {
@@ -966,134 +879,23 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       slot.repos.push(root)
       reposAdded = true
     }
-    const mark = (file: string, flags: Omit<WorkFile, "path">) => {
-      const known = slot.files.get(file)
-      if (!known && slot.files.size >= MAX_WORK_FILES) return
-      const next: WorkFile = { ...(known ?? { path: file }) }
-      if (flags.written) next.written = true
-      // Created by its first write only (a later "new file" diff of a file it made is the same).
-      if (flags.created && !known?.written) next.created = true
-      if (flags.read) next.read = true
-      if (JSON.stringify(next) === JSON.stringify(known)) return
-      slot.files.set(file, next)
-      filesChanged = true
-    }
     // Only the project's folders count: what the agent does elsewhere is not followed.
-    for (const { file, created } of writtenPaths(call, base)) {
+    for (const file of changedPaths(call, base)) {
       if (!(await inProject(file, slot))) continue
       const root = await rootOf(path.dirname(file), () => gitRepoOf(file))
       add(root)
-      // Files in a repository have git's marks (the Git panel); the Files panel marks the others.
-      if (!root) mark(file, { written: true, created: created || slot.missing.delete(file) })
     }
-    for (const file of readPaths(call, base)) {
-      if (!(await inProject(file, slot))) continue
-      if (!(await rootOf(path.dirname(file), () => gitRepoOf(file)))) mark(file, { read: true })
-    }
-    if (!reposAdded && !filesChanged) return
+    if (!reposAdded) return
     await storeWork(slot)
-    if (slot !== view) return
-    if (reposAdded) void sendRepos()
-    if (filesChanged) void sendFiles()
+    if (slot === view) void sendRepos()
   }
 
-  /**
-   * Adds the files seen written in the project's folders (scripts name none) to the slot's working
-   * set. The file system decides: written means modified during this reply.
-   */
-  async function noteFiles(slot: Slot, paths: string[]) {
-    let filesChanged = false
-    for (const file of paths) {
-      if (!(await inProject(file, slot))) continue
-      const info = await stat(file).catch(() => null)
-      if (!info?.isFile()) continue
-      const written = info.mtimeMs >= slot.turnStarted - 1000
-      if (!written) continue
-      // A file in a repository has git's marks.
-      if (await gitRepoOf(file)) continue
-      const known = slot.files.get(file)
-      if (!known && slot.files.size >= MAX_WORK_FILES) continue
-      const next: WorkFile = { ...(known ?? { path: file }), written: true }
-      if (!known?.written && info.birthtimeMs > 0 && info.birthtimeMs >= slot.turnStarted - 1000) next.created = true
-      if (JSON.stringify(next) === JSON.stringify(known)) continue
-      slot.files.set(file, next)
-      filesChanged = true
-    }
-    if (!filesChanged) return
-    await storeWork(slot)
-    if (slot === view) void sendFiles()
-  }
-
-  /**
-   * A tool call that has not run yet (pending or in progress): the files it names that do not
-   * exist now. When it has run and wrote one of them, it created it (see noteRepos).
-   */
-  async function noteMissing(slot: Slot, call: ToolCallInfo) {
-    const base = slot.session?.cwd ?? cwd
-    const targets = call.kind === "edit" && call.path ? [path.resolve(base, call.path)] : []
-    for (const target of targets) {
-      if (slot.missing.has(target) || slot.files.get(target)?.written) continue
-      if (!(await stat(target).catch(() => null))) slot.missing.add(target)
-    }
-  }
-
-  /** Saves a slot's repositories and working set with its session. */
+  /** Saves a slot's repositories with its session. */
   async function storeWork(slot: Slot) {
     if (!slot.session) return
     await sessionStore.update(slot.session.connector.id, slot.session.id, {
       repos: slot.repos,
-      files: [...slot.files.values()],
     })
-  }
-
-  /** What the Files panel shows of a file: the working set's flags and the file now. */
-  async function workFile(file: WorkFile) {
-    const info = await stat(file.path).catch(() => null)
-    return {
-      ...file,
-      name: path.basename(file.path),
-      dir: path.dirname(file.path),
-      exists: info?.isFile() ?? false,
-      size: info?.isFile() ? info.size : null,
-      mtime: info?.isFile() ? Math.round(info.mtimeMs) : null,
-    }
-  }
-
-  /** The last "files" message, so only differences are sent. */
-  let lastFiles = ""
-  let filesBusy = false
-  let filesAgain = false
-
-  /** Sends the working set of the conversation on screen (the Files panel) when it differs (`force`: also when not). */
-  async function sendFiles(force = false) {
-    if (force) lastFiles = ""
-    if (filesBusy) {
-      filesAgain = true
-      return
-    }
-    filesBusy = true
-    try {
-      do {
-        filesAgain = false
-        const slot = view
-        // Older working sets may hold files in a repository, or outside the project: those stay out.
-        const kept = await Promise.all(
-          [...(slot?.files.values() ?? [])].map(async (f) =>
-            slot && !(await repoOfFile(f.path)) && (await inProject(f.path, slot)) ? f : null
-          )
-        )
-        const files = await Promise.all(kept.filter((f): f is WorkFile => f !== null).map(workFile))
-        if (slot !== view || socket.readyState !== socket.OPEN) continue
-        const message = { type: "files", files }
-        const json = JSON.stringify(message)
-        if (json !== lastFiles) {
-          lastFiles = json
-          send(message)
-        }
-      } while (filesAgain)
-    } finally {
-      filesBusy = false
-    }
   }
 
   /** `file` is `root` or in it. */
@@ -1264,7 +1066,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     }
   }
 
-  /** list_dir: one folder of the project for the Files panel's tree, folders first. */
+  /** list_dir: one folder of the project (a bookmarked one), folders first. */
   async function sendDirListing(dir: unknown) {
     const base = { type: "dir_listing", path: dir }
     try {
@@ -1289,11 +1091,11 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     }
   }
 
-  /** A file of the project, or of the working set, as text for a file tab (the path comes from the UI). */
+  /** A file of the project, or a bookmarked one, as text for the viewer (the path comes from the UI). */
   async function sendFileContent(file: unknown) {
     const base = { type: "file_content", path: file }
     try {
-      if (typeof file !== "string" || !(view?.files.has(file) || (await shownInProject(file)) || (await inBookmarks(file)))) {
+      if (typeof file !== "string" || !((await shownInProject(file)) || (await inBookmarks(file)))) {
         throw new Error("Not a file of this project")
       }
       const handle = await open(file, "r")
@@ -1333,61 +1135,11 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       }
       await writeFile(file, text, "utf8")
       send({ ...base, mtime: (await stat(file)).mtimeMs })
-      // The marks of the Files tree and the Git panel: git is looked at again (no reply is running, so nothing else would).
+      // The Git panel's marks: git is looked at again (no reply is running, so nothing else would).
       scheduleChanges()
     } catch (error) {
       const missing = (error as NodeJS.ErrnoException)?.code === "ENOENT"
       send({ ...base, error: missing ? "The file no longer exists." : error instanceof Error ? error.message : String(error) })
-    }
-  }
-
-  /** A project's own folder or a linked one: they are not moved or trashed themselves. */
-  async function isProjectFolder(file: string) {
-    const roots = await Promise.all([cwd, ...(await projectFolders(cwd))].map((r) => realpath(r).catch(() => r)))
-    return roots.includes(await realpath(file).catch(() => file))
-  }
-
-  /**
-   * create_path, move_path, trash_path from the Files panel (the paths come from the UI): only
-   * inside the project's folders. Answers "path_op", then sends the folders concerned again and
-   * looks at git again (no reply is running, so nothing else would).
-   */
-  async function sendPathOp(op: "create" | "move" | "rename" | "trash", request: { path: unknown; to?: unknown; name?: unknown; dir?: unknown }) {
-    const base = { type: "path_op", op, path: request.path, dir: request.dir === true }
-    try {
-      if (typeof request.path !== "string" || !(await shownInProject(request.path))) throw new FileOpError("Not a file or folder of this project.")
-      const refresh: string[] = []
-      if (op === "create") {
-        if (!(await stat(request.path)).isDirectory()) throw new FileOpError("Not a folder.")
-        const created = await createEntry(request.path, typeof request.name === "string" ? request.name : "", request.dir === true)
-        send({ ...base, path: created })
-        refresh.push(request.path)
-      } else if (op === "move") {
-        if (typeof request.to !== "string" || !(await shownInProject(request.to)) || !(await stat(request.to)).isDirectory()) {
-          throw new FileOpError("Not a folder of this project.")
-        }
-        if (await isProjectFolder(request.path)) throw new FileOpError("A project folder cannot be moved.")
-        const moved = await moveEntry(request.path, request.to)
-        send({ ...base, to: moved })
-        refresh.push(path.dirname(request.path), request.to)
-      } else if (op === "rename") {
-        if (await isProjectFolder(request.path)) throw new FileOpError("A project folder cannot be renamed here.")
-        const renamed = await renameEntry(request.path, typeof request.name === "string" ? request.name : "")
-        send({ ...base, to: renamed })
-        refresh.push(path.dirname(request.path))
-      } else {
-        if (await isProjectFolder(request.path)) throw new FileOpError("A project folder cannot be moved to the Trash.")
-        // What git has as it is can be brought back by git; the rest goes to the Trash.
-        if (await gitTrackedAndClean(request.path)) await removeEntry(request.path)
-        else await trashEntry(request.path)
-        send(base)
-        refresh.push(path.dirname(request.path))
-      }
-      for (const dir of new Set(refresh)) void sendDirListing(dir)
-      scheduleChanges()
-    } catch (error) {
-      const missing = (error as NodeJS.ErrnoException)?.code === "ENOENT"
-      send({ ...base, error: error instanceof FileOpError ? error.message : missing ? "It no longer exists." : error instanceof Error ? error.message : String(error) })
     }
   }
 
@@ -1492,7 +1244,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     try {
       do {
         changesAgain = false
-        // The repositories (the Files tree's marks) are looked up side by side with the panel's one.
+        // The repositories are looked up side by side with the panel's one.
         void sendRepos()
         const folder = cwd
         const picked = selectedRepo
@@ -1514,8 +1266,6 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     } finally {
       changesBusy = false
     }
-    // The Files panel's sizes follow the same lookups.
-    void sendFiles()
   }
 
   function scheduleChanges() {
@@ -2024,16 +1774,14 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     let started: AgentSession | undefined
     const controller = new AbortController()
     starting = { controller, connectorId: connector.id }
-    const slot: Slot = { session: undefined, log: [], asks: new Map(), folderNote: null, handoverFrom: null, handoverNote: null, folders: [], root: cwd, foldersNote: null, busy: false, queue: [], state: new Map(), repos: [], files: new Map(), missing: new Set(), turnStarted: 0, placing: true, bookmarks: [], unbookmarked: [], newBookmarks: [] }
+    const slot: Slot = { session: undefined, log: [], asks: new Map(), folderNote: null, handoverFrom: null, handoverNote: null, folders: [], root: cwd, foldersNote: null, busy: false, queue: [], state: new Map(), repos: [], turnStarted: 0, placing: true, bookmarks: [], unbookmarked: [], newBookmarks: [] }
     view = slot
     const stored = openId === undefined ? undefined : await sessionStore.get(connector.id, openId)
     slot.handoverFrom = stored?.handoverFrom ?? null
     slot.repos = readRepos(stored?.repos)
-    slot.files = readWorkFiles(stored?.files)
     slot.bookmarks = readPathList(stored?.bookmarks, MAX_BOOKMARKS)
     slot.unbookmarked = readPathList(stored?.unbookmarked, MAX_UNBOOKMARKED)
     slot.newBookmarks = readPathList(stored?.newBookmarks, MAX_BOOKMARKS).filter((p) => slot.bookmarks.includes(p))
-    void sendFiles(true)
     void sendBookmarks(true)
     // The project's own folder is brought up to date for the agent first (project-files.ts).
     const linked = await projectFolders(cwd)
@@ -2115,12 +1863,9 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
             // A finished tool call may have changed files.
             const done = event.call.status === "completed" || event.call.status === "failed"
             if (done && slot === view) scheduleChanges()
-            // Before it runs: the files it may write that do not exist yet (it then creates them).
-            if (!done) void noteMissing(slot, event.call)
             // Files in another repository add it to the conversation's.
             // A command that failed may have written files before it did.
             if (event.call.status === "completed" || (done && event.call.command)) void noteRepos(slot, event.call)
-            if (done && slot.watch) void noteFiles(slot, slot.watch.take())
           } else emit(slot, event)
         },
         (request, signal) => askPermission(slot, connector.id, request, signal),
@@ -2207,9 +1952,6 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     /** The opening of the latest reply with prose, for the session list. */
     let preview: string | null = null
     let failed = false
-    // The project's folders: the working one and the linked ones.
-    const watch = watchAll([active.cwd, ...slot.folders])
-    slot.watch = watch
     try {
       let next: { text: string; images: Image[] } | undefined = first
       while (next) {
@@ -2290,14 +2032,6 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       // prompt (e.g. a usage limit) leaves it as it was.
       if (!(error instanceof UserError)) closeSlot(slot)
     } finally {
-      // Events of the last writes may still be on their way. Not awaited: nothing may come
-      // between the last look at the queue and `busy` going false.
-      setTimeout(() => {
-        void noteFiles(slot, watch.take()).finally(() => {
-          watch.close()
-          if (slot.watch === watch) slot.watch = undefined
-        })
-      }, 100)
       slot.busy = false
       updatePolling()
       await sessionStore.update(active.connector.id, active.id, {
@@ -2308,7 +2042,6 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         // Kiro named the turn's message: kept, to fork at it after the session is opened again.
         ...(active.messageIds().length ? { messageIds: active.messageIds() } : {}),
         ...(slot.repos.length ? { repos: slot.repos } : {}),
-        ...(slot.files.size ? { files: [...slot.files.values()] } : {}),
         // Done out of sight: marked in the list until the user opens it.
         unread: slot !== view,
         archived: false,
@@ -2511,9 +2244,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       // The same conversation: what was said before comes with it, then the divider.
       slot.log = [...log]
       slot.repos = left.repos
-      slot.files = left.files
       slot.worktreeNote = treeNote
-      void sendFiles(true)
       // The UI keeps the id it knows the session by.
       uiIds.set(next, uiIdOf(previous))
       send({ type: "connector_changed", connectorId: connector.id, sessionId: uiIdOf(next) })
@@ -2747,7 +2478,6 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         endSession()
         show(live)
         selectedRepo = null
-        void sendFiles(true)
         void sendBookmarks(true)
         if (live.root !== cwd) {
           cwd = live.root
@@ -3013,22 +2743,6 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       void sendFileSaved(message.path, message.text, message.baseMtime, message.force)
       return
     }
-    if (message?.type === "create_path") {
-      void sendPathOp("create", { path: message.path, name: message.name, dir: message.dir })
-      return
-    }
-    if (message?.type === "move_path") {
-      void sendPathOp("move", { path: message.path, to: message.to })
-      return
-    }
-    if (message?.type === "rename_path") {
-      void sendPathOp("rename", { path: message.path, name: message.name })
-      return
-    }
-    if (message?.type === "trash_path") {
-      void sendPathOp("trash", { path: message.path })
-      return
-    }
     if (message?.type === "list_dir") {
       void sendDirListing(message.path)
       return
@@ -3086,8 +2800,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       return
     }
     if (message?.type === "refresh_changes") {
-      // `quiet`: the Files panel looking again; only a difference is sent.
-      void sendChanges(message.quiet !== true)
+      void sendChanges(true)
       return
     }
     if (message?.type === "get_project_folders") {

@@ -418,31 +418,6 @@ export async function gitRepoOf(file: string): Promise<string | null> {
   }
 }
 
-/** The root of the repository a path is in: a folder itself, or a file (which need not exist yet). */
-export async function gitRepoAt(target: string): Promise<string | null> {
-  const isDir = await stat(target).then(
-    (info) => info.isDirectory(),
-    () => false
-  )
-  return isDir ? gitRepoRoot(target) : gitRepoOf(target)
-}
-
-/**
- * Everything at `target` (a file, or a folder and all in it) is in the last commit as it is: it
- * has tracked files and nothing under it is modified, staged, new or ignored. Then git can bring
- * it back, so deleting it needs no Trash. False when not sure (no repository, git too slow).
- */
-export async function gitTrackedAndClean(target: string): Promise<boolean> {
-  const root = await gitRepoAt(target)
-  if (!root) return false
-  const spec = `:(literal)${path.relative(root, target)}`
-  const [tracked, status] = await Promise.all([
-    runRaw(root, ["ls-files", "-z", "--", spec]),
-    runRaw(root, ["status", "--porcelain", "-z", "--ignored=matching", "--", spec]),
-  ])
-  return tracked.ok && !tracked.overflow && tracked.stdout !== "" && status.ok && !status.overflow && status.stdout === ""
-}
-
 /** At most this many repositories are found under a folder. */
 const MAX_FOUND_REPOS = 50
 /** Folders that are never searched for repositories. */

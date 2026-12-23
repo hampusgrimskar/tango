@@ -7,7 +7,6 @@ export type KeybindAction =
   | "search"
   | "searchFiles"
   | "git"
-  | "files"
   | "terminal"
   | "outline"
   | "subagent"
@@ -27,7 +26,6 @@ export const KEYBIND_ACTIONS: KeybindInfo[] = [
   { id: "search", name: "Search", description: "Sessions, files, messages, folders, branches and settings." },
   { id: "searchFiles", name: "Search files", description: "The files of the session's folders, by name." },
   { id: "git", name: "Git panel", description: "Changes, History and Stash." },
-  { id: "files", name: "Files panel", description: "The files the agent wrote and read, and pinned ones." },
   { id: "terminal", name: "Terminal", description: "Pick an open terminal or a folder; hides the terminals while they show." },
   { id: "outline", name: "Outline", description: "The prompts of the conversation." },
   { id: "subagent", name: "Subagents", description: "The work of the subagents." },
@@ -55,7 +53,6 @@ export const DEFAULT_KEYBINDS: Record<KeybindAction, Binding> = {
   search: `${MOD}+KeyK`,
   searchFiles: `${MOD}+KeyP`,
   git: `${MOD}+KeyG`,
-  files: `${MOD}+KeyU`,
   terminal: `${MOD}+KeyJ`,
   outline: `${MOD}+KeyB`,
   subagent: `${MOD}+KeyI`,

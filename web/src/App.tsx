@@ -24,7 +24,6 @@ import { AgentIcon } from "@/components/agent-icon"
 import { highestLimit } from "@/lib/quota"
 import { PromptInput } from "@/components/prompt-input"
 import { RepoChip, RepoSelect } from "@/components/repo-chip"
-import { FilesPanel, type TreeRoot } from "@/components/files-panel"
 import { ProjectPanel } from "@/components/project-panel"
 import { BookmarksPanel } from "@/components/bookmarks-panel"
 import { SidePanel, SideViewButtons, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
@@ -74,7 +73,7 @@ const MIN_COLUMN = 280
 /** Where the side panel's state (open, view) and width are kept for the window. */
 const SIDE_PANEL_KEY = "tango.sidePanel"
 const SIDE_WIDTH_KEY = "tango.sidePanelWidth"
-const SIDE_VIEWS: SideView[] = ["git", "files", "bookmarks", "project", "outline", "subagent"]
+const SIDE_VIEWS: SideView[] = ["git", "bookmarks", "project", "outline", "subagent"]
 
 function readSidePanel(): { open: boolean; view: SideView } {
   try {
@@ -272,18 +271,7 @@ export function App() {
   }, [])
   const setViewer = useCallback((viewer: Viewer | null) => updateViews((v) => ({ ...v, viewer })), [updateViews])
   const hasRepo = Boolean(agent.changes) || agent.repos.length > 0
-  const filesWritten = agent.workFiles.filter((f) => f.written).length
-  // The Files panel's tree: the project's folder (the working one), then the folders linked to it.
   const project = cwd ? agent.projects.find((p) => p.root === cwd) : undefined
-  const treeRoots: TreeRoot[] = cwd
-    ? [
-        // A project of older sessions starts in the user's own folder: shown as it is.
-        project?.own
-          ? { path: cwd, label: "Project files", own: true }
-          : { path: cwd, label: project?.name ?? (cwd.split("/").filter(Boolean).pop() || cwd), own: false },
-        ...(project?.folders ?? []).map((folder) => ({ path: folder, label: folder.split("/").filter(Boolean).pop() || folder, own: false })),
-      ]
-    : []
   // The newest subagent: the right bar's button opens it.
   const newestSubagent = subagentList.at(-1)
   const hasPrompts = entries.some((entry) => entry.role === "user" && !entry.choice)
@@ -308,8 +296,6 @@ export function App() {
     setLive({ conversation: agent.conversation, from: agent.opening ? null : entries.length })
   }
   const changedCount = agent.repos.reduce((sum, repo) => sum + repo.files, 0)
-  // "Mention" in the Files panel: text for the prompt box.
-  const [promptInsert, setPromptInsert] = useState<{ text: string; count: number } | undefined>(undefined)
   // What the session on screen shows (a new conversation that just got its session keeps what it had).
   const views = viewsBySession[sessionKey] ?? viewsBySession[`new:${agent.conversation}`] ?? NO_VIEWS
   // A subagent shows once it is known (its session may still be loading).
@@ -387,22 +373,6 @@ export function App() {
   }
   const openDiff = (diff: DiffSource) => setViewer({ kind: "diff", diff })
   const openFile = (path: string) => setViewer({ kind: "file", path })
-  // A file made in the Files panel opens. The file on screen closes when it is trashed, and shows
-  // at its new path when it is moved or renamed.
-  useEffect(() =>
-    agent.onPathOp((result) => {
-      if (result.error) return
-      if (result.op === "create") {
-        if (!result.dir) openFile(result.path)
-        return
-      }
-      if (views.viewer?.kind !== "file") return
-      const { path } = views.viewer
-      if (path !== result.path && !path.startsWith(result.path + "/")) return
-      if (result.to) openFile(result.to + path.slice(result.path.length))
-      else setViewer(null)
-    })
-  )
   // The repository of the Git view's changes: a changed file's diff asks for its diff there.
   const changesRoot = agent.changesRepo ?? agent.selectedRepo ?? agent.repos[0]?.root ?? null
   // What the next commit takes. Kept here, so the Git view and a changed file's diff tick the
@@ -428,7 +398,7 @@ export function App() {
   }, [sidePanel])
   const [sidePanelWidth, setSidePanelWidth] = useState(() => clampSideWidth(Number(localStorage.getItem(SIDE_WIDTH_KEY)) || 360))
   const [resizingSide, setResizingSide] = useState(false)
-  // The views it offers now: Git with a repository, Files with files, Outline with prompts,
+  // The views it offers now: Git with a repository, Bookmarks with bookmarks, Outline with prompts,
   // Subagents with subagents.
   const subagentsWorking = subagentList.filter(isSubagentActive).length
   // Bookmarks the agent added since the user last saw the Bookmarks tab: a dot on its icon.
@@ -440,9 +410,6 @@ export function App() {
       : []),
     ...(hasRepo
       ? [{ id: "git" as const, hint: changedCount > 0 ? `${changedCount} changed file${changedCount === 1 ? "" : "s"} · history · stash` : "Changes, history and stash", badge: changedCount }]
-      : []),
-    ...(cwd !== null
-      ? [{ id: "files" as const, hint: filesWritten > 0 ? `The project's files · ${filesWritten} written by the agent` : "The project's files", badge: filesWritten }]
       : []),
     ...(agent.bookmarks.length > 0
       ? [{ id: "bookmarks" as const, hint: newBookmarks > 0 ? `${newBookmarks} new from the agent` : "Files and folders to open again", badge: agent.bookmarks.length, dot: newBookmarks > 0 }]
@@ -548,7 +515,6 @@ export function App() {
     const available =
       action === "terminal" ||
       (action === "git" && hasRepo) ||
-      (action === "files" && cwd !== null) ||
       (action === "outline" && hasPrompts) ||
       (action === "subagent" && Boolean(newestSubagent))
     if (!available) return
@@ -1117,7 +1083,6 @@ export function App() {
                   queue={agent.queue}
                   onRemoveQueued={agent.removeQueued}
                   returned={agent.returned}
-                  insert={promptInsert}
                   cwd={cwd}
                   takesImages={shown?.images ?? false}
                   pickers={{
@@ -1161,7 +1126,6 @@ export function App() {
                 {viewer.kind === "file" && (
                   <FileTab
                     path={viewer.path}
-                    exists={agent.workFiles.find((f) => f.path === viewer.path)?.exists ?? true}
                     content={agent.fileContents[viewer.path]}
                     saved={agent.fileSaves[viewer.path]}
                     onRequest={agent.requestFile}
@@ -1216,7 +1180,7 @@ export function App() {
           />
         </div>
       </div>
-      {/* The side panel: Git, Files, Outline and Subagents, one at a time. Slides in and out like
+      {/* The side panel: Git, Bookmarks, Project, Outline and Subagents, one at a time. Slides in and out like
           the sessions; its left edge is dragged to resize it. */}
       <div
         inert={!sidePanelOpen}
@@ -1302,27 +1266,6 @@ export function App() {
                 onTerminal={(entry) => newTerminal(terminalFolders?.places.find((p) => p.path === entry.path))}
               />
             )}
-            {sideView === "files" && (
-                    <FilesPanel
-                      // Another project: the tree starts over.
-                      key={cwd ?? ""}
-                      roots={treeRoots}
-                      listings={agent.dirListings}
-                      onList={agent.requestDir}
-                      files={agent.workFiles}
-                      repos={agent.repos}
-                      cwd={cwd}
-                      onOpen={openFile}
-                      shown={shownFile}
-                      onMention={(text) => setPromptInsert((prev) => ({ text, count: (prev?.count ?? 0) + 1 }))}
-                      onCreate={agent.createPath}
-                      onMove={agent.movePath}
-                      onRename={agent.renamePath}
-                      onPoll={agent.pollChanges}
-                      onTrash={agent.trashPath}
-                      opError={agent.pathOp?.error ? { n: agent.pathOp.n, message: agent.pathOp.error } : null}
-                    />
-                )}
             {sideView === "outline" && <OutlinePanel nav={outlineNav} />}
             {sideView === "subagent" && (
               <SubagentList subagents={subagentList} selected={links.selected} onOpen={openSubagent} />

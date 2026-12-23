@@ -145,7 +145,7 @@ export function TerminalMenu({
         <ComboboxInput
           className="border-transparent! ring-0!"
           showTrigger={false}
-          placeholder={open.length > 0 ? "Go to terminal or open one in…" : "Open terminal in…"}
+          placeholder="Open terminal in…"
           aria-label={open.length > 0 ? "Search terminals and folders" : "Search folders"}
         />
         <ComboboxEmpty className="absolute inset-x-0 top-11">{open.length > 0 ? "Nothing found." : "No folder found."}</ComboboxEmpty>

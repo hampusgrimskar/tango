@@ -11,6 +11,9 @@
    gradient, where states are white overlays. */
 @custom-variant ambient (&:is(html[class*="theme-tango-"] *));
 
+/* Light, Dark and their Rounded versions, not the other themes. */
+@custom-variant plain (&:where(:root:not(.themed, .darcula) *));
+
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', sans-serif;
@@ -48,6 +51,9 @@
     /* The Tango tokens below, as Tailwind colours: bg-tg-side, text-tg-text-faint, ... */
     --color-tg-bg: var(--tg-bg);
     --color-tg-panel: var(--tg-panel);
+    --color-tg-raised: var(--tg-raised);
+    --color-tg-code: var(--tg-code);
+    --color-tg-field: var(--tg-field);
     --color-tg-line: var(--tg-line);
     --color-tg-line-subtle: var(--tg-line-subtle);
     --color-tg-field-border: var(--tg-field-border);
@@ -161,6 +167,15 @@
     /* The prompt box while it has the focus: its border and the glow around it. */
     --tg-focus: var(--tg-accent);
     --tg-focus-ring: color-mix(in oklab, var(--tg-accent) 25%, transparent);
+
+    /* What is lifted off the background (the prompt box, questions), code blocks, and the search and
+       commit fields. Only Light and Dark set them apart. */
+    --tg-raised: var(--tg-bg);
+    --tg-raised-shadow: 0 0 #0000;
+    /* Cards in the chat: nothing outside the box, the chat clips each entry to it (content-visibility). */
+    --tg-card-shadow: 0 0 #0000;
+    --tg-code: var(--tg-bubble);
+    --tg-field: var(--tg-bg);
 
     /* The side panel's body: the main background, translucent in the glass themes. */
     --tg-side: var(--tg-bg);
@@ -318,14 +333,71 @@
     --tg-done-text: #1D63D8;
     --tg-graph-4: #6B7FA3;       /* accent-text is the same black or white as the first lane */
 }
+/* Light and Rounded Light. */
+:root:not(.dark, .themed) {
+    /* Every area is the same white, split by lines only. Nothing is brighter than white, so the
+       prompt box is lifted by a soft shadow, cards have a border, and fields are filled with a light grey. */
+    --tg-root: var(--tg-bg);
+    --tg-bar: var(--tg-bg);
+    --tg-raised: #FFFFFF;
+    --tg-raised-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 28px -12px rgba(0, 0, 0, 0.14);
+    --tg-code: #FAFAFA;
+    --tg-field: #F7F7F8;
+    --tg-line: #E7E7E9;
+    --tg-line-subtle: #EFEFF1;
+    --tg-field-border: #D9D9DC;
+    --tg-bubble: #F3F3F4;
+    --tg-pill: #EBEBED;
+    --tg-row-active: #ECECEE;
+    --tg-row-selected: #F2F2F3;
+    --tg-nav-hover: #F8F8F9;
+    --tg-side-hover: #F7F7F8;
+
+    --tg-text: #18181B;
+    --tg-text-2: #3B3B40;
+    --tg-text-muted: #62626A;
+    --tg-text-faint: #73737B;
+
+    --tg-focus: #A3A3AB;         /* black was the strongest line on the screen while typing */
+    --tg-focus-ring: transparent;
+}
+/* Dark and Rounded Dark. */
 .dark:not(.themed, .darcula) {
-    --tg-focus: #6A6A70;         /* white was the brightest line on the screen while typing */
+    /* Every area is the same black, split by lines only. What the user acts on (the prompt box,
+       questions, menus) is lifted off it by a fill and a lit top edge, not by a brighter outline. */
+    --tg-root: var(--tg-bg);
+    --tg-bar: var(--tg-bg);
+    --tg-raised: #0F0F11;
+    --tg-raised-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 12px 32px -12px rgba(0, 0, 0, 0.9);
+    --tg-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+    --tg-code: #0C0C0E;
+    --tg-field: #0F0F11;
+    --tg-line: #1F1F23;
+    --tg-line-subtle: #17171A;
+    --tg-field-border: #29292E;
+    --tg-bubble: #1B1B1F;
+    --tg-pill: #232328;
+    --tg-row-active: #1E1E22;
+    --tg-row-selected: #151518;
+    --tg-nav-hover: #0F0F11;
+    --tg-side-hover: #121214;
+
+    /* Four clear steps of text: titles and replies, list titles, details, hints. */
+    --tg-text: #EDEDF0;
+    --tg-text-2: #C4C4CA;
+    --tg-text-muted: #919199;
+    --tg-text-faint: #7C7C84;
+
+    --tg-focus: #55555C;         /* white was the brightest line on the screen while typing */
     --tg-focus-ring: transparent;
     --tg-done: #5B9DFF;
     --tg-done-text: #5B9DFF;
-    --tg-side: var(--tg-panel);  /* the side panel is part of the frame around the black chat */
     --tg-term-bg: #060607;
-    --popover: #161618;          /* a step above the frame */
+    --popover: #121214;
+}
+/* Ticked boxes in lists are a state, not an action: grey, so a list of files is not a column of white squares. */
+:root:not(.themed, .darcula) input:is([type="checkbox"], [type="radio"]) {
+    accent-color: var(--tg-text-muted);
 }
 
 /* Darcula (IntelliJ): grey editor #2B2B2B, panels #3C3F41, blue accent #4A88C7. Set together with

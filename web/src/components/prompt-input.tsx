@@ -262,7 +262,7 @@ export function PromptInput({
         // The outline has its own colour while the box has the focus (--tg-focus).
         className={cn(
           // Slightly see-through: the conversation scrolls on under it (App.tsx).
-          "bg-background/80 backdrop-blur-sm",
+          "bg-background/80 backdrop-blur-sm plain:rounded-xl plain:bg-tg-raised/90 plain:shadow-[var(--tg-raised-shadow)] plain:backdrop-blur-md",
           "has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-tg-focus has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-tg-focus-ring",
           dragging && "border-tg-accent ring-3 ring-tg-accent/25"
         )}

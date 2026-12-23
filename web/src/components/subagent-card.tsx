@@ -133,9 +133,9 @@ export function SubagentCard({ subagent, selected, onOpen, onAnswerPermission }:
       role="group"
       aria-label={`Subagent: ${title}`}
       className={cn(
-        "rounded-lg border",
+        "rounded-lg border plain:bg-tg-raised",
         selected && "border-ring",
-        subagentWaiting(subagent) && "border-tg-attention"
+        subagentWaiting(subagent) && "border-tg-attention plain:border-tg-attention/50"
       )}
     >
       <button

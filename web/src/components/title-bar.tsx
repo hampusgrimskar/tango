@@ -83,15 +83,17 @@ export function TitleBarEnd({
   return (
     <div
       ref={ref}
+      // The Rounded themes: the row lies on a rounded box, the side panel's or (closed) the chat's.
+      // Its buttons are smaller and moved in, with the same gap to the box's top and right edge.
       style={{ right: `calc(${WINDOW_BUTTONS} + 6px)` }}
-      className="absolute top-0 z-30 flex h-10 items-center [-webkit-app-region:no-drag]"
+      className="absolute top-0 z-30 flex h-10 items-center [-webkit-app-region:no-drag] islands:top-0.5 islands:mr-[5px]"
     >
       {children}
       <span aria-hidden className="mx-1.5 h-4 w-px bg-border" />
       <Button
         variant="ghost"
         size="icon-sm"
-        className="text-tg-text-muted hover:bg-tg-nav-hover hover:text-foreground aria-expanded:bg-tg-row-active aria-expanded:text-tg-accent"
+        className="text-tg-text-muted hover:bg-tg-nav-hover hover:text-foreground aria-expanded:bg-tg-row-active aria-expanded:text-tg-accent islands:size-6"
         aria-label={terminal.open ? "Hide the terminal" : "Show a terminal"}
         aria-expanded={terminal.open}
         title={`${terminal.open ? "Hide the terminal" : "Show a terminal"}${key ? ` (${formatBinding(key)})` : ""}`}
@@ -112,7 +114,7 @@ export function HeaderRow({ start, end, className, children }: { start: boolean;
   return (
     <div
       style={{ paddingLeft: start ? START_WIDTH : 0, paddingRight: end ? `max(0px, ${TITLE_BAR_END_WIDTH} - var(--tg-side-width, 0px))` : 0 }}
-      className="h-10 shrink-0 transition-[padding] duration-200 ease-out motion-reduce:transition-none islands:h-7"
+      className="h-10 shrink-0 transition-[padding] duration-200 ease-out motion-reduce:transition-none islands:h-[30px]"
     >
       <div className={cn("@container flex h-full min-w-0 items-center gap-2 px-3 select-none [-webkit-app-region:drag]", className)}>
         {children}

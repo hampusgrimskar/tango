@@ -63,7 +63,7 @@ export function AppSettings(props: AppSettingsProps) {
       <Button
         variant="ghost"
         size="icon-sm"
-        className="group hover:bg-sidebar-accent"
+        className="group hover:bg-sidebar-accent plain:text-muted-foreground plain:hover:text-foreground"
         aria-label="Settings"
         title="Settings"
         aria-haspopup="dialog"

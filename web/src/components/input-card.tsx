@@ -42,7 +42,7 @@ export function InputCard({ request, onAnswer, answer }: InputCardProps) {
   }
 
   return (
-    <div role="group" aria-label="Question from the agent" className="flex flex-col gap-2 rounded-lg border p-3">
+    <div role="group" aria-label="Question from the agent" className="flex flex-col gap-2 rounded-lg border p-3 plain:rounded-xl plain:border-tg-line plain:bg-tg-raised plain:shadow-[var(--tg-card-shadow)]">
       <div className="flex items-start gap-2 font-medium">
         <PencilLineIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
         <span id={label}>{request.question}</span>

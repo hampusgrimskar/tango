@@ -48,7 +48,7 @@ function fenceLanguage(node: ExtraProps["node"]) {
 
 const CodeBlock = styled(
   "pre",
-  "overflow-x-auto rounded-lg bg-muted p-3 font-mono text-(length:--code-size) leading-relaxed [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-(length:--code-size)"
+  "overflow-x-auto rounded-lg bg-tg-code p-3 font-mono plain:border plain:border-tg-line-subtle text-(length:--code-size) leading-relaxed [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-(length:--code-size)"
 )
 
 /** ```mermaid and ```html blocks are rendered (see rich-blocks.tsx); others stay code. */
@@ -137,9 +137,9 @@ const components: Components = {
     if (typeof src === "string" && src && isLocalPath(src)) return <LocalImage path={src} alt={alt} />
     return <img src={src} alt={alt} className="max-h-96 max-w-full rounded-md border" {...props} />
   },
-  table: styled("table", "w-full border-collapse text-left"),
-  th: styled("th", "border px-2 py-1 font-medium"),
-  td: styled("td", "border px-2 py-1 align-top"),
+  table: styled("table", "w-full border-collapse text-left plain:tabular-nums"),
+  th: styled("th", "border px-2 py-1 font-medium plain:border-x-0 plain:border-t-0 plain:py-1.5 plain:pr-6 plain:pl-0 plain:text-muted-foreground"),
+  td: styled("td", "border px-2 py-1 align-top plain:border-x-0 plain:border-t-0 plain:border-tg-line-subtle plain:py-1.5 plain:pr-6 plain:pl-0"),
 }
 
 /**
@@ -148,7 +148,7 @@ const components: Components = {
  */
 export const Markdown = memo(function Markdown({ text, images }: { text: string; images?: boolean }) {
   return (
-    <div className="flex min-w-0 flex-col gap-3 break-words [&_.task-list-item_input]:mr-1.5 [&_.task-list-item_input]:align-middle [&_table]:block [&_table]:overflow-x-auto [&_ul.contains-task-list]:list-none [&_ul.contains-task-list]:pl-0">
+    <div className="flex min-w-0 flex-col gap-3 break-words [&_.task-list-item_input]:mr-1.5 [&_.task-list-item_input]:align-middle [&_table]:block [&_table]:overflow-x-auto plain:[&_tbody_tr:last-child_td]:border-b-0 [&_ul.contains-task-list]:list-none [&_ul.contains-task-list]:pl-0">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {text}
       </ReactMarkdown>

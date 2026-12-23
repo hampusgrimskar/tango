@@ -45,12 +45,12 @@ function GitSection({
 }) {
   return (
     <section aria-label={name} className={cn("flex min-h-0 flex-col", className)}>
-      <h3 className="flex h-7 shrink-0 items-center gap-1 border-b border-tg-line-subtle pr-2 pl-1 text-xs font-medium text-muted-foreground">
+      <h3 className="flex h-7 shrink-0 items-center gap-1 border-b border-tg-line-subtle plain:h-8 plain:border-b-0 pr-2 pl-1 text-xs font-medium text-muted-foreground">
         <button
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className="flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left uppercase tracking-wide outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left uppercase tracking-wide outline-none plain:tracking-normal plain:normal-case hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <ChevronRightIcon
             aria-hidden
@@ -356,7 +356,7 @@ export function ChangesPanel({
               submit()
             }
           }}
-          className="max-h-32 min-h-14 resize-none text-sm"
+          className="max-h-32 min-h-14 resize-none text-sm plain:border-tg-line plain:bg-tg-field plain:focus-visible:border-tg-focus plain:focus-visible:ring-0"
         />
         {writeState === "missing" && (
           <p className="text-xs text-muted-foreground">The agent's reply had no commit message block. Copy it from the chat.</p>

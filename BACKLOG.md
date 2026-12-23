@@ -13,7 +13,9 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-None.
+**Light and Dark theme polish** (user, 2026-12-23)
+- Done so far: Light, Dark and their Rounded versions restyled (`index.css`, the `plain:` variant in the components); checked in the browser with a fake agent; the other 19 themes are unchanged. Not checked: Electron.
+- Next step: the user reviews the look, then commit and open a PR.
 
 ## Next up
 
@@ -55,7 +57,7 @@ Record decisions here so they are not re-discussed. Include the reason.
 - **No fetch, pull and push buttons in the Git view** (user, 2026-12-22): never used. The server still answers `fetch`, `pull` and `push` (tested, unused by the UI). The ↑ / ↓ counts went with them.
 - **No tabs** (user, 2026-12-22): the tab bar took 40 px and the user only used tabs for a terminal or a diff. A diff opens in place of the chat, with a button for side by side (user); one viewer at a time, no split panes and no kept files (user agreed); the terminal is a drawer at the bottom; the title bar has no colour or line of its own (user). Supersedes "Tabs above the chat and the right pane" and "Tabs belong to their session" (views are still kept per session).
 
-- **Light is white and black, Dark is near-black with white accents** (user, 2026-12-22): replaces the petrol teal accent in Light, Dark and their Rounded versions. Heaven, Abyss and Deep Space stay as they are for now (user). In Dark the chat is the darkest area (#060607) and the sidebar, title bar, status bar and side panel are #0E0E10 (user chose the subtler step over #141416). Hues are left for statuses (amber, red, green, blue) and logos. In the sessions list "Done" is blue (`--tg-done`; the other themes use their accent) and waiting stays amber (user, 2026-12-22).
+- **Light is white and black, Dark is near-black with white accents** (user, 2026-12-22): replaces the petrol teal accent in Light, Dark and their Rounded versions. Heaven, Abyss and Deep Space stay as they are for now (user). In Light, Dark and their Rounded versions every area has one colour (white, #060607), split by lines (user, 2026-12-23; the frame was a step greyer); the prompt box is lifted by a shadow in Light and a fill in Dark (`--tg-raised`). Hues are left for statuses (amber, red, green, blue) and logos. In the sessions list "Done" is blue (`--tg-done`; the other themes use their accent) and waiting stays amber (user, 2026-12-22).
 - **System, the default theme, is Rounded Light and Rounded Dark** (user, 2026-12-22): it was Tango Heaven and Tango Abyss, which stay in the list. A stored theme is not changed.
 - **The logo is not a spinner** (user, 2026-12-22): every wait uses the plain `Spinner`. Replaces "Brand spinner only for agent work".
 - **Logo is Embrace, vermilion, white app icon** (user, 2026-12-22): replaces the teal and amber arcs. The dock and favicon attention dot stays amber.

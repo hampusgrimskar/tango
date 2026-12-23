@@ -73,7 +73,7 @@ function ChatEntryView({
       // An answer picked in a choices card shows on the card (AgentReply), not as a message.
       if (entry.choice) return null
       return (
-        <div data-turn={anchor ? "" : undefined} className="self-end max-w-[80%] rounded-lg bg-muted px-3 py-2">
+        <div data-turn={anchor ? "" : undefined} className="self-end max-w-[80%] rounded-lg bg-muted px-3 py-2 plain:rounded-xl plain:px-3.5">
           {entry.images && (
             <div className="my-1 flex flex-wrap gap-2">
               {entry.images.map((image, i) => (

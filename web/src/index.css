@@ -70,6 +70,7 @@
     --color-tg-focus: var(--tg-focus);
     --color-tg-focus-ring: var(--tg-focus-ring);
     --color-tg-done-text: var(--tg-done-text);
+    --color-tg-link: var(--tg-link);
     --color-tg-diff-add: var(--tg-diff-add);
     --color-tg-diff-del: var(--tg-diff-del);
     --color-tg-diff-add-bg: var(--tg-diff-add-bg);
@@ -154,6 +155,8 @@
        except in Light and Dark, where black or white would look like the title (below). */
     --tg-done: var(--tg-accent);
     --tg-done-text: var(--tg-accent-text);
+    /* A file or folder named in a reply (a link that opens it): blue in Light and Dark like Done, the accent elsewhere. */
+    --tg-link: var(--tg-done-text);
 
     /* The prompt box while it has the focus: its border and the glow around it. */
     --tg-focus: var(--tg-accent);

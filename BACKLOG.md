@@ -19,18 +19,12 @@ None.
 
 Ordered by priority. Pick from the top unless the user says otherwise.
 
-1. **Replace the Files tab with bookmarks** (user, 2026-12-23; see Decisions). Subtasks, in order:
-   1. **Bookmarks tab**: agents bookmark files and folders, shown in a side panel tab to the left of
-      Project, so a spec, plan or image being worked on is one click away. A bookmark belongs to the
-      conversation. The agent ends its reply with a hidden `bookmarks` block, asked for in a two or
-      three line prompt note: only what the user will want to reopen, never source files just because
-      they were edited. The server drops paths that do not exist. The user can add and remove
-      bookmarks too, and the agent does not re-add a removed one. The tab is hidden when empty. A
-      folder is a plain list to expand and open files from: no drag, rename or change marks.
-   2. **Open any file without the Files tab**: search files by name in the search palette, and make
-      file paths in the chat clickable, with a bookmark button in the viewer. Today the Files tab is
-      the only way into the file editor.
-   3. **Delete the Files tab** as soon as the first two are in. The file editor stays.
+1. **Replace the Files tab with bookmarks** (user, 2026-12-23; see Decisions; the Bookmarks tab is
+   in, PR #158). Subtasks, in order:
+   1. **Search files by name** in the search palette, to open any file in the viewer (step 2 of
+      opening files without the Files tab; links in replies and the viewer's bookmark button are in,
+      PR #158). Today the Files tab is the only other way into the file editor.
+   2. **Delete the Files tab** once search by name is in. The file editor stays.
 2. **Speech to text** in the prompt box (user, 2026-12-20). Not decided: the browser's speech
    recognition, the system's (macOS dictation), or a local model.
 3. **Debugging API and skill** (user, 2026-12-20): an API in Tango for debugging code (for example
@@ -43,16 +37,20 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-23: Bookmarks tab (user; PR #158). The agent ends a reply with a ```bookmarks block (`server/prompts/bookmarks-note.md`, `server/src/reply-bookmarks.ts`); at turn end the server keeps the paths that exist in the project and that the user did not remove (`StoredSession.bookmarks`, `unbookmarked`, `newBookmarks`; copied on fork). Messages: `add_bookmark`, `remove_bookmark`, `open_path` (answered by "path_opened"), `seen_bookmarks`, and "bookmarks"; `get_file`, `write_file` and `list_dir` take bookmarks and what is in a bookmarked folder. Web: `bookmarks-panel.tsx` (left of Project, hidden when empty, count, amber dot for unseen agent bookmarks, folders expand), a "Bookmarked ..." line under the reply (`BookmarkedLine` in `chat-entry.tsx`). `behaviour.md` tells agents to link files the user may open as Markdown links with the absolute path; a click opens the file, bookmarks it and shows the tab (`Link` in `markdown.tsx`, `lib/path-links.ts`); inline code stays code. New token `--tg-link`. The file viewer has a bookmark toggle (`--tg-star`). A viewer's buttons, split view and close are on its second row (`ViewerBar`); split view makes room by closing the sessions list, then the side panel. Checked in the browser with the fake agent (`.agent/bookmarks-ui.mjs`, throwaway `HOME`), light and dark. Not checked: Electron, a real agent, the subagent viewer, a read-only file's bar.
 - 2026-12-23: Cmd+J opens the terminal menu (user, to try out and revisit if it does not suit; PR #157). With the drawer hidden, Cmd+J and the title bar's terminal button open the menu (`toggleTerminals` in `App.tsx`); with it shown, they hide it. The menu (`terminal-menu.tsx`) lists the open terminals first, the last shown one highlighted, then "New terminal" with the folders that have no terminal; search filters both. With one terminal and no folder without one, the terminal shows at once. Cmd+Shift+J ("Go to terminal") is gone. Checked in the browser with a throwaway `HOME` and a test project. Not checked: Electron.
 - 2026-12-23: Side panel icons always in the top right, terminals named after their folder (user; PR #155). The side panel's views are icons in the top right corner (`TitleBarEnd`, `SideViewButtons`), followed by the terminal toggle; the side panel toggle and the archive button in the top row are gone. A terminal's tab shows its folder or repository and its worktree's branch. One menu with a search field (`terminal-menu.tsx`, `lib/terminal-places.ts`, `lib/fuzzy.ts`) asks where a terminal starts: for a session's first one, for "+", and for Cmd/Ctrl+Shift+J ("Go to terminal"), which shows a folder's terminal if it has one. The server sends the folder list ahead. `npm run typecheck` now checks the web files (it checked none). Checked in the browser with a fake agent. Not checked: Electron.
 - 2026-12-22: Project tab in the side panel (user; PR #153). `project-panel.tsx` lists the project's root, linked folders and the repositories under them, with branch and worktree; add, unlink, open in terminal. The server's message is "project_folders". Not checked: Electron, a session in Tango's worktrees.
 - 2026-12-22: Tabs replaced by a viewer and a terminal drawer (user; PR #150; Decisions: "No tabs"). `lib/tabs.ts`, `tab-bar.tsx` and `right-bar.tsx` are gone. What a session shows is in `lib/views.ts` (one viewer, its terminals, kept per session). The viewer (diff, file or subagent) takes the chat's place, or sits beside it ("Side by side", remembered in `tango.viewerBeside`; needs 560 px, else it covers the chat); its top row is `viewer-header.tsx`. Terminals: `terminal-drawer.tsx` under the chat. No title bar of its own: every column starts with a 40 px row (`HeaderRow` in `title-bar.tsx`), the logo and the toggles lie over it. Previous / next tab keys are gone; Cmd/Ctrl+W ("Close view") closes the terminal you are in, else the viewer; Esc closes the viewer. The counts sit beside the side panel icons. Fetch, pull and push are gone from the Git view. The resize lines show no bar on hover, only on keyboard focus (user). Checked in web mode with a scripted run against the fake agent (`HOME` set to a throwaway folder, so `~/.tango` stays untouched): diff in place and side by side, draft and scroll position kept, another file replaces the first, resizing, terminals (hide, show, two at once, shell kept), Esc and Cmd+W, a file, a subagent, rename, the amber dot when the agent waits, a 1000 px window; dark, light, both Rounded themes and Deep Space; no console errors. Electron on macOS: layout, resizing, Esc. Typecheck, lint and web build pass. Not checked: dragging the window by the top row, Electron on Windows and Linux (the window buttons' colours), a real agent. The user saw the amber dot work in the app.
-- 2026-12-22: New logo "Embrace", black and white themes (user; PR #149). Logo: two interlocked t's in vermilion and ink with a white app icon, in `web/src/components/logo.tsx`, the favicons, web and desktop icons and the README header; `scripts/brand-icons.mjs` builds all icons from `brand/kit-embrace/`; tokens `--tg-brand-vermilion`, `--tg-brand-ink`, `--tg-brand-tile`. `tango-spinner.tsx` is gone, "Thinking…" and "Opening…" use the plain `Spinner`. Light and Dark (and Rounded) have new colours in `web/src/index.css`; what the other themes must not inherit sits in the `:not(.themed, .darcula)` blocks there. New tokens `--tg-done` (blue in Light and Dark) and `--tg-focus` (the prompt box border, grey in Dark). System is Rounded Light and Rounded Dark. The desktop app passes its theme to `nativeTheme.themeSource` (`set-appearance`), because macOS in light mode drew a bright line along the top of a dark window. Checked: build, lint, typecheck, the other 18 themes' existing tokens unchanged (compared in Chromium), start screen and side panel in the browser, start screen in Electron, a first launch without a stored theme. Not checked: the window edge and the dock icon by eye, an open conversation with the final Dark colours, Windows and Linux.
 
 ## Decisions
 
 Record decisions here so they are not re-discussed. Include the reason.
 
+- **A viewer's buttons are on its second row** (user, 2026-12-23): in the top row, split view,
+  close and the view's own buttons sat beside the app's side panel icons and read as app
+  navigation. The top row has the title only; `ViewerBar` has the view's buttons, split view and
+  close.
 - **Bookmarks replace the Files tab** (user, 2026-12-23): a good file tree takes much work and gets
   little use in an agent-first app. Git covers code; bookmarks cover the few files that matter
   outside it. No more work goes into the Files tab. It is deleted, not hidden, once bookmarks and

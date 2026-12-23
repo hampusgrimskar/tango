@@ -11,6 +11,7 @@ import { ChangesPanel } from "@/components/changes-panel"
 import { DiffTab } from "@/components/diff-tab"
 import { FileTab } from "@/components/file-tab"
 import { FolderContext } from "@/components/image-thumb"
+import { BookmarksContext, PathLinkContext } from "@/lib/path-links"
 import { AutoApproveContext } from "@/lib/auto-approve"
 import { ProjectPicker } from "@/components/project-picker"
 import { ForkButton } from "@/components/fork-button"
@@ -25,6 +26,7 @@ import { PromptInput } from "@/components/prompt-input"
 import { RepoChip, RepoSelect } from "@/components/repo-chip"
 import { FilesPanel, type TreeRoot } from "@/components/files-panel"
 import { ProjectPanel } from "@/components/project-panel"
+import { BookmarksPanel } from "@/components/bookmarks-panel"
 import { SidePanel, SideViewButtons, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
 import { ResizeHandle, SplitHandle, useStoredSplit } from "@/components/resize-handle"
 import { NO_VIEWS, addTerminal, removeTerminal, startTerminals, viewerKey, type DiffSource, type ViewState, type Viewer } from "@/lib/views"
@@ -72,7 +74,7 @@ const MIN_COLUMN = 280
 /** Where the side panel's state (open, view) and width are kept for the window. */
 const SIDE_PANEL_KEY = "tango.sidePanel"
 const SIDE_WIDTH_KEY = "tango.sidePanelWidth"
-const SIDE_VIEWS: SideView[] = ["git", "files", "project", "outline", "subagent"]
+const SIDE_VIEWS: SideView[] = ["git", "files", "bookmarks", "project", "outline", "subagent"]
 
 function readSidePanel(): { open: boolean; view: SideView } {
   try {
@@ -329,10 +331,6 @@ export function App() {
   }, [])
   const beside = viewer !== null && besideWanted && roomForBoth
   const covered = viewer !== null && !beside
-  const toggleBeside = () => {
-    localStorage.setItem(BESIDE_KEY, String(!besideWanted))
-    setBesideWanted(!besideWanted)
-  }
   const [chatShare, setChatShare, storeChatShare] = useStoredSplit(CHAT_SHARE_KEY, 0.45, 0.2, 0.8)
   const [terminalSplit, setTerminalSplit, storeTerminalSplit] = useStoredSplit(TERMINAL_SPLIT_KEY, 0.65, 0.2, 0.85)
   /** The chat's share when the line is at `clientX`: both columns keep MIN_COLUMN. */
@@ -433,6 +431,8 @@ export function App() {
   // The views it offers now: Git with a repository, Files with files, Outline with prompts,
   // Subagents with subagents.
   const subagentsWorking = subagentList.filter(isSubagentActive).length
+  // Bookmarks the agent added since the user last saw the Bookmarks tab: a dot on its icon.
+  const newBookmarks = agent.bookmarks.filter((b) => b.new).length
   const sideViews: SideViewInfo[] = [
     // First: it comes and goes, and the icons are aligned right, so the others stay in place.
     ...(subagentList.length > 0
@@ -443,6 +443,9 @@ export function App() {
       : []),
     ...(cwd !== null
       ? [{ id: "files" as const, hint: filesWritten > 0 ? `The project's files · ${filesWritten} written by the agent` : "The project's files", badge: filesWritten }]
+      : []),
+    ...(agent.bookmarks.length > 0
+      ? [{ id: "bookmarks" as const, hint: newBookmarks > 0 ? `${newBookmarks} new from the agent` : "Files and folders to open again", badge: agent.bookmarks.length, dot: newBookmarks > 0 }]
       : []),
     ...(cwd !== null ? [{ id: "project" as const, hint: "The project's folders and repositories" }] : []),
     ...(hasPrompts ? [{ id: "outline" as const, hint: "The prompts of this conversation (Alt+↑ / ↓)" }] : []),
@@ -464,6 +467,44 @@ export function App() {
     if (panel === "terminal") return toggleTerminals()
     if (sidePanelOpen && sideView === panel) return setSidePanel((p) => ({ ...p, open: false }))
     openSideView(panel)
+  }
+  // A path clicked in a reply: it is a bookmark now, and the Bookmarks tab shows; a file opens in
+  // the viewer too.
+  useEffect(() =>
+    agent.onPathOpened((result) => {
+      if (result.error || !result.resolved) {
+        setToast({ id: ++toastCount.current, text: result.error ?? `Could not open ${result.path}` })
+        return
+      }
+      setSidePanel({ open: true, view: "bookmarks" })
+      if (!result.dir) openFile(result.resolved)
+    })
+  )
+  // The Bookmarks tab on screen: its new bookmarks are seen (also those that come while it is).
+  const { seenBookmarks } = agent
+  const bookmarksShown = sidePanelOpen && sideView === "bookmarks"
+  useEffect(() => {
+    if (bookmarksShown && newBookmarks > 0) seenBookmarks()
+  }, [bookmarksShown, newBookmarks, seenBookmarks])
+  // Side by side with the chat, or in its place. Without room for both, side by side makes room:
+  // the sessions list closes, and the side panel too if that was not enough (once the list has slid
+  // away).
+  const roomTimer = useRef(0)
+  useEffect(() => () => clearTimeout(roomTimer.current), [])
+  const toggleBeside = () => {
+    const next = !beside
+    localStorage.setItem(BESIDE_KEY, String(next))
+    setBesideWanted(next)
+    if (!next || roomForBoth) return
+    const enough = () => (contentAreaRef.current?.clientWidth ?? 0) >= 2 * MIN_COLUMN
+    const closePanel = () => {
+      if (!enough()) setSidePanel((p) => ({ ...p, open: false }))
+    }
+    clearTimeout(roomTimer.current)
+    if (sidebarOpen) {
+      setSidebarOpen(false)
+      roomTimer.current = window.setTimeout(closePanel, reducedMotion.matches ? 0 : 250)
+    } else closePanel()
   }
   // The keys of the actions (lib/keybinds.ts, set in the settings) work everywhere, also in the
   // prompt box and the terminal: caught before they reach them. A panel that cannot open now (no
@@ -804,7 +845,7 @@ export function App() {
     start: !sidebarOpen && !beside,
     end: true,
     beside,
-    onBeside: roomForBoth ? toggleBeside : undefined,
+    onBeside: toggleBeside,
     onClose: () => setViewer(null),
     waiting: waitingForAnswer,
   }
@@ -916,6 +957,8 @@ export function App() {
               </div>
             )}
 
+            <PathLinkContext value={agent.openPath}>
+            <BookmarksContext value={agent.bookmarks}>
             <main
               ref={conversationRef}
               onScroll={(event) => {
@@ -1035,6 +1078,8 @@ export function App() {
                 </Button>
               </div>
             </main>
+            </BookmarksContext>
+            </PathLinkContext>
 
             <div
               ref={promptRef}
@@ -1117,6 +1162,8 @@ export function App() {
                     saved={agent.fileSaves[viewer.path]}
                     onRequest={agent.requestFile}
                     onSave={agent.saveFile}
+                    bookmarked={agent.bookmarks.some((b) => b.path === viewer.path)}
+                    onBookmark={(bookmarked) => agent.setBookmarked(viewer.path, bookmarked)}
                   />
                 )}
                 {viewer.kind === "diff" && diffView(viewer.diff)}
@@ -1230,6 +1277,16 @@ export function App() {
               ) : (
                 <p className="p-3 text-xs text-muted-foreground">No git repository in this folder.</p>
               ))}
+            {sideView === "bookmarks" && (
+              <BookmarksPanel
+                bookmarks={agent.bookmarks}
+                listings={agent.dirListings}
+                onList={agent.requestDir}
+                onOpen={openFile}
+                shown={shownFile}
+                onRemove={(path) => agent.setBookmarked(path, false)}
+              />
+            )}
             {sideView === "project" && (
               <ProjectPanel
                 project={project}

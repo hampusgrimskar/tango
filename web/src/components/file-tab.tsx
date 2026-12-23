@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react"
+import { BookmarkIcon } from "lucide-react"
 
 import { FileEditor } from "@/components/file-editor"
 import { HighlightedCode } from "@/components/highlighted-code"
+import { Button } from "@/components/ui/button"
 import { ViewerHeader, ViewerPath } from "@/components/viewer-header"
 import { Markdown } from "@/components/markdown"
 import type { FileContentInfo, FileSaveResult } from "@/lib/agent"
@@ -20,6 +22,8 @@ export function FileTab({
   saved,
   onRequest,
   onSave,
+  bookmarked,
+  onBookmark,
 }: {
   /** Absolute. */
   path: string
@@ -30,6 +34,10 @@ export function FileTab({
   saved: FileSaveResult | undefined
   onRequest: (path: string) => void
   onSave: (path: string, text: string, baseMtime: number | null, force?: boolean) => void
+  /** It is a bookmark of the conversation. */
+  bookmarked: boolean
+  /** Bookmarks it (true) or removes its bookmark. */
+  onBookmark: (bookmarked: boolean) => void
 }) {
   useEffect(() => {
     if (exists && !content) onRequest(path)
@@ -48,14 +56,28 @@ export function FileTab({
   const editable = exists && shown !== undefined && !shown.error && !shown.binary && !shown.truncated
   const markdown = /\.(md|markdown|mdx)$/i.test(path)
   const language = languageForPath(path)
+  // The file's own button: on its bar, after Preview, not in the viewer's top row.
+  const bookmark = exists && (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label="Bookmark"
+      aria-pressed={bookmarked}
+      title={bookmarked ? "Remove bookmark" : "Bookmark this file"}
+      onClick={() => onBookmark(!bookmarked)}
+      className="aria-pressed:text-foreground"
+    >
+      <BookmarkIcon aria-hidden className={bookmarked ? "size-3.5 fill-tg-star text-tg-star" : "size-3.5"} />
+    </Button>
+  )
   return (
     <section aria-label={`File ${path}`} className="flex h-full min-w-0 flex-col">
-      <ViewerHeader>
+      <ViewerHeader tools={editable ? undefined : bookmark} bar={!editable}>
         <ViewerPath path={path} />
       </ViewerHeader>
       {editable ? (
         <div className="min-h-0 flex-1">
-          <FileEditor path={path} content={shown} saved={saved} onSave={onSave} />
+          <FileEditor path={path} content={shown} saved={saved} onSave={onSave} tools={bookmark} />
         </div>
       ) : (
       <div className="min-h-0 flex-1 overflow-auto">

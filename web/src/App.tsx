@@ -831,7 +831,7 @@ export function App() {
     <div
       // Read by the top row beside the side panel (HeaderRow in components/title-bar.tsx).
       style={{ "--tg-side-width": sidePanelOpen ? `${sidePanelWidth}px` : "0px" } as CSSProperties}
-      className="flex min-h-0 flex-1 islands:gap-1.5 islands:p-1.5 islands:pb-0"
+      className="flex min-h-0 flex-1 islands:gap-1.5 islands:px-1.5"
     >
       {/* The sessions (the logo and their toggle lie over the top, TitleBarStart). Slides in and out: the width (and the gap,
           via the margin) animate to 0 while the list slides left; closed, it is inert. */}
@@ -846,7 +846,7 @@ export function App() {
       >
         <div
           className={cn(
-            "flex h-full w-68 flex-col gap-2 pt-11 pb-3 pl-4 islands:w-64 islands:pt-9 islands:pb-2 islands:pl-2 transition-transform duration-200 ease-out motion-reduce:transition-none",
+            "flex h-full w-68 flex-col gap-2 pt-11 pb-3 pl-4 islands:w-64 islands:pt-10 islands:pb-2 islands:pl-2 transition-transform duration-200 ease-out motion-reduce:transition-none",
             !sidebarOpen && "-translate-x-full"
           )}
         >
@@ -888,8 +888,14 @@ export function App() {
           </div>
         </div>
       </div>
-      {/* The chat and the viewer, with the terminals below. */}
-      <div ref={mainColumnRef} className="flex min-w-0 flex-1 flex-col bg-background islands:overflow-hidden islands:rounded-xl islands:border">
+      {/* The chat and the viewer, with the terminals below. The Rounded themes: a rounded box that starts under the
+          top row, which is part of this column. So the box is drawn: its fill behind the content (`before:`), its
+          border over it (`after:`), with a 5 px edge in the window's colour that covers the content's square corners. */}
+      <div ref={mainColumnRef} className={cn(
+          "flex min-w-0 flex-1 flex-col bg-background islands:relative islands:isolate islands:overflow-hidden islands:bg-transparent",
+          "islands:before:absolute islands:before:inset-x-0 islands:before:top-10 islands:before:bottom-0 islands:before:rounded-xl islands:before:-z-10 islands:before:bg-background",
+          "islands:after:absolute islands:after:inset-x-0 islands:after:top-10 islands:after:bottom-0 islands:after:rounded-xl islands:after:pointer-events-none islands:after:z-30 islands:after:border islands:after:border-border islands:after:shadow-[0_0_0_5px_var(--tg-root)]"
+        )}>
         <div ref={contentAreaRef} style={{ flexGrow: views.drawer ? terminalSplit : 1 }} className="relative min-h-0 shrink basis-0">
           {/* The chat: scrolls anywhere in its column, the scrollbar at its edge; its content and
               the prompt stay a centred column. min-w-0: may shrink below its widest line. */}
@@ -1115,7 +1121,7 @@ export function App() {
                 ref={viewerRef}
                 key={viewerKey(viewer)}
                 style={{ left: beside ? chatWidth : 0 }}
-                className={cn("absolute inset-y-0 right-0", beside && "border-l border-tg-line")}
+                className={cn("absolute inset-y-0 right-0", beside && "border-l border-tg-line islands:border-l-0 islands:before:absolute islands:before:top-10 islands:before:bottom-0 islands:before:left-0 islands:before:w-px islands:before:bg-tg-line")}
               >
                 {viewer.kind === "subagent" && (
                   <SubagentPanel

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react"
 import { PanelLeftIcon, SquareTerminalIcon } from "lucide-react"
 
 import { LogoMark } from "@/components/logo"
@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils"
  * The top row of the window has no bar of its own: each column (sessions, chat, viewer, side
  * panel) reaches the top in its own colour and starts with a 40 px row. The logo and the sessions
  * toggle lie over its left end (`TitleBarStart`), the side panel's views and the terminal toggle over its
- * right end (`TitleBarEnd`); the column under them keeps that room free (`HeaderRow`). In the
+ * right end (`TitleBarEnd`); the column under them keeps that room free (`HeaderRow`). In the Rounded
+ * themes the row lies on the window itself and the rounded boxes start under it. In the
  * desktop app the row is the window's title bar: its empty parts move the window, macOS draws its
  * traffic lights at the left, Windows and Linux their buttons at the right.
  *
@@ -30,8 +31,11 @@ export const TITLE_BAR_END_WIDTH = `calc(${WINDOW_BUTTONS} + var(--tg-title-end,
 
 /** The logo and the sessions toggle. */
 export function TitleBarStart({ sidebarOpen, onToggleSidebar }: { sidebarOpen: boolean; onToggleSidebar: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useTrafficLightsCentre(ref)
   return (
     <div
+      ref={ref}
       style={{ paddingLeft: trafficLights ? 88 : 16 }}
       className={cn(
         "absolute top-0 left-0 z-30 flex h-10 items-center gap-2 select-none [-webkit-app-region:drag]",
@@ -40,7 +44,8 @@ export function TitleBarStart({ sidebarOpen, onToggleSidebar }: { sidebarOpen: b
       )}
     >
       <LogoMark className="size-[18px] shrink-0" />
-      <span className="text-[13px] leading-none font-semibold text-tg-text-2">tango</span>
+      {/* The title's line height (HeaderRow): zoomed, both texts are then rounded to the same pixel. */}
+      <span className="text-[13px] leading-5 font-semibold text-tg-text-2">tango</span>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -83,17 +88,15 @@ export function TitleBarEnd({
   return (
     <div
       ref={ref}
-      // The Rounded themes: the row lies on a rounded box, the side panel's or (closed) the chat's.
-      // Its buttons are smaller and moved in, with the same gap to the box's top and right edge.
       style={{ right: `calc(${WINDOW_BUTTONS} + 6px)` }}
-      className="absolute top-0 z-30 flex h-10 items-center [-webkit-app-region:no-drag] islands:top-0.5 islands:mr-[5px]"
+      className="absolute top-0 z-30 flex h-10 items-center [-webkit-app-region:no-drag]"
     >
       {children}
       <span aria-hidden className="mx-1.5 h-4 w-px bg-border" />
       <Button
         variant="ghost"
         size="icon-sm"
-        className="text-tg-text-muted hover:bg-tg-nav-hover hover:text-foreground aria-expanded:bg-tg-row-active aria-expanded:text-tg-accent islands:size-6"
+        className="text-tg-text-muted hover:bg-tg-nav-hover hover:text-foreground aria-expanded:bg-tg-row-active aria-expanded:text-tg-accent"
         aria-label={terminal.open ? "Hide the terminal" : "Show a terminal"}
         aria-expanded={terminal.open}
         title={`${terminal.open ? "Hide the terminal" : "Show a terminal"}${key ? ` (${formatBinding(key)})` : ""}`}
@@ -114,13 +117,32 @@ export function HeaderRow({ start, end, className, children }: { start: boolean;
   return (
     <div
       style={{ paddingLeft: start ? START_WIDTH : 0, paddingRight: end ? `max(0px, ${TITLE_BAR_END_WIDTH} - var(--tg-side-width, 0px))` : 0 }}
-      className="h-10 shrink-0 transition-[padding] duration-200 ease-out motion-reduce:transition-none islands:h-[30px]"
+      className="h-10 shrink-0 transition-[padding] duration-200 ease-out motion-reduce:transition-none"
     >
       <div className={cn("@container flex h-full min-w-0 items-center gap-2 px-3 select-none [-webkit-app-region:drag]", className)}>
         {children}
       </div>
     </div>
   )
+}
+
+/**
+ * macOS: the traffic lights stay in line with the logo. The system draws them, so they do not
+ * follow the page's zoom by themselves.
+ */
+function useTrafficLightsCentre(row: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const set = window.tangoDesktop?.setTrafficLightsCentre
+    if (!set || !trafficLights) return
+    const send = () => {
+      const rect = row.current?.getBoundingClientRect()
+      if (rect) set(rect.top + rect.height / 2)
+    }
+    send()
+    // Zooming resizes the page.
+    window.addEventListener("resize", send)
+    return () => window.removeEventListener("resize", send)
+  }, [row])
 }
 
 /** Windows and Linux: the window buttons take the colour of the column under them. */

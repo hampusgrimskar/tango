@@ -44,6 +44,11 @@ describe("choicesNote", () => {
     assert.doesNotMatch(choicesNote(), /mermaid/)
   })
 
+  test("behaviourNote asks for links to pull and merge requests", () => {
+    assert.match(behaviourNote, /\n- When you name a pull request or merge request, write a Markdown link/)
+    assert.doesNotMatch(choicesNote(), /merge request/)
+  })
+
   test("leaves the writing rules to behaviourNote", () => {
     assert.doesNotMatch(choicesNote(), /Write every reply following these rules/)
     assert.match(behaviourNote, /\nWrite every reply following these rules:\n- No trailing "-ing" phrases/)

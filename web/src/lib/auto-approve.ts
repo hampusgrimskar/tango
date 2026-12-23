@@ -8,15 +8,15 @@ import { createContext } from "react"
 
 /** The groups of tool kinds the user can approve. */
 export const AUTO_KINDS = [
-  { id: "read", name: "Read and search", description: "Reading files and searching the code." },
-  { id: "edit", name: "Edit files", description: "Changing, deleting and moving files." },
-  { id: "execute", name: "Run commands", description: "Shell commands." },
-  { id: "fetch", name: "Fetch from the web", description: "Reading web pages." },
+  { id: "read", name: "Read and search" },
+  { id: "edit", name: "Edit files", description: "Also deleting and moving them." },
+  { id: "execute", name: "Run commands" },
+  { id: "fetch", name: "Fetch from the web" },
   {
     id: "other",
     name: "Other tools",
     description:
-      "Tools of no other kind. Tango cannot tell which MCP server a Kiro tool belongs to, so Kiro's MCP tools may be in this group.",
+      "Tools of no other kind. Kiro's MCP tools may be among them, because Kiro does not name their server.",
   },
 ] as const
 

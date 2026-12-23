@@ -59,7 +59,7 @@ How the server runs connectors (`server/src/acp-session.ts`):
 
 ## Seeing and driving the running app
 
-Use the `playwright-cli` skill (`.kiro/skills/playwright-cli`). The CLI is installed locally, so
+Use the `playwright-cli` skill if you have it (a user skill, not in this repo). The CLI is installed locally, so
 call it as `npx playwright cli <command>` instead of `playwright-cli <command>`.
 Defaults live in `.playwright/cli.config.json` (headless Chromium, 1280x800).
 

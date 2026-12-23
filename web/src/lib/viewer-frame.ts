@@ -7,7 +7,7 @@ export interface ViewerFrame {
   end: boolean
   /** The chat shows beside it. */
   beside: boolean
-  /** Switches between beside the chat and in its place; absent where there is no room for both. */
+  /** Switches between beside the chat and in its place (making room for both if needed); absent where there is no such switch. */
   onBeside?: () => void
   onClose: () => void
   /** The covered chat waits for the user's answer. */

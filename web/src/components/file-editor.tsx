@@ -6,10 +6,11 @@ import { Annotation, Compartment, EditorState, type Extension } from "@codemirro
 import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark"
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view"
 import { Eye, Pencil } from "lucide-react"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { Markdown } from "@/components/markdown"
 import { Button } from "@/components/ui/button"
+import { ViewerBar } from "@/components/viewer-header"
 import type { FileContentInfo, FileSaveResult } from "@/lib/agent"
 import { useIsDark } from "@/lib/use-is-dark"
 
@@ -71,6 +72,7 @@ export function FileEditor({
   content,
   saved,
   onSave,
+  tools,
 }: {
   /** Absolute. */
   path: string
@@ -78,6 +80,8 @@ export function FileEditor({
   /** The last answer to a save of this file. */
   saved: FileSaveResult | undefined
   onSave: (path: string, text: string, baseMtime: number | null, force?: boolean) => void
+  /** The file's own buttons (its bookmark), at the end of the status row, after Preview. */
+  tools?: ReactNode
 }) {
   const dark = useIsDark()
   const markdown = /\.(md|markdown|mdx)$/i.test(path)
@@ -290,15 +294,17 @@ export function FileEditor({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
-        <span role="status" className={status === "failed" ? "truncate text-destructive" : "truncate"}>
-          {label}
-        </span>
+      <ViewerBar
+        start={
+          <span role="status" className={status === "failed" ? "truncate text-destructive" : "truncate"}>
+            {label}
+          </span>
+        }
+      >
         {markdown && (
           <Button
             variant="ghost"
             size="xs"
-            className="ml-auto"
             aria-pressed={preview !== null}
             onClick={() => setPreview(preview === null ? (view.current?.state.doc.toString() ?? "") : null)}
           >
@@ -306,7 +312,8 @@ export function FileEditor({
             {preview === null ? "Preview" : "Edit"}
           </Button>
         )}
-      </div>
+        {tools}
+      </ViewerBar>
       {conflict && (
         <div role="alert" className="flex flex-wrap items-center gap-2 border-b bg-muted px-3 py-2 text-xs">
           <span className="mr-auto">The file changed on disk while you have unsaved edits.</span>

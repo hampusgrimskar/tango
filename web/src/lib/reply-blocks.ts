@@ -4,6 +4,7 @@
 //   ```input    a value the agent needs: one text field (components/input-card.tsx)
 //   ```replies  short likely answers, as buttons that send that text (components/quick-replies.tsx)
 //   ```title    the conversation's name; hidden here, the server stores it (server/src/reply-title.ts)
+//   ```bookmarks  paths for the Bookmarks tab; hidden here, the server keeps them (server/src/reply-bookmarks.ts)
 //   ```files    paths an older files note asked for; still hidden here, in the replies of older sessions
 
 export interface ChoiceOption {
@@ -29,7 +30,7 @@ export interface InputRequest {
   multiline?: boolean
 }
 
-const NAMES = ["choices", "input", "replies", "title", "files"] as const
+const NAMES = ["choices", "input", "replies", "title", "files", "bookmarks"] as const
 export type BlockName = (typeof NAMES)[number]
 
 export interface ParsedReply {
@@ -40,6 +41,8 @@ export interface ParsedReply {
   input: InputRequest | null
   /** Quick replies: the first valid replies block. */
   replies: string[]
+  /** The paths of its ```bookmarks blocks, as the agent wrote them. */
+  bookmarks: string[]
   /** A block is still being written (the reply streams): which one, "fence" if not known yet. */
   pending: BlockName | "fence" | null
 }
@@ -142,14 +145,18 @@ const titleLine = (body: string) =>
  * the text (shown as code); an unfinished one at the end is left out while it streams.
  */
 export function parseReply(markdown: string): ParsedReply {
-  const empty = { questions: [], input: null, replies: [], pending: null }
+  const empty = { questions: [], input: null, replies: [], bookmarks: [], pending: null }
   if (!/(`{3}|~{3})/.test(markdown) && !PARTIAL_FENCE.test(markdown)) return { text: markdown, ...empty }
   const questions: ChoiceQuestion[] = []
   let input: InputRequest | null = null
   let replies: string[] = []
+  const bookmarks: string[] = []
   let text = markdown.replace(BLOCK, (block, _fence: string, name: BlockName, body: string) => {
     if (name === "title") return titleLine(body) ? "" : block
-    if (name === "files") return body.trim() ? "" : block
+    if (name === "bookmarks") {
+      for (const path of bookmarkPaths(body)) if (!bookmarks.includes(path)) bookmarks.push(path)
+    }
+    if (name === "files" || name === "bookmarks") return body.trim() ? "" : block
     let value: unknown
     try {
       value = JSON.parse(body)
@@ -188,8 +195,23 @@ export function parseReply(markdown: string): ParsedReply {
     }
   }
   // Nothing taken out: the reply is shown as it is (also blank lines inside its code blocks).
-  if (text === markdown) return { text: markdown, questions, input, replies, pending }
-  return { text: text.replace(/\n{3,}/g, "\n\n").trimEnd(), questions, input, replies, pending }
+  if (text === markdown) return { text: markdown, questions, input, replies, bookmarks, pending }
+  return { text: text.replace(/\n{3,}/g, "\n\n").trimEnd(), questions, input, replies, bookmarks, pending }
+}
+
+/** The paths of a ```bookmarks block, one per line, without list marks and quotes (as server/src/reply-bookmarks.ts reads them). */
+function bookmarkPaths(body: string) {
+  return body
+    .split("\n")
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^[-*]\s+/, "")
+        .replace(/^(["'`])(.*)\1$/, "$2")
+        .trim()
+    )
+    .filter(Boolean)
+    .slice(0, 20)
 }
 
 /** The message that answers the questions: the picked labels (one line per question if several). */

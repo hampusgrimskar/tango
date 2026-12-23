@@ -1,10 +1,11 @@
-import { memo, type ComponentProps, type JSX } from "react"
+import { memo, use, type ComponentProps, type JSX } from "react"
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
 import remarkGfm from "remark-gfm"
 
 import { HighlightedCode } from "@/components/highlighted-code"
 import { LocalImage, ReplyImages } from "@/components/image-thumb"
 import { isLocalPath } from "@/lib/image-paths"
+import { PathLinkContext } from "@/lib/path-links"
 import { HtmlBlock, MermaidBlock } from "@/components/rich-blocks"
 import { cn } from "@/lib/utils"
 
@@ -67,6 +68,52 @@ function Pre(props: ComponentProps<"pre"> & ExtraProps) {
   return <CodeBlock {...props} />
 }
 
+/** A file or folder the reply links to: a click opens it and bookmarks it. A span, not a <button>: a button is one box and does not wrap with the text around it. */
+function PathLink({ path, onOpen, children }: { path: string; onOpen: (path: string) => void; children: React.ReactNode }) {
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      title={`Open and bookmark ${path}`}
+      onClick={() => onOpen(path)}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return
+        event.preventDefault()
+        onOpen(path)
+      }}
+      className="rounded text-tg-link underline decoration-tg-link/50 underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring/50"
+    >
+      {children}
+    </span>
+  )
+}
+
+/** External links open outside the app (Electron routes them to the default browser); a link to a file or folder ([spec.md](/abs/spec.md)) opens it. */
+const ExternalLink = styled("a", "underline underline-offset-2 hover:text-muted-foreground", {
+  target: "_blank",
+  rel: "noopener noreferrer",
+})
+function Link(props: ComponentProps<"a"> & ExtraProps) {
+  const openPath = use(PathLinkContext)
+  const href = props.href
+  const target = href ? safeDecode(href).replace(/^file:\/\//, "") : ""
+  if (!openPath || !target || target.startsWith("#") || !isLocalPath(target)) return <ExternalLink {...props} />
+  return (
+    <PathLink path={target} onOpen={openPath}>
+      {props.children}
+    </PathLink>
+  )
+}
+
+/** "%20" and the like decoded; the text as it is if it is not valid. */
+function safeDecode(text: string) {
+  try {
+    return decodeURI(text)
+  } catch {
+    return text
+  }
+}
+
 // Element styles for agent replies. react-markdown renders no raw HTML and drops unsafe URLs
 // (e.g. javascript:), so agent text cannot inject markup; ```html blocks are shown in a
 // sandboxed iframe instead (HtmlBlock).
@@ -81,11 +128,7 @@ const components: Components = {
   li: styled("li", "leading-relaxed"),
   blockquote: styled("blockquote", "border-l-2 pl-3 text-muted-foreground"),
   hr: styled("hr", "border-border"),
-  // External links open outside the app (Electron routes them to the default browser).
-  a: styled("a", "underline underline-offset-2 hover:text-muted-foreground", {
-    target: "_blank",
-    rel: "noopener noreferrer",
-  }),
+  a: Link,
   // Inline code; code inside <pre> is restyled by the pre rule.
   code: styled("code", "rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]"),
   pre: Pre,

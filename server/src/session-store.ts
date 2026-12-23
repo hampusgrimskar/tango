@@ -44,6 +44,12 @@ export interface StoredSession {
   repos?: string[]
   /** The files of its Files panel: what its agent wrote or read, and what the user pinned. */
   files?: WorkFile[]
+  /** Its Bookmarks tab: files and folders (absolute paths) its agent or the user bookmarked. */
+  bookmarks?: string[]
+  /** Bookmarks the user removed: its agent's replies do not add them again (the user may). */
+  unbookmarked?: string[]
+  /** Bookmarks its agent added that the user has not seen in the Bookmarks tab yet (a dot on its icon). */
+  newBookmarks?: string[]
   /** A turn ended while the user was in another session, and it has not been opened since. */
   unread?: boolean
   /** The user archived it (the sidebar's Archived group); its next turn's end takes it back out. */
@@ -153,7 +159,7 @@ export class SessionStore {
     changes: Partial<
       Pick<
         StoredSession,
-        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "settings" | "branch" | "messageIds" | "repos" | "files" | "unread" | "archived" | "failed" | "handoverFrom" | "worktree"
+        "cwd" | "title" | "updatedAt" | "renamed" | "usage" | "preview" | "settings" | "branch" | "messageIds" | "repos" | "files" | "bookmarks" | "unbookmarked" | "newBookmarks" | "unread" | "archived" | "failed" | "handoverFrom" | "worktree"
       >
     >
   ) {

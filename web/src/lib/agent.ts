@@ -279,6 +279,24 @@ export interface RepoInfo {
   changes: ChangedFile[]
 }
 
+/** A file or folder of the conversation's Bookmarks tab (the server's "bookmarks"). */
+export interface Bookmark {
+  /** Absolute. */
+  path: string
+  dir: boolean
+  /** The agent added it and the user has not seen the Bookmarks tab since (a dot on its icon). */
+  new?: boolean
+}
+
+/** The answer to openPath: `resolved` is the absolute path, now a bookmark; or an error. */
+export interface PathOpened {
+  /** As the reply wrote it. */
+  path: string
+  resolved?: string
+  dir: boolean
+  error?: string
+}
+
 /** One entry of a folder in the Files panel's tree (the server's "dir_listing"). */
 export interface DirEntry {
   name: string
@@ -509,6 +527,8 @@ type ServerMessage =
   | { type: "changes"; repo?: string | null; files: ChangedFile[] | null; truncated: boolean }
   | { type: "repos"; repos: RepoInfo[]; selected: string | null; folderRepo?: string | null }
   | { type: "files"; files: WorkFile[] }
+  | { type: "bookmarks"; bookmarks: Bookmark[] }
+  | { type: "path_opened"; path: string; resolved?: string; dir?: boolean; error?: string }
   | { type: "dir_listing"; path: string; entries?: DirEntry[]; truncated?: boolean; error?: string }
   | { type: "file_content"; path: string; text?: string; binary?: boolean; truncated?: boolean; mtime?: number; error?: string }
   | { type: "path_op"; op: PathOpResult["op"]; path: string; dir?: boolean; to?: string; error?: string }
@@ -856,6 +876,8 @@ export function useAgent() {
   const [folderRepo, setFolderRepo] = useState<string | null>(null)
   /** The conversation's working set (the Files panel), and the text of the files opened. */
   const [workFiles, setWorkFiles] = useState<WorkFile[]>([])
+  /** The conversation's Bookmarks tab. */
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
   const [fileContents, setFileContents] = useState<Record<string, FileContentInfo>>({})
   /** The last answer to a save, per file. */
   const [fileSaves, setFileSaves] = useState<Record<string, FileSaveResult>>({})
@@ -864,6 +886,8 @@ export function useAgent() {
   const [pathOp, setPathOp] = useState<PathOpResult | null>(null)
   const pathOpCount = useRef(0)
   const pathOpHandler = useRef<((result: PathOpResult) => void) | null>(null)
+  /** Who is told of each answer to openPath (the app opens it). */
+  const pathOpenedHandler = useRef<((result: PathOpened) => void) | null>(null)
   /** The text of each save sent and not answered yet, to keep fileContents in step when it succeeds. */
   const savesSent = useRef<Map<string, string>>(new Map())
   /** The files' mtimes in the last "files" message, to drop texts that are out of date. */
@@ -1179,6 +1203,12 @@ export function useAgent() {
           })
           break
         }
+        case "bookmarks":
+          setBookmarks(message.bookmarks)
+          break
+        case "path_opened":
+          pathOpenedHandler.current?.({ path: message.path, resolved: message.resolved, dir: message.dir ?? false, error: message.error })
+          break
         case "dir_listing":
           setDirListings((prev) => {
             const listing = {
@@ -1298,6 +1328,7 @@ export function useAgent() {
           setSeenChanges({})
           workMtimes.current = new Map()
           setWorkFiles([])
+          setBookmarks([])
           setFileContents({})
           setFileSaves({})
           setPathOp(null)
@@ -1880,6 +1911,29 @@ export function useAgent() {
     post({ type: "list_dir", path })
   }, [])
 
+  /** Bookmarks a file or folder for the conversation on screen, or removes the bookmark; "bookmarks" follows. */
+  const setBookmarked = useCallback((path: string, bookmarked: boolean) => {
+    post({ type: bookmarked ? "add_bookmark" : "remove_bookmark", path })
+  }, [])
+
+  /** A path the user clicked in a reply, as the agent wrote it: bookmarked, then onPathOpened is told. */
+  const openPath = useCallback((path: string) => {
+    post({ type: "open_path", path })
+  }, [])
+
+  /** The user sees the Bookmarks tab: no bookmark is new any more; "bookmarks" follows. */
+  const seenBookmarks = useCallback(() => {
+    post({ type: "seen_bookmarks" })
+  }, [])
+
+  /** Who is told of each answer to openPath. Returns the way to stop. */
+  const onPathOpened = useCallback((handler: (result: PathOpened) => void) => {
+    pathOpenedHandler.current = handler
+    return () => {
+      if (pathOpenedHandler.current === handler) pathOpenedHandler.current = null
+    }
+  }, [])
+
   /** Looks for repositories under the folder again; "repos" follows. */
   const refreshRepos = useCallback(() => {
     post({ type: "refresh_repos" })
@@ -1984,6 +2038,8 @@ export function useAgent() {
     requestProjectFolders,
     seenChanges,
     workFiles,
+    bookmarks,
+    setBookmarked,
     fileContents,
     fileSaves,
     requestFile,
@@ -1994,6 +2050,9 @@ export function useAgent() {
     renamePath,
     trashPath,
     onPathOp,
+    openPath,
+    seenBookmarks,
+    onPathOpened,
     dirListings,
     requestDir,
     touched,

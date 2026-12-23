@@ -1,4 +1,5 @@
-import { memo, useMemo } from "react"
+import { memo, use, useMemo } from "react"
+import { BookmarkIcon } from "lucide-react"
 import { AgentIcon } from "@/components/agent-icon"
 import { Markdown } from "@/components/markdown"
 import { PermissionCard } from "@/components/permission-card"
@@ -6,6 +7,7 @@ import { SubagentCard } from "@/components/subagent-card"
 import { ThoughtEntry } from "@/components/thought-entry"
 import { ToolCallEntry } from "@/components/tool-call-entry"
 import type { ChatEntry as Entry, Subagent } from "@/lib/agent"
+import { bookmarkFor, BookmarksContext, PathLinkContext } from "@/lib/path-links"
 import { parseReply } from "@/lib/reply-blocks"
 import { useSmoothText } from "@/lib/use-smooth-text"
 import { cn } from "@/lib/utils"
@@ -150,6 +152,37 @@ function ChatEntryView({
 }
 
 /**
+ * Under a reply with a ```bookmarks block: what it bookmarked that is a bookmark now (a path that
+ * did not exist was never one; one the user removed is left out). A click opens it.
+ */
+function BookmarkedLine({ paths }: { paths: string[] }) {
+  const bookmarks = use(BookmarksContext)
+  const openPath = use(PathLinkContext)
+  const shown = paths.map((path) => bookmarkFor(path, bookmarks)).filter((b) => b !== undefined)
+  const unique = shown.filter((b, i) => shown.findIndex((o) => o.path === b.path) === i)
+  if (unique.length === 0 || !openPath) return null
+  return (
+    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+      <BookmarkIcon aria-hidden className="size-3.5 shrink-0" />
+      <span>Bookmarked</span>
+      {unique.map((bookmark, i) => (
+        <span key={bookmark.path} className="min-w-0">
+          <button
+            type="button"
+            title={bookmark.path}
+            onClick={() => openPath(bookmark.path)}
+            className="rounded text-tg-link underline decoration-tg-link/50 underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            {bookmark.path.split("/").filter(Boolean).pop()}
+          </button>
+          {i < unique.length - 1 && ","}
+        </span>
+      ))}
+    </p>
+  )
+}
+
+/**
  * An agent's reply; its blocks (lib/reply-blocks.ts) become a card with buttons or a field below
  * it, quick replies under that. A ```title block is only hidden: the server stores it.
  */
@@ -177,6 +210,7 @@ function AgentReply({
   return (
     <div className="flex flex-col gap-3">
       {reply.text && <Markdown text={reply.text} images />}
+      {reply.bookmarks.length > 0 && <BookmarkedLine paths={reply.bookmarks} />}
       {questions.length > 0 && (
         // A new key when the questions change (a later block arrived), so no picks carry over.
         <ChoicesCard

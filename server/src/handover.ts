@@ -25,7 +25,7 @@ const NOTES = /^(?:<(tango|my-code)-context>[\s\S]*?<\/\1-context>\s*)+/
 /** The title note put after the user's text (titleNote in agent-socket.ts). */
 const TRAILING_NOTE = /\s*<(tango|my-code)-context>(?:(?!<(?:tango|my-code)-context>)[\s\S])*?<\/\1-context>\s*$/
 /** Blocks of a reply that the UI shows as a title or quick replies, not as text. */
-const UI_BLOCKS = /^```(?:title|replies)[^\n]*\n[\s\S]*?^```[ \t]*$\n?/gm
+const UI_BLOCKS = /^```(?:title|replies|bookmarks)[^\n]*\n[\s\S]*?^```[ \t]*$\n?/gm
 
 /** Text from the conversation cannot close or open the note it is put in. */
 const plain = (text: string) => text.replace(/<(\/?)(tango|my-code)-context>/g, "‹$1$2-context›")

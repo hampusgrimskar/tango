@@ -1,4 +1,4 @@
-import { BotIcon, FilesIcon, GitBranchIcon, LayersIcon, TableOfContentsIcon } from "lucide-react"
+import { BookmarkIcon, BotIcon, FilesIcon, GitBranchIcon, LayersIcon, TableOfContentsIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { SubagentStatus, SubagentStatusIcon, subagentTitle } from "@/components/subagent-card"
@@ -9,11 +9,12 @@ import { formatBinding, useKeybinds } from "@/lib/keybinds"
 import { cn } from "@/lib/utils"
 
 /** What the side panel can show; one at a time, picked by SideViewButtons. */
-export type SideView = "git" | "files" | "project" | "outline" | "subagent"
+export type SideView = "git" | "files" | "bookmarks" | "project" | "outline" | "subagent"
 
 const VIEWS: Record<SideView, { name: string; icon: typeof BotIcon }> = {
   git: { name: "Git", icon: GitBranchIcon },
   files: { name: "Files", icon: FilesIcon },
+  bookmarks: { name: "Bookmarks", icon: BookmarkIcon },
   project: { name: "Project", icon: LayersIcon },
   outline: { name: "Outline", icon: TableOfContentsIcon },
   subagent: { name: "Subagents", icon: BotIcon },
@@ -26,6 +27,8 @@ export interface SideViewInfo {
   hint: string
   /** Beside the icon; none or 0: no badge. */
   badge?: number
+  /** Something new in it the user has not seen: a dot on the icon. */
+  dot?: boolean
 }
 
 /**
@@ -46,10 +49,10 @@ export function SideViewButtons({
   if (views.length === 0) return null
   return (
     <div role="group" aria-label="Side panel views" className="flex items-center gap-0.5">
-      {views.map(({ id, hint, badge }) => {
+      {views.map(({ id, hint, badge, dot }) => {
         const { name, icon: Icon } = VIEWS[id]
-        // The Project view has no shortcut.
-        const binding = id === "project" ? null : keys[id]
+        // The Project and Bookmarks views have no shortcut.
+        const binding = id === "project" || id === "bookmarks" ? null : keys[id]
         return (
           <Tooltip key={id}>
             <TooltipTrigger
@@ -58,10 +61,10 @@ export function SideViewButtons({
                 <button
                   type="button"
                   aria-pressed={open === id}
-                  aria-label={name}
+                  aria-label={dot ? `${name}, new` : name}
                   onClick={() => onToggle(id)}
                   className={cn(
-                    "no-drag flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
+                    "no-drag relative flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50",
                     // The open view: a neutral grey fill with a teal icon.
                     open === id
                       ? "bg-tg-row-active text-tg-accent"
@@ -71,6 +74,7 @@ export function SideViewButtons({
               }
             >
               <Icon className="size-4" aria-hidden />
+              {dot && <span aria-hidden className="absolute top-0.5 left-0.5 size-1.5 rounded-full bg-tg-attention" />}
               {badge ? (
                 <span className="text-xs leading-none tabular-nums">
                   {badge > 99 ? "99+" : badge}

@@ -22,6 +22,7 @@ import { layoutGraph } from "./graph.js"
 import { watchProject, type ProjectEvent, type ProjectWatch } from "./project-watch.js"
 import { watchAll, type WriteWatch } from "./write-watch.js"
 import { titleFromReply } from "./reply-title.js"
+import { bookmarksFromReply } from "./reply-bookmarks.js"
 import { previewFromReply } from "./reply-preview.js"
 import {
   GitError,
@@ -131,6 +132,16 @@ import {
  *   { type: "list_dir", path }                 a folder of the project's folders (the working one
  *                                              and the linked ones, also by real path): the answer
  *                                              is "dir_listing" (at once)
+ *   { type: "add_bookmark", path } / { type: "remove_bookmark", path }   the user bookmarks a file
+ *                                              or folder of the project for the conversation on
+ *                                              screen, or removes one (its agent's replies do not
+ *                                              add a removed one again); "bookmarks" follows (at once)
+ *   { type: "open_path", path }                a path the user clicked in a reply, as the agent
+ *                                              wrote it (relative ones in its folder, "~", ":line"):
+ *                                              bookmarked if it is not yet; the answer is
+ *                                              "path_opened" (at once)
+ *   { type: "seen_bookmarks" }                 the user saw the Bookmarks tab: none is new any more
+ *                                              ("bookmarks" follows; at once)
  *   { type: "refresh_changes", quiet? }        send "changes" again (at once); with `quiet` only when they differ
  *   { type: "select_repo", root }              point the Git panel (changes, diffs, history,
  *                                              stash, branch, commit, ...) at this repository of
@@ -349,6 +360,17 @@ import {
  *                                              seen written in the folders during a reply
  *                                              (StoredSession.files). Sent when it differs: after
  *                                              each lookup of "changes", and when one is added
+ *   { type: "bookmarks", bookmarks: [{ path, dir, new? }] }   the Bookmarks tab of the conversation on
+ *                                              screen: what a ```bookmarks block of its agent's
+ *                                              replies (reply-bookmarks.ts) or the user bookmarked,
+ *                                              oldest first, those that exist now (new: its agent
+ *                                              added it and the user has not seen it, until
+ *                                              seen_bookmarks); when it opens
+ *                                              and when they change (StoredSession.bookmarks).
+ *                                              get_file, write_file and list_dir take them and
+ *                                              what is in a bookmarked folder
+ *   { type: "path_opened", path, resolved, dir }   answer to open_path: path as sent, resolved = the
+ *                                              absolute path (now a bookmark); or { path, error }
  *   { type: "file_content", path, text, binary, truncated, mtime }   answer to get_file (mtime: modified
  *                                              time in ms); or { path, error }
  *   { type: "file_saved", path, mtime }        answer to write_file; or { path, error, conflict? }
@@ -577,6 +599,9 @@ const TITLE_CURRENT_NOTE = readNote("title-current.md")
 /** How the agent should behave (the writing rules), with every prompt; server/prompts/behaviour.md. */
 export const behaviourNote = readNote("behaviour.md") + "\n\n"
 
+/** The ```bookmarks block, with every prompt; server/prompts/bookmarks-note.md. */
+export const bookmarksNote = readNote("bookmarks-note.md") + "\n\n"
+
 /** A session in a project with a folder of its own: that folder is Tango's (server/prompts/project-note.md). */
 export const projectNote = readNote("project-note.md") + "\n\n"
 
@@ -681,6 +706,25 @@ interface Slot {
   turnStarted: number
   /** Sees the files written in its folder while a reply runs (scripts name none). */
   watch?: WriteWatch
+  /** Its Bookmarks tab, in the order they were added (StoredSession.bookmarks). */
+  bookmarks: string[]
+  /** Those the user removed (StoredSession.unbookmarked). */
+  unbookmarked: string[]
+  /** Those its agent added that the user has not seen yet (StoredSession.newBookmarks). */
+  newBookmarks: string[]
+  /** Changed before its agent had started: stored once it has. */
+  bookmarksUnsaved?: boolean
+}
+
+/** A conversation has at most this many bookmarks. */
+const MAX_BOOKMARKS = 100
+/** It remembers at most this many removed ones (the oldest are forgotten). */
+const MAX_UNBOOKMARKED = 200
+
+/** Paths stored with a session (absolute ones only). */
+function readPathList(value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) return []
+  return [...new Set(value.filter((p): p is string => typeof p === "string" && path.isAbsolute(p)))].slice(-max)
 }
 
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"])
@@ -1066,11 +1110,138 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     return real !== null && roots.some((root) => within(real, root))
   }
 
+  /** The path is a bookmark of the conversation on screen or in a bookmarked folder, also by its real path. */
+  async function inBookmarks(file: string) {
+    if (!view || !path.isAbsolute(file)) return false
+    const real = await realpath(file).catch(() => null)
+    if (real === null) return false
+    for (const bookmark of view.bookmarks) {
+      if (within(real, await realpath(bookmark).catch(() => bookmark))) return true
+    }
+    return false
+  }
+
+  /** Saves a slot's bookmarks with its session (once its agent has started, if it has not). */
+  async function storeBookmarks(slot: Slot) {
+    if (!slot.session) {
+      slot.bookmarksUnsaved = true
+      return
+    }
+    slot.bookmarksUnsaved = false
+    await sessionStore.update(slot.session.connector.id, slot.session.id, {
+      bookmarks: slot.bookmarks,
+      unbookmarked: slot.unbookmarked,
+      newBookmarks: slot.newBookmarks,
+    })
+  }
+
+  /**
+   * The paths of a reply's ```bookmarks block join the slot's bookmarks: those that exist in the
+   * project, are not bookmarked yet and were not removed by the user.
+   */
+  async function noteBookmarks(slot: Slot, paths: string[]) {
+    let changed = false
+    for (const file of paths) {
+      if (slot.bookmarks.length >= MAX_BOOKMARKS) break
+      if (slot.bookmarks.includes(file) || slot.unbookmarked.includes(file)) continue
+      if (!(await inProject(file, slot)) || !(await stat(file).catch(() => null))) continue
+      slot.bookmarks.push(file)
+      slot.newBookmarks.push(file)
+      changed = true
+    }
+    if (!changed) return
+    await storeBookmarks(slot)
+    if (slot === view) void sendBookmarks()
+  }
+
+  /** add_bookmark / remove_bookmark: the user's own change to the bookmarks of the conversation on screen. */
+  async function changeBookmark(file: unknown, add: boolean) {
+    const slot = view
+    if (!slot || typeof file !== "string" || !path.isAbsolute(file)) return
+    const target = path.normalize(file)
+    if (add) {
+      if (slot.bookmarks.includes(target) || slot.bookmarks.length >= MAX_BOOKMARKS) return
+      const allowed = (await inProject(target, slot)) || (await shownInProject(target))
+      if (!allowed || !(await stat(target).catch(() => null))) {
+        send({ type: "error", message: "Only files and folders of this project can be bookmarked" })
+        return
+      }
+      slot.bookmarks.push(target)
+      slot.unbookmarked = slot.unbookmarked.filter((p) => p !== target)
+    } else {
+      if (!slot.bookmarks.includes(target)) return
+      slot.bookmarks = slot.bookmarks.filter((p) => p !== target)
+      slot.newBookmarks = slot.newBookmarks.filter((p) => p !== target)
+      slot.unbookmarked = [...slot.unbookmarked.filter((p) => p !== target), target].slice(-MAX_UNBOOKMARKED)
+    }
+    await storeBookmarks(slot)
+    if (slot === view) void sendBookmarks()
+  }
+
+  /**
+   * open_path: a path named in a reply that the user clicked (as the agent wrote it: relative ones
+   * in its folder, "~", a ":line" at the end). It is bookmarked if it is not yet, and answered with
+   * "path_opened" { path (as sent), resolved, dir } or { path, error }.
+   */
+  async function openPath(raw: unknown) {
+    const slot = view
+    const base = { type: "path_opened", path: raw }
+    if (!slot || typeof raw !== "string" || !raw.trim()) return
+    let file = raw.trim()
+    if (file.startsWith("file://")) file = file.slice("file://".length)
+    if (file === "~" || file.startsWith("~/")) file = path.join(homeDir, file.slice(1))
+    const target = path.resolve(slot.session?.cwd ?? cwd, file)
+    // "a.ts:12" or "a.ts:12:3": the file, if that is what exists.
+    const candidates = [target, target.replace(/(?::\d+){1,2}$/, "")]
+    for (const candidate of candidates) {
+      const info = await stat(candidate).catch(() => null)
+      if (!info) continue
+      if (!(await inProject(candidate, slot)) && !(await shownInProject(candidate))) {
+        send({ ...base, error: `${raw} is not in this project.` })
+        return
+      }
+      if (slot !== view) return
+      if (!slot.bookmarks.includes(candidate) && slot.bookmarks.length < MAX_BOOKMARKS) {
+        slot.bookmarks.push(candidate)
+        slot.unbookmarked = slot.unbookmarked.filter((p) => p !== candidate)
+        await storeBookmarks(slot)
+        void sendBookmarks()
+      }
+      send({ ...base, resolved: candidate, dir: info.isDirectory() })
+      return
+    }
+    send({ ...base, error: `${raw} does not exist.` })
+  }
+
+  /** The last "bookmarks" message, so only differences are sent. */
+  let lastBookmarks = ""
+  /** Counts the lookups, so an older one that ends late sends nothing. */
+  let bookmarksLookup = 0
+
+  /** Sends the bookmarks of the conversation on screen that exist now, when they differ (`force`: also when not). */
+  async function sendBookmarks(force = false) {
+    if (force) lastBookmarks = ""
+    const lookup = ++bookmarksLookup
+    const slot = view
+    const found = await Promise.all(
+      (slot?.bookmarks ?? []).map(async (file) => {
+        const info = await stat(file).catch(() => null)
+        return info ? { path: file, dir: info.isDirectory(), ...(slot?.newBookmarks.includes(file) ? { new: true } : {}) } : null
+      })
+    )
+    if (slot !== view || lookup !== bookmarksLookup) return
+    const message = { type: "bookmarks", bookmarks: found.filter((b) => b !== null) }
+    const json = JSON.stringify(message)
+    if (json === lastBookmarks) return
+    lastBookmarks = json
+    send(message)
+  }
+
   /** list_dir: one folder of the project for the Files panel's tree, folders first. */
   async function sendDirListing(dir: unknown) {
     const base = { type: "dir_listing", path: dir }
     try {
-      if (typeof dir !== "string" || !(await shownInProject(dir))) throw new Error("Not a folder of this project")
+      if (typeof dir !== "string" || !((await shownInProject(dir)) || (await inBookmarks(dir)))) throw new Error("Not a folder of this project")
       const all = await readdir(dir, { withFileTypes: true })
       const shown = all.filter((e) => !HIDDEN_ENTRIES.has(e.name))
       const entries = await Promise.all(
@@ -1095,7 +1266,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   async function sendFileContent(file: unknown) {
     const base = { type: "file_content", path: file }
     try {
-      if (typeof file !== "string" || !(view?.files.has(file) || (await shownInProject(file)))) {
+      if (typeof file !== "string" || !(view?.files.has(file) || (await shownInProject(file)) || (await inBookmarks(file)))) {
         throw new Error("Not a file of this project")
       }
       const handle = await open(file, "r")
@@ -1125,7 +1296,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   async function sendFileSaved(file: unknown, text: unknown, baseMtime: unknown, force: unknown) {
     const base = { type: "file_saved", path: file }
     try {
-      if (typeof file !== "string" || !(await shownInProject(file))) throw new Error("Not a file of this project")
+      if (typeof file !== "string" || !((await shownInProject(file)) || (await inBookmarks(file)))) throw new Error("Not a file of this project")
       if (typeof text !== "string") throw new Error("No text to save")
       const before = await stat(file)
       if (!before.isFile()) throw new Error("Not a file")
@@ -1826,13 +1997,17 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     let started: AgentSession | undefined
     const controller = new AbortController()
     starting = { controller, connectorId: connector.id }
-    const slot: Slot = { session: undefined, log: [], asks: new Map(), folderNote: null, handoverFrom: null, handoverNote: null, folders: [], root: cwd, foldersNote: null, busy: false, queue: [], state: new Map(), repos: [], files: new Map(), missing: new Set(), turnStarted: 0, placing: true }
+    const slot: Slot = { session: undefined, log: [], asks: new Map(), folderNote: null, handoverFrom: null, handoverNote: null, folders: [], root: cwd, foldersNote: null, busy: false, queue: [], state: new Map(), repos: [], files: new Map(), missing: new Set(), turnStarted: 0, placing: true, bookmarks: [], unbookmarked: [], newBookmarks: [] }
     view = slot
     const stored = openId === undefined ? undefined : await sessionStore.get(connector.id, openId)
     slot.handoverFrom = stored?.handoverFrom ?? null
     slot.repos = readRepos(stored?.repos)
     slot.files = readWorkFiles(stored?.files)
+    slot.bookmarks = readPathList(stored?.bookmarks, MAX_BOOKMARKS)
+    slot.unbookmarked = readPathList(stored?.unbookmarked, MAX_UNBOOKMARKED)
+    slot.newBookmarks = readPathList(stored?.newBookmarks, MAX_BOOKMARKS).filter((p) => slot.bookmarks.includes(p))
     void sendFiles(true)
+    void sendBookmarks(true)
     // The project's own folder is brought up to date for the agent first (project-files.ts).
     const linked = await projectFolders(cwd)
     slot.ownFolder = (await projectStore.forRoot(cwd))?.own === true
@@ -1941,6 +2116,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     slot.session = session
     started = session
     if (stored?.tangoId) uiIds.set(session, stored.tangoId)
+    if (slot.bookmarksUnsaved) void storeBookmarks(slot)
     // The socket closed while it started (after the last check of the signal).
     if (closed) {
       closeSlot(slot)
@@ -2036,7 +2212,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
               (folders ? foldersNote(folders) : "") +
               (commits.length > 0 ? commitNote(commits) : "") +
               // Not before a slash command, which must start the prompt.
-              (isCommand ? "" : behaviourNote + (slot.ownFolder ? projectNote : "")) +
+              (isCommand ? "" : behaviourNote + bookmarksNote + (slot.ownFolder ? projectNote : "")) +
               next.text +
               (isCommand ? "" : titleNote(stored?.title)),
             next.images
@@ -2057,6 +2233,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
             .join("")
           const title = titleFromReply(reply)
           if (title) await storeTitle(active.connector.id, active.id, title)
+          // And bookmark files and folders in a ```bookmarks block.
+          await noteBookmarks(slot, bookmarksFromReply(reply, active.cwd, homeDir))
           preview = previewFromReply(reply) ?? preview
         }
         emit(slot, { type: "turn_end", stopReason })
@@ -2174,6 +2352,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         ...(slot.worktree ? { worktree: slot.worktree } : {}),
         title: null,
         updatedAt: new Date().toISOString(),
+        // Bookmarked by the user before the first prompt.
+        ...(slot.bookmarks.length || slot.unbookmarked.length
+          ? { bookmarks: slot.bookmarks, unbookmarked: slot.unbookmarked }
+          : {}),
         ...(active.config.options.length > 0
           ? { settings: { options: active.config.options, images: active.canImage } }
           : {}),
@@ -2539,6 +2721,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         show(live)
         selectedRepo = null
         void sendFiles(true)
+        void sendBookmarks(true)
         if (live.root !== cwd) {
           cwd = live.root
           void syncProjectWatch()
@@ -2634,6 +2817,9 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         updatedAt: new Date().toISOString(),
         // Kiro keeps the messages' ids in the fork.
         ...(source.messageIds(point).length ? { messageIds: source.messageIds(point) } : {}),
+        // Its bookmarks, as they are now.
+        ...(view?.bookmarks.length ? { bookmarks: [...view.bookmarks] } : {}),
+        ...(view?.unbookmarked.length ? { unbookmarked: [...view.unbookmarked] } : {}),
       })
       await sendSessions()
       await handlers.open_session({ connectorId, sessionId })
@@ -2818,6 +3004,22 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     }
     if (message?.type === "list_dir") {
       void sendDirListing(message.path)
+      return
+    }
+    if (message?.type === "add_bookmark" || message?.type === "remove_bookmark") {
+      void changeBookmark(message.path, message.type === "add_bookmark")
+      return
+    }
+    if (message?.type === "open_path") {
+      void openPath(message.path)
+      return
+    }
+    if (message?.type === "seen_bookmarks") {
+      const slot = view
+      if (slot && slot.newBookmarks.length > 0) {
+        slot.newBookmarks = []
+        void storeBookmarks(slot).then(() => sendBookmarks())
+      }
       return
     }
     if (message?.type === "get_log") {

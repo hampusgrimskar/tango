@@ -43,8 +43,8 @@ export function WebLink({ href, children, ...props }: ComponentProps<"a">) {
       {LOGOS[forge].paths}
     </svg>
   )
-  // The logo stays on the line of the link's first word.
-  const [, first, rest] = (logo && typeof children === "string" && /^(\S+)([\s\S]*)$/.exec(children)) || []
+  // The logo stays on the line of the link's first word, or of "PR #12".
+  const [, first, rest] = (logo && typeof children === "string" && /^((?:(?:PR|MR) )?\S+)([\s\S]*)$/.exec(children)) || []
   return (
     <a
       {...props}

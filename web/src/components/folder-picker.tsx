@@ -42,6 +42,8 @@ declare global {
       setTitleBarColors?: (colors: { color: string; symbolColor: string }) => void
       /** macOS: the middle of the title bar, in the page's px, for the traffic lights. */
       setTrafficLightsCentre?: (y: number) => void
+      /** The page's zoom, 1 at 100%. */
+      zoomFactor?: () => number
       setAppearance?: (appearance: "light" | "dark" | "system") => void
       /** How many sessions wait for the user: the dock icon gets the amber dot while any do. */
       setAttention?: (count: number) => void

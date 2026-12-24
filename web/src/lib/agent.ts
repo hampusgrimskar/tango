@@ -529,7 +529,7 @@ type ServerMessage =
   | { type: "cwd"; path: string }
   | { type: "git"; own: boolean; branch: string | null; branches: string[]; remoteBranches?: string[] }
   | { type: "changes"; repo?: string | null; files: ChangedFile[] | null; truncated: boolean }
-  | { type: "repos"; repos: RepoInfo[]; selected: string | null }
+  | { type: "repos"; repos: RepoInfo[]; selected: string | null; cached?: boolean }
   | { type: "bookmarks"; bookmarks: Bookmark[] }
   | { type: "path_opened"; path: string; resolved?: string; dir?: boolean; error?: string }
   | ({ type: "file_list" } & ProjectFileList)
@@ -1088,6 +1088,8 @@ export function useAgent() {
         case "repos": {
           setRepos(message.repos)
           setSelectedRepo(message.selected)
+          // Old: what differs in git's answer did not change just now.
+          if (message.cached) break
           // Which files changed since the last report, while a reply ran: that turn changed them.
           const signatures = new Map<string, string>()
           for (const repo of message.repos) {

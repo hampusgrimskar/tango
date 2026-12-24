@@ -25,6 +25,7 @@ import {
   gitStatus,
   gitSwitch,
   findRepos,
+  lastRepoSummary,
   gitPlace,
   gitRepoOf,
   gitRepoSummary,
@@ -781,5 +782,7 @@ describe("several repositories", () => {
       changes: [{ path: "a.txt", status: "?", added: 2, removed: 0, mtime: summary.changes[0].mtime }],
     })
     assert.equal(await gitRepoSummary(dir), null)
+    assert.equal(lastRepoSummary(dir), undefined)
+    assert.deepEqual(lastRepoSummary(path.join(dir, "one")), summary)
   })
 })

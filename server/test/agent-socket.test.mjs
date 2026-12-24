@@ -2106,6 +2106,16 @@ describe("agent socket", () => {
     const back = await c.until((m) => m.type === "repos")
     assert.equal(back.selected, a)
     assert.equal((await c.until((m) => m.type === "git" && m.own)).branch, "main")
+
+    // Back in the first folder: the last known counts first, then what git says now.
+    await c.until((m) => m.type === "repos" && !m.cached)
+    await writeFile(path.join(b, "new.txt"), "x\ny\nz\n")
+    c.messages.length = 0
+    send(c, { type: "set_cwd", path: workspace })
+    const fresh = await c.until((m) => m.type === "repos" && !m.cached && m.repos.length === 2)
+    const old = c.messages.find((m) => m.type === "repos" && m.cached && m.repos.length === 2)
+    assert.ok(old && c.messages.indexOf(old) < c.messages.indexOf(fresh))
+    assert.deepEqual([old.repos[1].added, fresh.repos[1].added], [2, 3])
     c.socket.close()
     await rm(workspace, { recursive: true, force: true })
   })

@@ -294,19 +294,14 @@ async function countLines(file: string): Promise<number | null> {
 }
 
 async function repoStatus(cwd: string): Promise<RepoStatus | null> {
-  const top = await runRaw(cwd, ["rev-parse", "--show-toplevel"])
-  const root = top.ok ? top.stdout.trim() : ""
+  const root = await gitRepoRoot(cwd)
   if (!root) return null
-  // Side by side (every git process takes a while to start): whether there is a first commit, the
-  // status, and the line counts against HEAD (they fail, and are not used, without a first commit).
-  // Paths of the porcelain formats are always relative to the repository root.
-  const [head, status, headCounts] = await Promise.all([
-    runRaw(root, ["rev-parse", "--verify", "--quiet", "HEAD"]),
-    runRaw(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"]),
-    runRaw(root, ["diff", "HEAD", "--numstat", "-z", "--no-renames"]),
-  ])
-  const hasHead = head.ok
+  // One git process for a repository without changes, as most are. Paths of the porcelain formats
+  // are always relative to the repository root.
+  const status = await runRaw(root, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"])
   if (!status.ok) return null
+  // "(initial)" instead of a hash: no first commit yet.
+  const hasHead = !status.stdout.split("\0").includes("# branch.oid (initial)")
   const all = parseStatus(status.stdout).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   const entries = all.slice(0, MAX_FILES)
 
@@ -330,7 +325,10 @@ async function repoStatus(cwd: string): Promise<RepoStatus | null> {
       )
     }
   }
-  if (hasHead) addCounts(headCounts)
+  // Git has no counts for new files (countLines).
+  if (!entries.some((entry) => entry.status !== "?")) {
+    // Nothing to ask.
+  } else if (hasHead) addCounts(await runRaw(root, ["diff", "HEAD", "--numstat", "-z", "--no-renames"]))
   else {
     addCounts(await runRaw(root, ["diff", "--cached", "--numstat", "-z", "--no-renames"]))
     addCounts(await runRaw(root, ["diff", "--numstat", "-z", "--no-renames"]))
@@ -367,10 +365,29 @@ export async function gitStatus(cwd: string): Promise<Changes | null> {
 
 // --- Several repositories in one session -------------------------------------------------------
 
-/** The root of the repository `dir` is in, or null outside one. */
+/**
+ * The repository `dir` is in: its root, git's own folder for it and what its HEAD file says. null
+ * outside one. Read from the files: a git process takes 20 ms or more, and there may be 50 folders.
+ */
+async function findGit(dir: string): Promise<{ root: string; own: string; head: string } | null> {
+  let folder = await realpath(dir).catch(() => null)
+  while (folder !== null) {
+    const dotGit = path.join(folder, ".git")
+    // A linked worktree and a submodule have a file that names git's folder.
+    const link = /^gitdir: (.+)$/m.exec(await readFile(dotGit, "utf8").catch(() => ""))?.[1]
+    const own = link ? path.resolve(folder, link) : dotGit
+    const head = await readFile(path.join(own, "HEAD"), "utf8").catch(() => null)
+    if (head !== null) return { root: folder, own, head }
+    const parent = path.dirname(folder)
+    folder = parent === folder ? null : parent
+  }
+  return null
+}
+
+/** The root of the repository `dir` is in (with "/" on Windows, as git names it), or null outside one. */
 export async function gitRepoRoot(dir: string): Promise<string | null> {
-  const top = await runRaw(dir, ["rev-parse", "--show-toplevel"])
-  return top.ok ? top.stdout.trim() || null : null
+  const root = (await findGit(dir))?.root ?? null
+  return root !== null && process.platform === "win32" ? root.replaceAll("\\", "/") : root
 }
 
 /**
@@ -390,31 +407,19 @@ export async function gitListFiles(dir: string): Promise<string[] | null> {
 
 /**
  * The repository `dir` is in, for a list of folders: its branch (as gitBranch) and whether `dir` is
- * in a linked worktree (`git worktree add`), not the main checkout. null outside a repository. Read
- * from git's files: a list may have 50 folders, and a git process for each takes half a second.
+ * in a linked worktree (`git worktree add`), not the main checkout. null outside a repository.
  */
 export async function gitPlace(dir: string): Promise<{ branch: string | null; worktree: boolean } | null> {
-  let folder = await realpath(dir).catch(() => null)
-  while (folder !== null) {
-    const dotGit = path.join(folder, ".git")
-    // A linked worktree and a submodule have a file that names git's folder.
-    const link = /^gitdir: (.+)$/m.exec(await readFile(dotGit, "utf8").catch(() => ""))?.[1]
-    const own = link ? path.resolve(folder, link) : dotGit
-    const head = await readFile(path.join(own, "HEAD"), "utf8").catch(() => null)
-    if (head !== null) {
-      // Only a linked worktree's folder has this file: it names the repository's own.
-      const worktree = await stat(path.join(own, "commondir")).then(
-        () => true,
-        () => false
-      )
-      // Git answers for a detached HEAD, and for the reftable format (its HEAD file names ".invalid").
-      const name = /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1]
-      return { branch: name && name !== ".invalid" ? name : await gitBranch(dir), worktree }
-    }
-    const parent = path.dirname(folder)
-    folder = parent === folder ? null : parent
-  }
-  return null
+  const found = await findGit(dir)
+  if (!found) return null
+  // Only a linked worktree's folder has this file: it names the repository's own.
+  const worktree = await stat(path.join(found.own, "commondir")).then(
+    () => true,
+    () => false
+  )
+  // Git answers for a detached HEAD, and for the reftable format (its HEAD file names ".invalid").
+  const name = /^ref: refs\/heads\/(.+)$/m.exec(found.head)?.[1]
+  return { branch: name && name !== ".invalid" ? name : await gitBranch(dir), worktree }
 }
 
 /** The root of the repository a file is in; the file (and its folder) need not exist yet. */
@@ -479,8 +484,23 @@ export interface RepoSummary {
   changes: ChangedFile[]
 }
 
+/** The last summary of each repository, to show at once while git looks again. */
+const lastSummaries = new Map<string, RepoSummary>()
+
+/** What gitRepoSummary last answered for `root`: it may have changed since. */
+export function lastRepoSummary(root: string): RepoSummary | undefined {
+  return lastSummaries.get(root)
+}
+
 /** null when `root` is no longer a repository. */
 export async function gitRepoSummary(root: string): Promise<RepoSummary | null> {
+  const summary = await readRepoSummary(root)
+  if (summary) lastSummaries.set(root, summary)
+  else lastSummaries.delete(root)
+  return summary
+}
+
+async function readRepoSummary(root: string): Promise<RepoSummary | null> {
   const status = await repoStatus(root)
   if (!status) return null
   let added = 0

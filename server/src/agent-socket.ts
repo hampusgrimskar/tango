@@ -43,6 +43,7 @@ import {
   gitRepoOf,
   gitRepoRoot,
   gitRepoSummary,
+  lastRepoSummary,
   gitSync,
   gitStashAction,
   gitStashList,
@@ -341,14 +342,15 @@ import {
  *                                              session (its worktree), nested = a repository under it,
  *                                              main = { branch } of the folder itself when path is
  *                                              the session's worktree of it, else null
- *   { type: "repos", repos, selected }   the repositories of the conversation: the folder's
+ *   { type: "repos", repos, selected, cached? }   the repositories of the conversation: the folder's
  *                                              own, those in the folders one or two levels under
  *                                              it, and those its agent changed files in
  *                                              (StoredSession.repos); repos: [{ root, name, branch,
  *                                              files, added, removed, truncated, changes }]
  *                                              (changes: the files as in "changes"); selected = the
  *                                              root the Git panel shows (null: none). Sent when it
- *                                              differs, after each lookup of "changes"
+ *                                              differs, after each lookup of "changes"; cached = as
+ *                                              last known, git's answer follows
  *   { type: "bookmarks", bookmarks: [{ path, dir, new? }] }   the Bookmarks tab of the conversation on
  *                                              screen: what a ```bookmarks block of its agent's
  *                                              replies (reply-bookmarks.ts) or the user bookmarked,
@@ -838,6 +840,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   let selectedRepo: string | null = null
   /** The worktrees whose repositories the Git panel shows (the session on screen's), if any. */
   let gitTree: string | undefined
+  /** Another folder is open, and the Git panel does not show it yet: it waits for the session's worktrees. */
+  let gitBehind = false
   /** The repositories of the folder, looked up once per folder (refresh_repos looks again). */
   let workspaceRepos: { folder: string; repos: Promise<string[]> } | null = null
   /** The repository of each folder of a changed file, so a tool call costs no git call twice. */
@@ -1162,9 +1166,28 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   let reposBusy = false
   let reposAgain = false
 
+  /**
+   * Sends the repositories as they were when git was last asked (`cached`), if it was for all of
+   * them: with many repositories it takes a second to answer.
+   */
+  async function sendCachedRepos() {
+    const folder = cwd
+    const picked = selectedRepo
+    const roots = await knownRepos()
+    const repos = roots.map(lastRepoSummary).filter((r) => r !== undefined)
+    const selected = await gitRepoRoot(await repoDir())
+    if (roots.length === 0 || repos.length < roots.length) return
+    // Git's answer came first, or another folder.
+    if (lastRepos !== "" || folder !== cwd || picked !== selectedRepo || socket.readyState !== socket.OPEN) return
+    send({ type: "repos", repos, selected, cached: true })
+  }
+
   /** Sends the repositories of the conversation with their changes, and the one the Git panel shows. */
   async function sendRepos(force = false) {
-    if (force) lastRepos = ""
+    if (force) {
+      lastRepos = ""
+      void sendCachedRepos()
+    }
     if (reposBusy) {
       reposAgain = true
       return
@@ -1887,7 +1910,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     const agentCwd = worktreeOf(tree, cwd)
     slot.folders = linked.map((folder) => worktreeOf(tree, folder))
     // Another conversation: the Git panel shows its default repository again (its worktree's).
-    if (selectedRepo !== null || tree || gitTree) {
+    if (gitBehind || selectedRepo !== null || tree || gitTree) {
+      gitBehind = false
       selectedRepo = null
       gitTree = tree?.id
       void sendGit()
@@ -2588,8 +2612,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         void syncProjectWatch()
         selectedRepo = null
         send({ type: "cwd", path: cwd })
-        void sendGit()
-        void sendChanges(true)
+        // Its git state follows in ensureSession: until then the last session's repositories count.
+        gitBehind = true
       }
       send({ type: "conversation", sessionId: shownId })
       // Its folders and context use too: the agent may take seconds to load it.
@@ -2609,7 +2633,13 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         send({ type: "history", messages: cached })
         send({ type: "history_shown" })
       }
-      const loaded = await ensureSession(connectorId, sessionId, Boolean(cached?.length))
+      const loaded = await ensureSession(connectorId, sessionId, Boolean(cached?.length)).finally(() => {
+        // It failed before it got there.
+        if (!gitBehind) return
+        gitBehind = false
+        void sendGit()
+        void sendChanges(true)
+      })
       // Tango's record decides, not whatever the agent had kept: what differs goes to the agent.
       if (saved && loaded.id === sessionId) await restoreSelection({ config: { options: saved.options } }, loaded)
       // Used elsewhere since the copy was made (more user messages): the agent's history replaces it.

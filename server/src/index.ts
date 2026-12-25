@@ -19,6 +19,7 @@ import { SettingsStore } from "./settings-store.js"
 import { TranscriptStore } from "./transcript-store.js"
 import { ProjectStore } from "./project-store.js"
 import { removeOrphanWorktrees } from "./worktrees.js"
+import { DEFAULT_REPOS_FILE, keepRepoSummaries } from "./repo-cache.js"
 import { warmRepos } from "./warm-repos.js"
 import { handleTerminalSocket } from "./terminal.js"
 import { DEFAULT_CONNECTORS, type Connector } from "./connectors.js"
@@ -73,9 +74,12 @@ export interface ServerOptions {
   warmAgents?: boolean
   /**
    * Look up the changes of every project's repositories when the server starts (warm-repos.ts), so
-   * their counts show at once when a session is opened. Off by default (tests).
+   * their counts show at once when a session is opened. Also keeps them for the next start. Off by
+   * default (tests).
    */
   warmRepos?: boolean
+  /** Where `warmRepos` keeps them. Defaults to ~/.tango/repos.json. */
+  reposFile?: string
   /**
    * Remove the worktrees no stored session uses when the server starts (worktrees.ts,
    * removeOrphanWorktrees). Off by default (tests).
@@ -312,6 +316,9 @@ export async function startServer(
     handleTerminalSocket(socket, { cwd })
   })
 
+  let closed = false
+  // Before the first connection asks for them.
+  const stopKeeping = options.warmRepos ? await keepRepoSummaries(options.reposFile ?? DEFAULT_REPOS_FILE) : undefined
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject)
     server.listen(port, host, () => resolve())
@@ -327,7 +334,6 @@ export async function startServer(
       )
     }
   }
-  let closed = false
   if (options.warmRepos) {
     void warmRepos(sessionStore, projectStore, () => closed).catch((error) => console.error("Could not look up the repositories ahead:", error))
   }
@@ -354,7 +360,7 @@ export async function startServer(
         processes.closeAll()
         wss.close()
         termWss.close()
-        server.close(() => resolve())
+        server.close(() => void Promise.resolve(stopKeeping?.()).then(resolve))
       }),
   }
 }

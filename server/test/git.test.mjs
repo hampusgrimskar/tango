@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { chmod, mkdir, mkdtemp, realpath, rm, unlink, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
@@ -17,7 +17,7 @@ import {
   gitLog,
   gitPull,
   gitPush,
-  gitRemoteBranches,
+  gitBranchLists,
   gitStashAction,
   gitStashList,
   gitStashPush,
@@ -30,6 +30,7 @@ import {
   gitRepoOf,
   gitRepoSummary,
 } from "../dist/git.js"
+import { keepRepoSummaries } from "../dist/repo-cache.js"
 import { warmRepos } from "../dist/warm-repos.js"
 
 const git = (cwd, ...args) =>
@@ -472,7 +473,7 @@ describe("fetch and remote branches", () => {
 
   test("no remote: nothing to fetch, no remote branches", async () => {
     await assert.rejects(gitFetch(a), /no remote/)
-    assert.deepEqual(await gitRemoteBranches(a), [])
+    assert.deepEqual((await gitBranchLists(a)).remoteBranches, [])
   })
 
   test("fetch makes new remote branches and commits visible; switching creates a tracking branch", async () => {
@@ -489,16 +490,16 @@ describe("fetch and remote branches", () => {
     git(b, "commit", "--quiet", "-am", "second")
     await gitPush(b)
 
-    assert.deepEqual(await gitRemoteBranches(a), [])
+    assert.deepEqual((await gitBranchLists(a)).remoteBranches, [])
     assert.equal((await gitSync(a)).behind, 0)
     assert.equal(await gitFetch(a), "Fetched.")
-    assert.deepEqual(await gitRemoteBranches(a), ["origin/feat/x"]) // origin/main has a local branch
+    assert.deepEqual((await gitBranchLists(a)).remoteBranches, ["origin/feat/x"]) // origin/main has a local branch
     assert.equal((await gitSync(a)).behind, 1)
 
     await gitSwitch(a, "origin/feat/x")
     assert.equal(await gitBranch(a), "feat/x")
     assert.equal(git(a, "rev-parse", "--abbrev-ref", "@{upstream}"), "origin/feat/x")
-    assert.deepEqual(await gitRemoteBranches(a), [])
+    assert.deepEqual((await gitBranchLists(a)).remoteBranches, [])
 
     // The local branch exists now: the remote one just leads there. Unknown names are refused.
     git(a, "switch", "--quiet", "main")
@@ -512,7 +513,7 @@ describe("fetch and remote branches", () => {
     git(a, "switch", "--quiet", "main")
     git(a, "branch", "--quiet", "-D", "feat/x")
     await gitFetch(a)
-    assert.deepEqual(await gitRemoteBranches(a), [])
+    assert.deepEqual((await gitBranchLists(a)).remoteBranches, [])
   })
 })
 
@@ -773,6 +774,25 @@ describe("several repositories", () => {
       await warmRepos({ list: async () => listed }, { list: async () => [] }, () => lastRepoSummary(at(name)) !== undefined, 1)
       assert.deepEqual(order.filter((n) => lastRepoSummary(at(n))), order.slice(0, i + 1))
     }
+    await rm(root, { recursive: true, force: true })
+  })
+
+  test("keepRepoSummaries: the last known changes are there after a start, until git answers", async () => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-keep-")))
+    const [repo, other, file] = [path.join(root, "repo"), path.join(root, "other"), path.join(root, "data", "repos.json")]
+    git(root, "init", "--quiet", "--initial-branch=main", repo)
+    await writeFile(path.join(repo, "new.txt"), "1\n")
+    let stop = await keepRepoSummaries(file)
+    const summary = await gitRepoSummary(repo)
+    await stop()
+    const kept = JSON.parse(await readFile(file, "utf8")).repos
+    assert.deepEqual(kept.find((r) => r.root === repo), summary)
+    // Another start: one it does not know yet is taken over, one git was asked for is not, nor is nonsense.
+    await writeFile(file, JSON.stringify({ repos: [{ ...summary, root: other, added: 7 }, { ...summary, added: 9 }, { root: 1 }, null] }))
+    stop = await keepRepoSummaries(file)
+    await stop()
+    assert.equal(lastRepoSummary(other).added, 7)
+    assert.equal(lastRepoSummary(repo).added, 1)
     await rm(root, { recursive: true, force: true })
   })
 

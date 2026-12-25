@@ -1,5 +1,5 @@
 import path from "node:path"
-import { findRepos, gitRepoRoot, gitRepoSummary, lastRepoSummary } from "./git.js"
+import { findRepos, gitRepoRoot, warmRepoSummary } from "./git.js"
 import type { ProjectStore } from "./project-store.js"
 import type { SessionStore, StoredSession } from "./session-store.js"
 import { readWorktree, worktreeOf } from "./worktrees.js"
@@ -37,8 +37,7 @@ export async function warmRepos(
   await Promise.all(
     Array.from({ length: atOnce }, async () => {
       for (let next = await queue.next(); !next.done && !stopped(); next = await queue.next()) {
-        // Known already: a session was opened meanwhile.
-        if (!lastRepoSummary(next.value)) await gitRepoSummary(next.value)
+        await warmRepoSummary(next.value, stopped)
       }
     })
   )

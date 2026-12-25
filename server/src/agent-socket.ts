@@ -29,7 +29,8 @@ import {
   findRepos,
   gitBranch,
   gitPlace,
-  gitBranches,
+  gitBranchLists,
+  type BranchLists,
   gitCommit,
   gitCommitDiff,
   gitCommitFiles,
@@ -40,7 +41,6 @@ import {
   gitLog,
   gitPull,
   gitPush,
-  gitRemoteBranches,
   gitRepoOf,
   gitRepoRoot,
   gitRepoSummary,
@@ -373,7 +373,7 @@ import {
  *   { type: "dir_listing", path, entries: [{ name, dir, link? }], truncated }   answer to list_dir,
  *                                              folders first; .git and .DS_Store left out; or
  *                                              { path, error }
- *   { type: "git", own, branch, branches, remoteBranches, sync }   git branch of the directory
+ *   { type: "git", own, branch, branches, remoteBranches, sync?, ahead? }   git branch of the directory
  *                                              (short hash when detached, null outside a repo),
  *                                              own = it is the repository the folder itself is in,
  *                                              its local branches, the remote branches without a
@@ -381,6 +381,8 @@ import {
  *                                              { upstream, ahead, behind, hasRemote }; after
  *                                              hello, each directory change, each turn and
  *                                              switch_branch
+ *                                              (sync: after fetch, pull and push only; ahead: the
+ *                                              branches as last known, the full message follows)
  *   { type: "branch_result", branch }          the branch was created; or { error } (invalid or
  *                                              taken name, ...): an answer, not an "error" message
  *   { type: "worktree_mode", enabled }         whether new sessions start in new worktrees (off
@@ -653,6 +655,9 @@ const LISTS_TIMEOUT_MS = 60_000
 const CHANGES_DEBOUNCE_MS = 300
 /** Git is looked at again at most this often after events in the project's folders. */
 const STATUS_THROTTLE_MS = 500
+
+/** The branches of each repository, as last looked up. */
+const branchLists = new Map<string, BranchLists>()
 
 /** The context window (tokens) of each connector's models, as last reported. */
 const contextWindows = new Map<string, number>()
@@ -1195,6 +1200,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     const selected = opening
       ? ((await gitRepoRoot(worktreeOf(opening.tree, cwd))) ?? roots[0] ?? null)
       : await gitRepoRoot(await repoDir())
+    if (opening) await sendGitAhead(selected ?? cwd, selected !== null && selected === (await gitRepoRoot(worktreeOf(opening.tree, cwd))), () => shown === reposShown)
     if (roots.length === 0 || repos.length < roots.length) return
     // Git's answer came first, or another folder or session.
     if (lastRepos !== "" || shown !== reposShown || socket.readyState !== socket.OPEN) return
@@ -1275,23 +1281,32 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     send({ type: "project_folders", folder, entries: groups.flat() })
   }
 
-  /** Sends the git branch of the repository the panel shows (the agent may switch it during a turn). */
-  async function sendGit() {
+  /**
+   * Sends the git branch of the repository the panel shows (the agent may switch it during a turn).
+   * `first`: for another folder or session, so what needs no git process is sent ahead. `withSync`:
+   * how far it is from its upstream too, four git processes one after the other.
+   */
+  async function sendGit({ first = false, withSync = false } = {}) {
     const folder = cwd
     const picked = selectedRepo
     const dir = await repoDir()
-    const [ownRoot, dirRoot, branch, branches, remoteBranches, sync] = await Promise.all([
-      gitRepoRoot(worktreeOf(view?.worktree, folder)),
-      gitRepoRoot(dir),
-      gitPlace(dir).then((place) => place?.branch ?? null),
-      gitBranches(dir),
-      gitRemoteBranches(dir),
-      gitSync(dir),
-    ])
-    if (folder === cwd && picked === selectedRepo) {
-      send({ type: "git", own: ownRoot !== null && ownRoot === dirRoot, branch, branches, remoteBranches, sync })
-    }
-    void sendRepos()
+    const own = (await gitRepoRoot(worktreeOf(view?.worktree, folder))) === (await gitRepoRoot(dir)) ? dir : null
+    if (first) await sendGitAhead(dir, own !== null, () => folder === cwd && picked === selectedRepo)
+    const [found, sync] = await Promise.all([gitBranchLists(dir), withSync ? gitSync(dir) : undefined])
+    // Last: it may have been switched while git listed the branches.
+    const place = await gitPlace(dir)
+    // None in a repository that had some: git took too long.
+    const lists = place && found.branches.length === 0 ? (branchLists.get(dir) ?? found) : found
+    branchLists.set(dir, lists)
+    if (folder !== cwd || picked !== selectedRepo) return
+    send({ type: "git", own: own !== null && place !== null, branch: place?.branch ?? null, ...lists, ...(sync === undefined ? {} : { sync }) })
+  }
+
+  /** The branch, read from git's files, with the branches to switch to as last known. */
+  async function sendGitAhead(dir: string, own: boolean, current: () => boolean) {
+    const place = await gitPlace(dir)
+    if (!current()) return
+    send({ type: "git", own: own && place !== null, branch: place?.branch ?? null, ...(branchLists.get(dir) ?? { branches: [], remoteBranches: [] }), ahead: true })
   }
 
   /** The last "changes" message, so only differences are sent. */
@@ -1390,7 +1405,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       if (!(error instanceof GitError)) throw error
       send({ type: "sync_result", action, error: error.message })
     } finally {
-      await sendGit()
+      await sendGit({ withSync: true })
       await sendChanges()
     }
   }
@@ -1941,7 +1956,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       gitBehind = false
       selectedRepo = null
       gitTree = tree?.id
-      void sendGit()
+      void sendGit({ first: true })
       void sendChanges(true)
     } else void sendRepos(true)
     try {
@@ -1960,6 +1975,11 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
             return
           }
           if (event.type === "usage") event = steadyUsage(slot, connector.id, event)
+          // Kiro replays every context use of the history: only the last one counts (open_session).
+          if (event.type === "usage" && openId !== undefined && !started) {
+            slot.state.set("usage", event)
+            return
+          }
           if (event.type === "commands" || event.type === "plan" || event.type === "usage") {
             slot.state.set(event.type, event)
             if (slot === view) send(event)
@@ -2331,7 +2351,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       interruptedStart = null
       send({ type: "cwd", path: cwd })
       void sendProjectFolders()
-      void sendGit()
+      void sendGit({ first: true })
       void sendChanges(true)
       if (!previous) {
         // The agent was still starting when the folder changed: start it in the new one.
@@ -2642,7 +2662,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
           void syncProjectWatch()
           send({ type: "cwd", path: cwd })
         }
-        void sendGit()
+        void sendGit({ first: true })
         void sendChanges(true)
         send({ type: "conversation", sessionId: shownId })
         void sendProjectFolders()
@@ -2704,7 +2724,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         // It failed before it got there.
         if (!gitBehind) return
         gitBehind = false
-        void sendGit()
+        void sendGit({ first: true })
         void sendChanges(true)
       })
       // Tango's record decides, not whatever the agent had kept: what differs goes to the agent.
@@ -2723,7 +2743,9 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         send({ type: "history_shown" })
       }
       // Agents report the context use only during a reply: until then, the last one known.
-      if (usage && view && !view.state.has("usage")) view.state.set("usage", usage)
+      const replayed = view?.state.get("usage")
+      if (replayed) send(replayed)
+      else if (usage) view?.state.set("usage", usage)
     },
 
     async fork({ point }) {
@@ -2766,7 +2788,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       if (typeof root !== "string") throw new UserError("Expected { type: 'select_repo', root }")
       if (!(await knownRepos()).includes(root)) throw new UserError(`Not a repository of this conversation: ${root}`)
       selectedRepo = root
-      await sendGit()
+      await sendGit({ first: true })
       await sendChanges(true)
     },
 
@@ -2885,7 +2907,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     send({ type: "hello", connectors: connectors.map(publicConnector), cwd, settings })
     void syncProjectWatch()
     void sendProjectFolders()
-    void sendGit()
+    void sendGit({ first: true })
     void sendChanges(true)
     void sendSessions().then(sendProjects)
     void sendModels()

@@ -927,6 +927,24 @@ describe("agent socket", () => {
     c.socket.close()
   })
 
+  test("the context uses an agent replays with the history do not show, only the last", async () => {
+    const c = await open(server)
+    c.prompt("window 4000000 2000000 1000000", "v3")
+    await c.until((m) => m.type === "turn_end")
+    const { sessionId } = c.lastSession
+    send(c, { type: "new_session", connectorId: "v3" })
+    await c.until((m) => m.type === "session" && m.sessionId !== sessionId)
+    c.messages.length = 0
+    send(c, { type: "open_session", connectorId: "v3", sessionId })
+    await c.until((m) => m.type === "session")
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const shown = c.messages.filter((m) => m.type === "usage").map((m) => m.size)
+    assert.ok(shown.length > 0)
+    assert.equal(shown.at(-1), 1000000)
+    assert.ok(!shown.includes(2000000), JSON.stringify(shown))
+    c.socket.close()
+  })
+
   test("a smaller context window during a reply does not fill the meter; one that lasts counts", async () => {
     const c = await open(server)
     const sizes = async (text) => {
@@ -2001,7 +2019,8 @@ describe("agent socket", () => {
     assert.equal((await c.until((m) => m.type === "git")).branch, null) // cwd is not a repo
     c.messages.length = 0
     send(c, { type: "set_cwd", path: repo })
-    assert.equal((await c.until((m) => m.type === "git")).branch, "main")
+    assert.equal((await c.until((m) => m.type === "git" && m.ahead)).branch, "main")
+    assert.deepEqual((await c.until((m) => m.type === "git" && !m.ahead)).branches, ["main"])
     send(c, { type: "start", connectorId: "fake" })
     await c.until((m) => m.type === "session")
     git("switch", "--quiet", "-c", "feat/y") // e.g. the agent switches branches

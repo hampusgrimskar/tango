@@ -223,6 +223,12 @@ const app = acp
           ...messageId,
         },
       })
+      // Like Kiro: each context use of the history again.
+      if (role === "user") {
+        for (const size of (/window ([\d ]+)/.exec(text)?.[1] ?? "").split(" ").filter(Boolean)) {
+          await update({ sessionUpdate: "usage_update", used: 206000, size: Number(size), _meta: { "_claude/model": "test-replay" } })
+        }
+      }
       // Its cursors: after each user message but the first, the one before it.
       if (forkStyle === "cursors" && cursorsDeclared && role === "user" && index > 0) {
         await cursor(client, saved.id, `before:${id}`, { type: "user_message", messageId: id, position: "before" })

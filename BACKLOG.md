@@ -31,11 +31,11 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-25: Project as a breadcrumb above the chat (user; PR #171; Decisions: "The project's name stands before the session's title"). A click opens the project in the sessions list (`reveal` in `session-sidebar.tsx`). Checked in the browser with the fake agent. Not checked: Electron, dark mode, scrolling down a long list.
 - 2026-12-25: Status bar redesign (user; PR #170; Decisions: "What the status bar shows"). The plan limit is on the left, the session on the right. The server looks up the change counts when it starts, in the order of "Your turn" (`warm-repos.ts`), and keeps them in memory only (user). Checked in Electron with real data. Not checked: Windows and Linux, the meter of a real Claude Code session.
 - 2026-12-23: Title bar: sessions toggle only (user; PR #169). No logo or name; New session stays beside the search only (user). `title-bar.tsx`: the room for the macOS traffic lights is divided by the page's zoom (`zoomFactor`, `desktop/src/preload.cts`). Not checked: Windows and Linux.
 - 2026-12-23: Terminal menu on Cmd+O (user; PR #168). Cmd+J and the title bar's button show and hide the terminals; Cmd+O (`terminalMenu` in `keybinds.ts`) opens the menu with the open terminals first. Checked in the browser with a throwaway `HOME`. Not checked: Electron, Windows and Linux.
 - 2026-12-23: Settings dialog redesigned (user; PR #167; Decisions: "App settings in one dialog"). Sidebar pages in `GROUPS` of `app-settings.tsx`; shared rows and the i icon in `settings-parts.tsx`; Models and Agents in `favourite-settings.tsx`; the search in `settings-search.ts` and `fuzzyMatch` (`fuzzy.ts`). Not checked: Electron and the themes other than Rounded Dark and Light.
-- 2026-12-23: Rounded themes: boxes under the top row (user; PR #166). The logo, title and top right buttons lie on the window, the chat and right panel boxes start under them (`App.tsx` draws the chat's box, `side-panel.tsx`, `title-bar.tsx`). The macOS traffic lights follow the page's zoom (`set-traffic-lights-centre`, `desktop/src/main.ts`). Not checked: Windows and Linux.
 
 ## Decisions
 
@@ -101,7 +101,7 @@ Record decisions here so they are not re-discussed. Include the reason.
 - **Git panel tabs are icons** (user, 2026-12-15, after seeing them in a narrow panel): commit, clock and box icons with the count beside them and the name in a tooltip.
 - **The Git panel is for repos only** (user, 2026-12-15): Commit / History / Stash per repo. Files
   outside git had a Files panel until 2026-12-23 (see "Bookmarks replace the Files tab").
-- **What the status bar shows** (user, 2026-12-23): the plan limit with the connector's icon at the left end, because it is the account's; the session's items at the right end, the ones that always show last (project, then the context ring without a number), so the others come and go on their left. With one repo: its branch. With several repos or folders: the layers icon with the number of worktrees in grey and of shared ones in amber, and a branch icon that previews the branch of each; the branch picker stays when the project's main folder is a repo itself. "+x −y" only when there are changes. Not shown: the mode, "No changes", "worktree" or "checkout" in words.
+- **What the status bar shows** (user, 2026-12-23): the plan limit with the connector's icon at the left end, because it is the account's; the session's items at the right end, the context ring without a number last, so the others come and go on their left. With one repo: its branch. With several repos or folders: the layers icon with the number of worktrees in grey and of shared ones in amber, and a branch icon that previews the branch of each; the branch picker stays when the project's main folder is a repo itself. "+x −y" only when there are changes. Not shown: the mode, "No changes", "worktree" or "checkout" in words.
 
 - **Prompt notes are Markdown files in `server/prompts/`** (user, 2026-12-16): `behaviour.md` (writing rules, shell descriptions, mermaid / html blocks) and `bookmarks-note.md` go with every prompt except slash commands, `interactive-replies.md` only while Interactive replies is on.
 - **Third-party credit lives in the source comment only** (2026-12-14, user): the pstack writing rules carry their credit and full MIT text in the leading comment of `server/prompts/behaviour.md`; no `THIRD_PARTY_NOTICES.md`. MIT only needs the notice with the copied text, and tsc keeps the comment in `server/dist`, so the packaged app has it too.
@@ -173,8 +173,8 @@ Record decisions here so they are not re-discussed. Include the reason.
 - **Scrollbars follow the theme** (`color-scheme` on `:root` / `.dark`, thin with a `--border` thumb,
   in `index.css`). Headless Playwright hides scrollbars (`--hide-scrollbars`); to check them, launch
   Chromium with `ignoreDefaultArgs: ["--hide-scrollbars"]`.
-- **A folder change keeps the open session**: it is reopened there with `session/load`, and the
-  new folder is stored with the session in `~/.tango/sessions.json`.
+- **A session stays in its project**: picking another project starts a new session there, with
+  the same connector, agent and model, and leaves the open one in its folder.
 - **Only tool calls of a prompt or a replay are shown**: Kiro V3 runs housekeeping tools on its
   own (`fetch_cloud_config` right after `session/new`, also saved in the history), which made a
   new conversation look started. Kiro's internal tool ids are listed in `KIRO_INTERNAL_TOOLS`
@@ -234,7 +234,7 @@ Record decisions here so they are not re-discussed. Include the reason.
 - **Subagents are shown inline** (a card where they start) with the side panel and the viewer as the detail view, not a separate list tab: it keeps cause and effect together (agreed with the user).
 - **Kiro's built-in slash commands are not offered** beyond `/compact` (user: "we dont need any of them for now"). Over ACP they are separate methods (`_kiro/session/recap`, ...), not in `available_commands_update`; the rest is TUI-only or covered by Tango's own UI.
 - **Plan limits only for Claude Code** (user): its adapter offers ACP `quota/status`; Kiro V3 has no such method, and asking Kiro's V2 engine was judged too unofficial for now.
-- **The project picker sits in the status bar** (user, 2026-12-17; at the right end since 2026-12-23): a new conversation has a larger picker of its own. The breadcrumb above the chat is gone.
+- **The project's name stands before the session's title as a breadcrumb** (user, 2026-12-25): a session stays in its project, so the status bar has no project picker; a click on the name opens the project in the sessions list. A new conversation has a picker of its own, whose "All projects" dialog has folders, rename and delete.
 - **A run of tool calls folds when text follows it** (user, 2026-12-17), not when the whole reply ends: the calls show while they run, the reply then reads cleanly. A failed call no longer opens its group by itself; the folded line says "N failed" in red.
 - **Workspace and account state live in a full-width status bar at the bottom** (user, 2026-12-17; before, they were in the row above the prompt box): branch, changes, files outside git, plan limit and context use. Only things about the current reply (plan, notification prompt) stay above the prompt. Full width (under the sessions pane too) was chosen over a bar under the chat column only.
 - `/api/image` answers 204 (not 404) when a named image does not exist: replies often name images that are not there, and each 404 would be a console error that agents take for a bug.

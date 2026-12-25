@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, realpath, rm, unlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
@@ -30,7 +30,6 @@ import {
   gitRepoOf,
   gitRepoSummary,
 } from "../dist/git.js"
-import { keepRepoSummaries } from "../dist/repo-cache.js"
 import { warmRepos } from "../dist/warm-repos.js"
 
 const git = (cwd, ...args) =>
@@ -756,7 +755,9 @@ describe("several repositories", () => {
     const projects = { list: async () => [{ root: at("project"), folders: [at("linked"), at("missing")] }] }
     await warmRepos(sessions, projects, () => true)
     assert.equal(lastRepoSummary(at("linked")), undefined, "stopped")
-    await warmRepos(sessions, projects, () => false)
+    let atTurn
+    await warmRepos(sessions, projects, () => false, { turnDone: () => (atTurn = [at("tree/project"), at("project/a")].map((r) => lastRepoSummary(r)?.added)) })
+    assert.deepEqual(atTurn, [1, undefined], "the sessions' first, then the projects'")
     for (const repo of ["project/a", "linked", "tree/project"]) assert.equal(lastRepoSummary(at(repo))?.added, 1, repo)
     assert.equal(lastRepoSummary(at("archived")), undefined)
 
@@ -771,28 +772,9 @@ describe("several repositories", () => {
     ]
     for (const [i, name] of order.entries()) {
       // Stopped once this one is known: those after it are not looked up yet.
-      await warmRepos({ list: async () => listed }, { list: async () => [] }, () => lastRepoSummary(at(name)) !== undefined, 1)
+      await warmRepos({ list: async () => listed }, { list: async () => [] }, () => lastRepoSummary(at(name)) !== undefined, { atOnce: 1 })
       assert.deepEqual(order.filter((n) => lastRepoSummary(at(n))), order.slice(0, i + 1))
     }
-    await rm(root, { recursive: true, force: true })
-  })
-
-  test("keepRepoSummaries: the last known changes are there after a start, until git answers", async () => {
-    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-keep-")))
-    const [repo, other, file] = [path.join(root, "repo"), path.join(root, "other"), path.join(root, "data", "repos.json")]
-    git(root, "init", "--quiet", "--initial-branch=main", repo)
-    await writeFile(path.join(repo, "new.txt"), "1\n")
-    let stop = await keepRepoSummaries(file)
-    const summary = await gitRepoSummary(repo)
-    await stop()
-    const kept = JSON.parse(await readFile(file, "utf8")).repos
-    assert.deepEqual(kept.find((r) => r.root === repo), summary)
-    // Another start: one it does not know yet is taken over, one git was asked for is not, nor is nonsense.
-    await writeFile(file, JSON.stringify({ repos: [{ ...summary, root: other, added: 7 }, { ...summary, added: 9 }, { root: 1 }, null] }))
-    stop = await keepRepoSummaries(file)
-    await stop()
-    assert.equal(lastRepoSummary(other).added, 7)
-    assert.equal(lastRepoSummary(repo).added, 1)
     await rm(root, { recursive: true, force: true })
   })
 

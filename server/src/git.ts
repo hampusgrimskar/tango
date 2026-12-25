@@ -496,28 +496,12 @@ export interface RepoSummary {
 const MAX_SUMMARIES = 300
 /** The last summary of each repository, to show at once while git looks again. */
 const lastSummaries = new Map<string, RepoSummary>()
-/** Those git was asked for since the start; the others are from the last run (repo-cache.ts). */
-const lookedUp = new Set<string>()
-const summaryListeners = new Set<() => void>()
 /** Lookups somebody waits for, that run now. */
 let wanted = 0
 
 /** What gitRepoSummary last answered for `root`: it may have changed since. */
 export function lastRepoSummary(root: string): RepoSummary | undefined {
   return lastSummaries.get(root)
-}
-
-export const allRepoSummaries = () => [...lastSummaries.values()]
-
-/** Those of the last run: git's own answers count more. */
-export function restoreRepoSummaries(summaries: RepoSummary[]) {
-  for (const summary of summaries) if (!lastSummaries.has(summary.root)) lastSummaries.set(summary.root, summary)
-}
-
-/** Calls `listener` when a summary changed; returns what stops it. */
-export function onRepoSummary(listener: () => void) {
-  summaryListeners.add(listener)
-  return () => void summaryListeners.delete(listener)
 }
 
 /** null when `root` is no longer a repository; the last known one when git took too long. */
@@ -533,18 +517,16 @@ export async function gitRepoSummary(root: string): Promise<RepoSummary | null> 
 /** gitRepoSummary ahead of time: once per repository, and only while nobody waits for another. */
 export async function warmRepoSummary(root: string, stopped: () => boolean) {
   while (wanted > 0 && !stopped()) await new Promise((resolve) => setTimeout(resolve, 50))
-  if (!stopped() && !lookedUp.has(root)) await lookUpSummary(root)
+  if (!stopped() && !lastSummaries.has(root)) await lookUpSummary(root)
 }
 
 async function lookUpSummary(root: string) {
   const summary = await readRepoSummary(root)
   const last = lastSummaries.get(root)
   if (!summary && last && (await gitRepoRoot(root)) === root) return last
-  lookedUp.add(root)
   lastSummaries.delete(root)
   if (summary) lastSummaries.set(root, summary)
   if (lastSummaries.size > MAX_SUMMARIES) lastSummaries.delete(lastSummaries.keys().next().value!)
-  if (JSON.stringify(summary ?? undefined) !== JSON.stringify(last)) for (const listener of summaryListeners) listener()
   return summary
 }
 

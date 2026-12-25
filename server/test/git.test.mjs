@@ -758,6 +758,21 @@ describe("several repositories", () => {
     await warmRepos(sessions, projects, () => false)
     for (const repo of ["project/a", "linked", "tree/project"]) assert.equal(lastRepoSummary(at(repo))?.added, 1, repo)
     assert.equal(lastRepoSummary(at("archived")), undefined)
+
+    // The sidebar's order: failed, finished and not opened, then the newest.
+    const order = ["failed", "unread", "new", "old"]
+    for (const name of order) git(root, "init", "--quiet", at(name))
+    const listed = [
+      session(at("old")),
+      session(at("new"), { updatedAt: "2026-02-01" }),
+      session(at("unread"), { unread: true }),
+      session(at("failed"), { failed: true }),
+    ]
+    for (const [i, name] of order.entries()) {
+      // Stopped once this one is known: those after it are not looked up yet.
+      await warmRepos({ list: async () => listed }, { list: async () => [] }, () => lastRepoSummary(at(name)) !== undefined, 1)
+      assert.deepEqual(order.filter((n) => lastRepoSummary(at(n))), order.slice(0, i + 1))
+    }
     await rm(root, { recursive: true, force: true })
   })
 

@@ -14,7 +14,7 @@ things a browser cannot: starting agent processes, file access, streaming output
 ## In progress
 
 **Status bar redesign** (user, 2026-12-23)
-- Done so far: built as under Decisions, "What the status bar shows"; the limit and the ring open popovers. Loading made faster: branches are read from git's files (`gitPlace`), and a session's folders and context use are sent when it is opened, before its agent has loaded it. The change counts take one git process for a repository without changes, and the last known ones (`lastRepoSummary`, in memory) show until git answers; the server looks up every project's when it starts (`warm-repos.ts`).
+- Done so far: built as under Decisions, "What the status bar shows"; the limit and the ring open popovers. Loading made faster: branches are read from git's files (`gitPlace`), and a session's folders and context use are sent when it is opened, before its agent has loaded it. The change counts take one git process for a repository without changes, and the last known ones (`lastRepoSummary`, in memory) show until git answers; the server looks up every project's when it starts, in the order of "Your turn" (`warm-repos.ts`).
 - Next step: the user tries it and decides on merging PR #170 (not to be merged before that).
 
 ## Next up

@@ -1,15 +1,22 @@
+import { ChevronRightIcon } from "lucide-react"
 import { useState } from "react"
 
 import { HeaderRow } from "@/components/title-bar"
 import { Input } from "@/components/ui/input"
 
-/** The chat's top row: the session's name (a double click renames it). */
+/** The chat's top row: the project and the session's name (a double click renames it). */
 export function ChatHeader({
+  project,
+  onShowProject,
   title,
   onRename,
   start,
   end,
 }: {
+  /** The name of the session's project; null on a new session, whose screen has the picker. */
+  project: string | null
+  /** Opens the project in the sessions list. */
+  onShowProject: () => void
   title: string
   /** Once the session is saved. */
   onRename?: (title: string) => void
@@ -23,7 +30,20 @@ export function ChatHeader({
     setName(null)
   }
   return (
-    <HeaderRow start={start} end={end}>
+    <HeaderRow start={start} end={end} className="gap-1">
+      {project !== null && (
+        <span className="flex max-w-2/5 shrink-0 items-center gap-1 text-muted-foreground">
+          <button
+            type="button"
+            title={`Show ${project} in the sessions`}
+            onClick={onShowProject}
+            className="no-drag min-w-0 truncate rounded px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            {project}
+          </button>
+          <ChevronRightIcon className="size-3.5 shrink-0 text-tg-text-faint" aria-hidden />
+        </span>
+      )}
       {name !== null ? (
         <Input
           autoFocus

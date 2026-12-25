@@ -54,7 +54,7 @@ import { useAttention, useNotifications, useNotificationSetting } from "@/lib/no
 import { commitMessagePrompt, extractCommitMessage } from "@/lib/commit-message"
 import { groupToolCalls, type GroupEntry } from "@/lib/tool-groups"
 import { useSetting } from "@/lib/settings"
-import { cn } from "@/lib/utils"
+import { cn, folderName } from "@/lib/utils"
 import { actionForEvent, formatBinding, hasCommandModifier, isEditableTarget, useKeybinds } from "@/lib/keybinds"
 import { Toast, type ToastInfo } from "@/components/toast"
 
@@ -218,6 +218,8 @@ export function App() {
   const waitingForAnswer = isWaitingForAnswer(entries) || subagentList.some(subagentWaiting)
   // A new, empty conversation: its agent and folder are chosen in the middle of the page.
   const isNew = connected && entries.length === 0 && !running && !agent.opening
+  const headerSession = target ? agent.sessions.find((s) => s.id === target.sessionId) : saved
+  const headerFolder = headerSession?.cwd ?? cwd
   // Forking opens another session: not while this one replies or a session starts.
   const canFork = connected && !running && !pending
   /** The search box (Cmd+K: everything, Cmd+P: files only) and the app settings dialog, which the search opens at a tab too. */
@@ -228,7 +230,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   // While an agent starts (pending) the project, the sessions and git stay usable: the server
   // calls the start off when something else is chosen. Only a running reply locks them.
-  const projectPicker = (variant: "status" | "outline" | "pill") => (
+  const projectPicker = () => (
     <ProjectPicker
       cwd={cwd}
       projects={agent.projects}
@@ -240,10 +242,10 @@ export function App() {
       onRename={agent.renameProject}
       onDelete={agent.deleteProject}
       sessions={agent.sessions}
-      variant={variant}
-      className={variant === "outline" ? "w-full" : undefined}
     />
   )
+  /** The project the sessions list is asked to open (the name in the chat's top row). */
+  const [shownProject, setShownProject] = useState<{ folder: string; id: number } | null>(null)
   // Open by default on wide windows only.
   const [sidebarOpen, setSidebarOpen] = useState(() => window.matchMedia("(min-width: 1024px)").matches)
   // What each session shows besides its chat (lib/views.ts), as the user left it: opening a session
@@ -857,6 +859,7 @@ export function App() {
               connectors={agent.connectors}
               current={target ?? session}
               cwd={cwd}
+              reveal={shownProject}
               // Also while a reply runs: that session works on in the background.
               disabled={!connected}
               onNew={agent.newSession}
@@ -903,8 +906,15 @@ export function App() {
           <ChatHeader
             // Another session: a name being typed is not for it.
             key={sessionKey}
+            // Where the session works: a session stays in its project.
+            project={isNew || !headerFolder ? null : (agent.projects.find((p) => p.root === headerFolder)?.name ?? folderName(headerFolder))}
+            onShowProject={() => {
+              if (!headerFolder) return
+              setSidebarOpen(true)
+              setShownProject((last) => ({ folder: headerFolder, id: (last?.id ?? 0) + 1 }))
+            }}
             // The session being opened at once, else the open one.
-            title={(target ? agent.sessions.find((s) => s.id === target.sessionId) : saved)?.title || "New session"}
+            title={headerSession?.title || "New session"}
             onRename={saved ? (title) => agent.renameSession(saved.connectorId, saved.id, title) : undefined}
             start={!sidebarOpen}
             end={!beside}
@@ -978,7 +988,7 @@ export function App() {
                     startErrors={agent.startErrors}
                     disabled={!connected}
                     onSelect={agent.selectConnector}
-                    projectPicker={projectPicker("pill")}
+                    projectPicker={projectPicker()}
                     worktree={agent.worktreeMode}
                     onWorktree={agent.setWorktree}
                   />
@@ -1386,7 +1396,6 @@ export function App() {
           onCreateEdit={agent.clearBranchCreate}
         />
       )}
-      {!isNew && projectPicker("status")}
       <ContextStatus usage={contextUsage} onCompact={canCompact ? () => agent.send("/compact") : undefined} />
     </StatusBar>
     </div>

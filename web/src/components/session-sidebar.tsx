@@ -61,6 +61,8 @@ interface SessionSidebarProps {
   /** Archive (true) or bring back (false) these sessions. */
   onArchive: (sessions: SavedSession[], archived: boolean) => void
   onDelete: (connectorId: string, sessionId: string) => void
+  /** A project to open in Projects and scroll to; a new `id` for each time it is asked. */
+  reveal: { folder: string; id: number } | null
 }
 
 /**
@@ -221,6 +223,7 @@ export function SessionSidebar({
   onRename,
   onArchive,
   onDelete,
+  reveal,
 }: SessionSidebarProps) {
   const [search, setSearch] = useState("")
   const listRef = useRef<HTMLDivElement>(null)
@@ -245,6 +248,25 @@ export function SessionSidebar({
   }
   /** The project open in Projects (one at a time); all are folded to start with. */
   const [openProjectId, setOpenProjectId] = useState<string | null>(null)
+  const [revealed, setRevealed] = useState(0)
+  if (reveal && reveal.id !== revealed) {
+    setRevealed(reveal.id)
+    setSearch("")
+    setFolded(folded.filter((f) => f !== PROJECTS_ID))
+    setOpenProjectId(reveal.folder)
+  }
+  useEffect(() => {
+    if (!reveal) return
+    // Once the group has unfolded: before that the list may be too short to scroll that far.
+    const timer = setTimeout(() => {
+      const row = [...(listRef.current?.querySelectorAll<HTMLElement>("[data-project]") ?? [])].find(
+        (el) => el.dataset.project === reveal.folder
+      )
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      row?.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" })
+    }, 220)
+    return () => clearTimeout(timer)
+  }, [reveal])
   /** The session asked to be deleted. */
   const [deleting, setDeleting] = useState<SavedSession | null>(null)
   /** The session being renamed, and the name typed for it. */
@@ -458,6 +480,7 @@ export function SessionSidebar({
           return (
             <section
               key={id}
+              data-project={mode === "accordion" ? id : undefined}
               className={cn(
                 "flex flex-col",
                 mode === "accordion" ? "gap-0" : "gap-0.5",

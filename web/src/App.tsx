@@ -17,7 +17,7 @@ import { ProjectPicker } from "@/components/project-picker"
 import { ForkButton } from "@/components/fork-button"
 import { NotificationPrompt } from "@/components/notification-controls"
 import { PlanButton } from "@/components/plan-panel"
-import { BranchesStatus, ContextStatus, PlaceStatus, QuotaStatus, StatusBar } from "@/components/status-bar"
+import { BookmarksStatus, ContextStatus, PlaceStatus, QuotaStatus, StatusBar, SubagentsStatus } from "@/components/status-bar"
 import { TitleBarEnd, TitleBarStart } from "@/components/title-bar"
 import { ChatHeader } from "@/components/chat-header"
 import { PromptInput } from "@/components/prompt-input"
@@ -84,7 +84,9 @@ function readSidePanel(): { open: boolean; view: SideView } {
 }
 
 /** The side panel is 260 px wide at least, and at most 60 % of the window. */
-const clampSideWidth = (width: number) => Math.round(Math.min(Math.max(width, 260), window.innerWidth * 0.6))
+// Windows and Linux draw their window buttons over the panel's top row, beside its view icons.
+const MIN_SIDE_WIDTH = window.tangoDesktop && window.tangoDesktop.platform !== "darwin" ? 400 : 260
+const clampSideWidth = (width: number) => Math.round(Math.min(Math.max(width, MIN_SIDE_WIDTH), window.innerWidth * 0.6))
 
 /** A conversation renders its last this many items first (see renderFrom in App). */
 const TAIL_ITEMS = 40
@@ -329,7 +331,6 @@ export function App() {
   // Where the open session's terminals can start (lib/terminal-places.ts).
   const sessionFolders = agent.projectFolderList?.folder === cwd ? agent.projectFolderList.entries : null
   // The branch on screen is the session folder's own repository's.
-  const ownBranch = agent.gitOwn
   const ownRoot = project?.own ? project.root : null
   const terminalFolders = useMemo(() => sessionFolders && terminalPlaces(sessionFolders, ownRoot), [sessionFolders, ownRoot])
   // A terminal's shell starts once it has a place, and runs on while it is hidden.
@@ -408,18 +409,18 @@ export function App() {
   // Bookmarks the agent added since the user last saw the Bookmarks tab: a dot on its icon.
   const newBookmarks = agent.bookmarks.filter((b) => b.new).length
   const sideViews: SideViewInfo[] = [
-    // First: it comes and goes, and the icons are aligned right, so the others stay in place.
-    ...(subagentList.length > 0
-      ? [{ id: "subagent" as const, hint: subagentsWorking > 0 ? `${subagentsWorking} of ${subagentList.length} working` : `${subagentList.length} started by the agent`, badge: subagentsWorking }]
-      : []),
     ...(hasRepo
-      ? [{ id: "git" as const, hint: changedCount > 0 ? `${changedCount} changed file${changedCount === 1 ? "" : "s"} · history · stash` : "Changes, history and stash", badge: changedCount }]
+      ? [{ id: "git" as const, hint: changedCount > 0 ? `${changedCount} changed file${changedCount === 1 ? "" : "s"} · history · stash` : "Changes, history and stash" }]
       : []),
     ...(agent.bookmarks.length > 0
-      ? [{ id: "bookmarks" as const, hint: newBookmarks > 0 ? `${newBookmarks} new from the agent` : "Files and folders to open again", badge: agent.bookmarks.length, dot: newBookmarks > 0 }]
+      ? [{ id: "bookmarks" as const, hint: newBookmarks > 0 ? `${newBookmarks} new from the agent` : "Files and folders to open again", dot: newBookmarks > 0 }]
       : []),
     ...(cwd !== null ? [{ id: "project" as const, hint: "The project's folders and repositories" }] : []),
     ...(hasPrompts ? [{ id: "outline" as const, hint: "The prompts of this conversation (Alt+↑ / ↓)" }] : []),
+    // Last: it comes and goes, and the icons are aligned left, so the others stay in place.
+    ...(subagentList.length > 0
+      ? [{ id: "subagent" as const, hint: subagentsWorking > 0 ? `${subagentsWorking} of ${subagentList.length} working` : `${subagentList.length} started by the agent` }]
+      : []),
   ]
   // The view chosen, or the first one offered if it is not (no repository any more, say).
   const sideView: SideView = sideViews.some((v) => v.id === sidePanel.view) ? sidePanel.view : (sideViews.find((v) => v.id !== "subagent")?.id ?? sideViews[0]?.id ?? sidePanel.view)
@@ -432,7 +433,7 @@ export function App() {
     }
     setSidePanel({ open: true, view })
   }
-  // Its icon, a shortcut or a status bar chip: opens the side panel on that view; pressed again it closes
+  // Its icon, a shortcut or a status bar item: opens the side panel on that view; pressed again it closes
   // it. The terminal's opens or hides the drawer (its shells keep running).
   const togglePanel = (panel: SideView | "terminal") => {
     if (panel === "terminal") return toggleTerminals()
@@ -1210,7 +1211,7 @@ export function App() {
         )}
       >
         <div style={{ width: sidePanelWidth }} className="h-full">
-          <SidePanel>
+          <SidePanel views={<SideViewButtons views={sideViews} open={sidePanelOpen ? sideView : null} onToggle={togglePanel} />}>
             {sideView === "git" &&
               (agent.changes ? (
                       <ChangesPanel
@@ -1255,8 +1256,25 @@ export function App() {
                           shown: shownCommit,
                         }}
                         repo={
-                          agent.repos.length > 1 ? (
-                            <RepoSelect repos={agent.repos} selected={agent.selectedRepo} onSelect={agent.selectRepo} />
+                          agent.repos.length > 1 || agent.gitBranch ? (
+                            <>
+                              {agent.repos.length > 1 && (
+                                <RepoSelect repos={agent.repos} selected={agent.selectedRepo} onSelect={agent.selectRepo} />
+                              )}
+                              {/* Of the repository picked: the server lists and switches its branches. */}
+                              {agent.gitBranch && (
+                                <BranchPicker
+                                  branch={agent.gitBranch}
+                                  branches={agent.gitBranches}
+                                  remoteBranches={agent.gitRemoteBranches}
+                                  disabled={!connected || running}
+                                  onSwitch={agent.switchBranch}
+                                  create={agent.branchCreate}
+                                  onCreate={agent.createBranch}
+                                  onCreateEdit={agent.clearBranchCreate}
+                                />
+                              )}
+                            </>
                           ) : null
                         }
                       />
@@ -1320,9 +1338,10 @@ export function App() {
           />
         )}
       </div>
-      <TitleBarEnd terminal={{ open: views.drawer, onToggle: toggleTerminals }} sidePanelOpen={sidePanelOpen}>
-        <SideViewButtons views={sideViews} open={sidePanelOpen ? sideView : null} onToggle={togglePanel} />
-      </TitleBarEnd>
+      <TitleBarEnd
+        terminal={{ open: views.drawer, onToggle: toggleTerminals }}
+        sidePanel={{ open: sidePanelOpen, available: sideViews.length > 0, onToggle: () => togglePanel(sideView) }}
+      />
       {askingPlace && terminalFolders && (
         <TerminalMenu
           at={terminalMenu.at}
@@ -1366,34 +1385,21 @@ export function App() {
     </div>
     <StatusBar left={<QuotaStatus pools={agent.quota} connector={agent.connector} />}>
       {/* What comes and goes first; what always shows last, at the window's edge. */}
+      <SubagentsStatus working={subagentsWorking} open={sidePanelOpen && sideView === "subagent"} onToggle={() => togglePanel("subagent")} />
+      <BookmarksStatus
+        count={agent.bookmarks.length}
+        unseen={newBookmarks}
+        open={bookmarksShown}
+        onToggle={() => togglePanel("bookmarks")}
+      />
       {changedCount > 0 && (
         <RepoChip repos={agent.repos} open={sidePanelOpen && sideView === "git"} onToggle={() => togglePanel("git")} />
       )}
-      {!isNew && sessionFolders && (
+      {!isNew && cwd !== null && (
         <PlaceStatus
-          entries={sessionFolders.filter((entry) => entry.folder !== ownRoot)}
-          showBranch={!agent.gitBranch || !ownBranch}
+          entries={sessionFolders?.filter((entry) => entry.folder !== ownRoot) ?? null}
           open={sidePanelOpen && sideView === "project"}
           onToggle={() => togglePanel("project")}
-        />
-      )}
-      {!isNew && sessionFolders && !(agent.gitBranch && ownBranch) && (
-        <BranchesStatus
-          entries={sessionFolders.filter((entry) => entry.folder !== ownRoot)}
-          onOpen={agent.requestProjectFolders}
-        />
-      )}
-      {/* The folder's own repository only: elsewhere a branch would belong to another folder. */}
-      {agent.gitBranch && ownBranch && (
-        <BranchPicker
-          branch={agent.gitBranch}
-          branches={agent.gitBranches}
-          remoteBranches={agent.gitRemoteBranches}
-          disabled={!connected || running}
-          onSwitch={agent.switchBranch}
-          create={agent.branchCreate}
-          onCreate={agent.createBranch}
-          onCreateEdit={agent.clearBranchCreate}
         />
       )}
       <ContextStatus usage={contextUsage} onCompact={canCompact ? () => agent.send("/compact") : undefined} />

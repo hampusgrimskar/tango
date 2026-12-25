@@ -217,7 +217,7 @@ interface ChangesPanelProps {
   stashing: boolean
   /** Stashes exactly these files, under this message (may be empty). */
   onStash: (files: string[], message: string) => void
-  /** The repository picker, when the conversation has several (shown in the header). */
+  /** The header: the repository picker when the conversation has several, and the branch picker. */
   repo?: ReactNode
   /** The last discard and how it went. */
   discard: DiscardInfo
@@ -329,8 +329,8 @@ export function ChangesPanel({
 
   return (
     <section aria-label="Git" className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      {/* Which repository, when there are several. */}
-      {repo && <header className="flex items-center border-b py-1 pl-1.5">{repo}</header>}
+      {/* Which repository, when there are several, and its branch. */}
+      {repo && <header className="flex min-w-0 items-center gap-1 border-b px-1.5 py-1">{repo}</header>}
       {/* The commit form: as in VS Code, above the files it commits. */}
       <form
         className="flex shrink-0 flex-col gap-1.5 border-b p-2"

@@ -15,8 +15,8 @@ import type { RepoInfo } from "@/lib/agent"
 import { cn } from "@/lib/utils"
 
 /**
- * The changes of the conversation's repositories, in the status bar while there are any: "+120 −30", with "in 2 repos"
- * when more than one has changes. A click opens or closes the Git panel.
+ * The changes of the conversation's repositories, in the status bar while there are any: "+120 −30". The tooltip has them per
+ * repository. A click opens or closes the Git panel.
  */
 export function RepoChip({ repos, open, onToggle }: { repos: RepoInfo[]; open: boolean; onToggle: () => void }) {
   const changed = repos.filter((repo) => repo.files > 0)
@@ -44,7 +44,6 @@ export function RepoChip({ repos, open, onToggle }: { repos: RepoInfo[]; open: b
         {added === 0 && removed === 0 && `${files}${more} changed`}
         {added > 0 && <span className="text-tg-diff-add">+{added}</span>}
         {removed > 0 && <span className="text-tg-diff-del">−{removed}</span>}
-        {where && <span>{where}</span>}
       </TooltipTrigger>
       {/* Like a menu (light in the light theme, dark in the dark one), not the inverted tooltip. */}
       <TooltipContent

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react"
-import { PanelLeftIcon, SquareTerminalIcon } from "lucide-react"
+import { PanelBottomIcon, PanelLeftIcon, PanelRightIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { formatBinding, useKeybinds } from "@/lib/keybinds"
@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 /**
  * The top row of the window has no bar of its own: each column (sessions, chat, viewer, side
  * panel) reaches the top in its own colour and starts with a 40 px row. The sessions
- * toggle lies over its left end (`TitleBarStart`), the side panel's views and the terminal toggle over its
+ * toggle lies over its left end (`TitleBarStart`), the side panel's and the terminal's toggles over its
  * right end (`TitleBarEnd`); the column under them keeps that room free (`HeaderRow`). In the Rounded
  * themes the row lies on the window itself and the rounded boxes start under it. In the
  * desktop app the row is the window's title bar: its empty parts move the window, macOS draws its
@@ -32,7 +32,7 @@ const START_WIDTH = `calc(${START_PADDING} + 28px)`
 /** The width of the window buttons on Windows and Linux (the window controls overlay); else 0. */
 const WINDOW_BUTTONS = "(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))"
 /** The width TitleBarEnd takes, with 6 px on both sides (it measures itself). */
-export const TITLE_BAR_END_WIDTH = `calc(${WINDOW_BUTTONS} + var(--tg-title-end, 60px) + 12px)`
+export const TITLE_BAR_END_WIDTH = `calc(${WINDOW_BUTTONS} + var(--tg-title-end, 56px) + 12px)`
 
 /** The sessions toggle, always in the same place. */
 export function TitleBarStart({ sidebarOpen, onToggleSidebar }: { sidebarOpen: boolean; onToggleSidebar: () => void }) {
@@ -63,20 +63,18 @@ export function TitleBarStart({ sidebarOpen, onToggleSidebar }: { sidebarOpen: b
   )
 }
 
-/** The side panel's views (`children`), then the terminal drawer's toggle. */
+/** The terminal drawer's toggle, then the side panel's: none while it has no view to show. */
 export function TitleBarEnd({
   terminal,
-  sidePanelOpen,
-  children,
+  sidePanel,
 }: {
   /** `at`: where the button is, for a menu under it. */
   terminal: { open: boolean; onToggle: (at: DOMRect) => void }
-  sidePanelOpen: boolean
-  children: ReactNode
+  sidePanel: { open: boolean; onToggle: () => void; available: boolean }
 }) {
   const key = useKeybinds().terminal
-  useWindowButtonColors(sidePanelOpen)
-  // Its width changes with the views offered and their counts: the rows under it read it from here.
+  useWindowButtonColors(sidePanel.open)
+  // Its width changes with the toggles offered: the rows under it read it from here.
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const element = ref.current
@@ -93,8 +91,6 @@ export function TitleBarEnd({
       style={{ right: `calc(${WINDOW_BUTTONS} + 6px)` }}
       className="absolute top-0 z-30 flex h-10 items-center [-webkit-app-region:no-drag]"
     >
-      {children}
-      <span aria-hidden className="mx-1.5 h-4 w-px bg-border" />
       <Button
         variant="ghost"
         size="icon-sm"
@@ -104,8 +100,21 @@ export function TitleBarEnd({
         title={`${terminal.open ? "Hide the terminal" : "Show a terminal"}${key ? ` (${formatBinding(key)})` : ""}`}
         onClick={(event) => terminal.onToggle(event.currentTarget.getBoundingClientRect())}
       >
-        <SquareTerminalIcon />
+        <PanelBottomIcon />
       </Button>
+      {sidePanel.available && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-tg-text-muted hover:bg-tg-nav-hover hover:text-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-tg-nav-hover"
+          aria-label={sidePanel.open ? "Hide the side panel" : "Show the side panel"}
+          title={sidePanel.open ? "Hide the side panel" : "Show the side panel"}
+          aria-expanded={sidePanel.open}
+          onClick={sidePanel.onToggle}
+        >
+          <PanelRightIcon />
+        </Button>
+      )}
     </div>
   )
 }

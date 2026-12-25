@@ -19,6 +19,7 @@ import { SettingsStore } from "./settings-store.js"
 import { TranscriptStore } from "./transcript-store.js"
 import { ProjectStore } from "./project-store.js"
 import { removeOrphanWorktrees } from "./worktrees.js"
+import { warmRepos } from "./warm-repos.js"
 import { handleTerminalSocket } from "./terminal.js"
 import { DEFAULT_CONNECTORS, type Connector } from "./connectors.js"
 import { SKILLS_DIR, SkillStore } from "./skills.js"
@@ -70,6 +71,11 @@ export interface ServerOptions {
    * again), so the first session does not wait for it. Off by default (tests).
    */
   warmAgents?: boolean
+  /**
+   * Look up the changes of every project's repositories when the server starts (warm-repos.ts), so
+   * their counts show at once when a session is opened. Off by default (tests).
+   */
+  warmRepos?: boolean
   /**
    * Remove the worktrees no stored session uses when the server starts (worktrees.ts,
    * removeOrphanWorktrees). Off by default (tests).
@@ -321,6 +327,10 @@ export async function startServer(
       )
     }
   }
+  let closed = false
+  if (options.warmRepos) {
+    void warmRepos(sessionStore, projectStore, () => closed).catch((error) => console.error("Could not look up the repositories ahead:", error))
+  }
   // Worktrees left by a crash, or by a server that stopped before it removed them.
   if (options.cleanWorktrees) {
     void (async () => {
@@ -339,6 +349,7 @@ export async function startServer(
     url: `http://${host}:${actualPort}`,
     close: () =>
       new Promise((resolve) => {
+        closed = true
         for (const client of [...wss.clients, ...termWss.clients]) client.terminate()
         processes.closeAll()
         wss.close()

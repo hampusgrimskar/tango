@@ -30,6 +30,7 @@ import {
   gitRepoOf,
   gitRepoSummary,
 } from "../dist/git.js"
+import { warmRepos } from "../dist/warm-repos.js"
 
 const git = (cwd, ...args) =>
   execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim()
@@ -738,6 +739,26 @@ describe("several repositories", () => {
       path.join(dir, "group/two"),
       path.join(dir, "one"),
     ])
+  })
+
+  test("warmRepos looks up the repositories of the projects and of the sessions' worktrees", async () => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-warm-")))
+    for (const repo of ["project/a", "linked", "tree/project", "archived"]) {
+      await mkdir(path.join(root, repo), { recursive: true })
+      git(path.join(root, repo), "init", "--quiet", "--initial-branch=main")
+      await writeFile(path.join(root, repo, "new.txt"), "1\n")
+    }
+    const at = (name) => path.join(root, name)
+    const session = (cwd, more) => ({ connectorId: "x", sessionId: cwd, cwd, updatedAt: "2026-01-01", ...more })
+    const worktree = { id: "t", branch: "main", dir: at("tree"), repos: [{ repo: at("project"), path: at("tree/project"), base: "x" }] }
+    const sessions = { list: async () => [session(at("project"), { worktree }), session(at("archived"), { archived: true })] }
+    const projects = { list: async () => [{ root: at("project"), folders: [at("linked"), at("missing")] }] }
+    await warmRepos(sessions, projects, () => true)
+    assert.equal(lastRepoSummary(at("linked")), undefined, "stopped")
+    await warmRepos(sessions, projects, () => false)
+    for (const repo of ["project/a", "linked", "tree/project"]) assert.equal(lastRepoSummary(at(repo))?.added, 1, repo)
+    assert.equal(lastRepoSummary(at("archived")), undefined)
+    await rm(root, { recursive: true, force: true })
   })
 
   test("gitPlace tells the branch and a linked worktree from git's files", async () => {

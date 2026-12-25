@@ -537,6 +537,7 @@ type ServerMessage =
   | { type: "file_content"; path: string; text?: string; binary?: boolean; truncated?: boolean; mtime?: number; error?: string }
   | { type: "file_saved"; path: string; mtime?: number; error?: string; conflict?: boolean }
   | { type: "branch_result"; branch?: string; error?: string }
+  | { type: "branches"; repo: string; branches: string[]; remoteBranches: string[] }
   | { type: "worktree_mode"; enabled: boolean }
   | { type: "project_folders"; folder: string; entries: ProjectFolder[] }
   | { type: "worktree_check"; branch: string; problems: string[] }
@@ -878,6 +879,8 @@ export function useAgent() {
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null)
   /** The branch is the one of the repository the folder itself is in. */
   const [gitOwn, setGitOwn] = useState(false)
+  // By repository root, asked for when its branches are opened in the list of repositories.
+  const [repoBranches, setRepoBranches] = useState<Record<string, { branches: string[]; remoteBranches: string[] }>>({})
   /** The conversation's Bookmarks tab. */
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
   /** The files of the session's folders, asked for when the search palette opens; null until they come. */
@@ -1118,6 +1121,9 @@ export function useAgent() {
             id: ++noticeCount,
             text: `Kept the worktrees of ${message.branch}: ${message.problems.join(", ")}`,
           })
+          break
+        case "branches":
+          setRepoBranches((prev) => ({ ...prev, [message.repo]: { branches: message.branches, remoteBranches: message.remoteBranches } }))
           break
         case "branch_result":
           setBranchCreate((prev) =>
@@ -1816,6 +1822,11 @@ export function useAgent() {
     post({ type: "refresh_changes" })
   }, [])
 
+  /** The branches of one repository of the conversation; they land in repoBranches. */
+  const requestBranches = useCallback((repo: string) => {
+    post({ type: "get_branches", repo })
+  }, [])
+
   /** Points the Git panel at another repository of the conversation; "changes" and "repos" follow. */
   const selectRepo = useCallback((root: string) => {
     post({ type: "select_repo", root })
@@ -1898,13 +1909,13 @@ export function useAgent() {
   }, [])
 
   /** git switch in the working directory; the server answers with "git" (or "error"). */
-  const switchBranch = useCallback((branch: string) => {
-    post({ type: "switch_branch", branch })
+  const switchBranch = useCallback((branch: string, repo?: string) => {
+    post({ type: "switch_branch", branch, repo })
   }, [])
 
   /** Creates a branch at the current commit and switches to it; the answer arrives as "branch_result". */
-  const createBranch = useCallback((name: string) => {
-    if (post({ type: "create_branch", name })) setBranchCreate((prev) => ({ status: "creating", count: prev.count }))
+  const createBranch = useCallback((name: string, repo?: string) => {
+    if (post({ type: "create_branch", name, repo })) setBranchCreate((prev) => ({ status: "creating", count: prev.count }))
   }, [])
 
   /** Forgets the last branch error (the dialog was closed or edited). */
@@ -1976,6 +1987,8 @@ export function useAgent() {
     repos,
     selectedRepo,
     gitOwn,
+    repoBranches,
+    requestBranches,
     selectRepo,
     refreshRepos,
     projectFolderList,

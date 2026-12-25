@@ -21,7 +21,8 @@ import { BookmarksStatus, ContextStatus, PlaceStatus, QuotaStatus, StatusBar, Su
 import { TitleBarEnd, TitleBarStart } from "@/components/title-bar"
 import { ChatHeader } from "@/components/chat-header"
 import { PromptInput } from "@/components/prompt-input"
-import { RepoChip, RepoSelect } from "@/components/repo-chip"
+import { RepoChip } from "@/components/repo-chip"
+import { RepoList } from "@/components/repo-list"
 import { ProjectPanel } from "@/components/project-panel"
 import { BookmarksPanel } from "@/components/bookmarks-panel"
 import { SidePanel, SideViewButtons, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
@@ -401,6 +402,8 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(SIDE_PANEL_KEY, JSON.stringify(sidePanel))
   }, [sidePanel])
+  // The Git view's repositories without changes, folded away until asked for.
+  const [showUnchangedRepos, setShowUnchangedRepos] = useState(false)
   const [sidePanelWidth, setSidePanelWidth] = useState(() => clampSideWidth(Number(localStorage.getItem(SIDE_WIDTH_KEY)) || 360))
   const [resizingSide, setResizingSide] = useState(false)
   // The views it offers now: Git with a repository, Bookmarks with bookmarks, Outline with prompts,
@@ -1255,26 +1258,38 @@ export function App() {
                           onOpenFile: (hash, path) => openDiff({ kind: "commit", hash, path }),
                           shown: shownCommit,
                         }}
+                        branch={agent.gitBranch}
                         repo={
-                          agent.repos.length > 1 || agent.gitBranch ? (
-                            <>
-                              {agent.repos.length > 1 && (
-                                <RepoSelect repos={agent.repos} selected={agent.selectedRepo} onSelect={agent.selectRepo} />
-                              )}
-                              {/* Of the repository picked: the server lists and switches its branches. */}
-                              {agent.gitBranch && (
-                                <BranchPicker
-                                  branch={agent.gitBranch}
-                                  branches={agent.gitBranches}
-                                  remoteBranches={agent.gitRemoteBranches}
-                                  disabled={!connected || running}
-                                  onSwitch={agent.switchBranch}
-                                  create={agent.branchCreate}
-                                  onCreate={agent.createBranch}
-                                  onCreateEdit={agent.clearBranchCreate}
-                                />
-                              )}
-                            </>
+                          agent.repos.length > 0 ? (
+                            <RepoList
+                              repos={agent.repos}
+                              selected={agent.selectedRepo}
+                              onSelect={agent.selectRepo}
+                              branchOf={(repo) =>
+                                repo.branch && (
+                                  <BranchPicker
+                                    branch={repo.branch}
+                                    branches={agent.repoBranches[repo.root]?.branches ?? []}
+                                    remoteBranches={agent.repoBranches[repo.root]?.remoteBranches ?? []}
+                                    onOpen={() => agent.requestBranches(repo.root)}
+                                    disabled={!connected || running}
+                                    onSwitch={(branch) => agent.switchBranch(branch, repo.root)}
+                                    create={agent.branchCreate}
+                                    onCreate={(name) => agent.createBranch(name, repo.root)}
+                                    onCreateEdit={agent.clearBranchCreate}
+                                    // No chevron: the rows are read as a table (user).
+                                    className={cn(
+                                      // Its hover stands out from the row's (user): a tint of the text colour, so darker or brighter by theme.
+                                      "h-5 [&>svg:last-child]:hidden hover:bg-foreground/10 aria-expanded:bg-foreground/10 dark:hover:bg-foreground/15",
+                                      // As bright as the rest of the picked one's row.
+                                      repo.root === agent.selectedRepo && "text-foreground"
+                                    )}
+                                  />
+                                )
+                              }
+                              showUnchanged={showUnchangedRepos}
+                              onShowUnchanged={setShowUnchangedRepos}
+                            />
                           ) : null
                         }
                       />

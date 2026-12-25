@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import type { BranchCreateInfo } from "@/lib/agent"
+import { cn } from "@/lib/utils"
 
 interface BranchPickerProps {
   /** Current branch, or the short commit hash when HEAD is detached. */
@@ -41,6 +42,9 @@ interface BranchPickerProps {
   onCreate: (name: string) => void
   /** The name is being edited or the dialog closed: forget the last error. */
   onCreateEdit: () => void
+  /** The list opens: the caller asks for the branches, when it has not got them. */
+  onOpen?: () => void
+  className?: string
 }
 
 /**
@@ -57,6 +61,8 @@ export function BranchPicker({
   create,
   onCreate,
   onCreateEdit,
+  onOpen,
+  className,
 }: BranchPickerProps) {
   const [listOpen, setListOpen] = useState(false)
   const [open, setOpen] = useState(false)
@@ -86,7 +92,10 @@ export function BranchPicker({
         items={groups}
         value={branch}
         open={listOpen}
-        onOpenChange={setListOpen}
+        onOpenChange={(next) => {
+          setListOpen(next)
+          if (next) onOpen?.()
+        }}
         onValueChange={(next) => {
           if (typeof next === "string" && next !== branch) onSwitch(next)
         }}
@@ -95,7 +104,7 @@ export function BranchPicker({
         <ComboboxTrigger
           aria-label={`Git branch: ${branch}. Switch branch`}
           title="Git branch: click to switch"
-          className={STATUS_ITEM}
+          className={cn(STATUS_ITEM, className)}
         >
           <GitBranchIcon className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate">{branch}</span>

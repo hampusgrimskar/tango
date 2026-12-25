@@ -1,16 +1,7 @@
-import { ChevronDownIcon, GitBranchIcon } from "lucide-react"
+import { GitBranchIcon } from "lucide-react"
 
 import { STATUS_ITEM } from "@/components/status-bar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import type { RepoInfo } from "@/lib/agent"
 import { cn } from "@/lib/utils"
 
@@ -88,46 +79,5 @@ export function RepoChip({ repos, open, onToggle }: { repos: RepoInfo[]; open: b
         )}
       </TooltipContent>
     </Tooltip>
-  )
-}
-
-/** The repository the Commit, History and Stash tabs work on, when the conversation has several. */
-export function RepoSelect({
-  repos,
-  selected,
-  onSelect,
-}: {
-  repos: RepoInfo[]
-  selected: string | null
-  onSelect: (root: string) => void
-}) {
-  const current = repos.find((repo) => repo.root === selected)
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        title={current ? `${current.root}: the repository these tabs work on` : "The repository these tabs work on"}
-        // A fixed width (narrower in a narrow Git panel), so the tabs beside it stay in place when another repository is picked.
-        className="flex h-7 w-40 shrink-0 @max-[520px]:w-28 items-center justify-between gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground aria-expanded:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
-      >
-        <span className="min-w-0 truncate">{current?.name ?? "Repository"}</span>
-        <ChevronDownIcon aria-hidden className="size-3 shrink-0" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-auto min-w-56 max-w-sm">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Repository</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={selected ?? ""} onValueChange={(root: string) => root !== selected && onSelect(root)}>
-            {repos.map((repo) => (
-              <DropdownMenuRadioItem key={repo.root} value={repo.root} title={repo.root} closeOnClick>
-                <span className="min-w-0 truncate">{repo.name}</span>
-                {repo.branch && <span className="truncate font-mono text-xs text-muted-foreground">{repo.branch}</span>}
-                <span className="ml-auto pl-3 font-mono text-xs text-muted-foreground">
-                  {repo.files === 0 ? "clean" : `${repo.files}${repo.truncated ? "+" : ""}`}
-                </span>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
   )
 }

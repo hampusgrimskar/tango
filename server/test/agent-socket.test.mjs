@@ -2131,21 +2131,34 @@ describe("agent socket", () => {
     await c.until((m) => m.type === "changes")
     c.messages.length = 0
     send(c, { type: "set_cwd", path: workspace })
-    // The folder is no repository: the first one found is shown.
+    // The folder is no repository: the first one found with changes is shown.
     const listed = await c.until((m) => m.type === "repos" && !m.cached && m.repos.length === 2)
     assert.deepEqual(
       listed.repos.map((r) => [r.name, r.branch, r.files, r.added]),
       [["a", "main", 0, 0], ["b", "main", 1, 2]]
     )
-    assert.equal(listed.selected, a)
-    assert.equal((await c.until((m) => m.type === "changes" && m.repo === a)).files.length, 0)
+    assert.equal(listed.selected, b)
+    await c.until((m) => m.type === "changes" && m.repo === b)
 
+    // The branches of a repository that is not picked, and switching them, leave the pick alone.
+    execFileSync("git", ["-C", a, "branch", "side"])
+    send(c, { type: "get_branches", repo: a })
+    assert.deepEqual((await c.until((m) => m.type === "branches")).branches.sort(), ["main", "side"])
+    c.messages.length = 0
+    send(c, { type: "switch_branch", branch: "side", repo: a })
+    const switched = await c.until((m) => m.type === "repos" && m.repos[0].branch === "side")
+    assert.equal(switched.selected, b)
+
+    send(c, { type: "select_repo", root: a })
+    await c.until((m) => m.type === "changes" && m.repo === a)
+    send(c, { type: "switch_branch", branch: "main", repo: a })
+    await c.until((m) => m.type === "git" && m.branch === "main")
     c.messages.length = 0
     send(c, { type: "select_repo", root: b })
     const changes = await c.until((m) => m.type === "changes" && m.repo === b)
     assert.deepEqual(changes.files.map((f) => f.path), ["new.txt"])
     assert.equal((await c.until((m) => m.type === "git")).own, false, "the workspace folder is in no repository")
-    assert.equal((await c.until((m) => m.type === "repos")).selected, b)
+    await c.until((m) => m.type === "repos" && m.selected === b)
     send(c, { type: "get_diff", path: "new.txt" })
     assert.match((await c.until((m) => m.type === "diff" && m.path === "new.txt")).text, /^\+x$/m)
 

@@ -13,9 +13,7 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-**Status bar redesign** (user, 2026-12-23)
-- Done so far: built as under Decisions, "What the status bar shows"; the limit and the ring open popovers. Loading made faster: branches are read from git's files (`gitPlace`), and a session's folders and context use are sent when it is opened, before its agent has loaded it. The change counts take one git process for a repository without changes, and the last known ones (`lastRepoSummary`, in memory) show until git answers; the server looks up every project's when it starts, in the order of "Your turn" (`warm-repos.ts`). They also show for another session of the same folder, and before the history. They are not kept for the next start: they could be days old (user). Instead the agents start only after those of "Your turn" are looked up. The branch is sent ahead of git (`sendGitAhead`), and a switch looks up each repository once, not twice. The first click after a start waited for git programs to start, not for git: Tango now starts the real git instead of the launcher on the PATH, shares one lookup per repository, looks up the missing ones first and begins before the server listens. Kiro replays every past context use when a session is loaded: only the last one is sent. The meter no longer fills up while Claude Code's adapter assumes a 200,000 token window (`steadyUsage`).
-- Next step: the user tries it and decides on merging PR #170 (not to be merged before that).
+Nothing.
 
 ## Next up
 
@@ -33,11 +31,11 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-25: Status bar redesign (user; PR #170; Decisions: "What the status bar shows"). The plan limit is on the left, the session on the right. The server looks up the change counts when it starts, in the order of "Your turn" (`warm-repos.ts`), and keeps them in memory only (user). Checked in Electron with real data. Not checked: Windows and Linux, the meter of a real Claude Code session.
 - 2026-12-23: Title bar: sessions toggle only (user; PR #169). No logo or name; New session stays beside the search only (user). `title-bar.tsx`: the room for the macOS traffic lights is divided by the page's zoom (`zoomFactor`, `desktop/src/preload.cts`). Not checked: Windows and Linux.
 - 2026-12-23: Terminal menu on Cmd+O (user; PR #168). Cmd+J and the title bar's button show and hide the terminals; Cmd+O (`terminalMenu` in `keybinds.ts`) opens the menu with the open terminals first. Checked in the browser with a throwaway `HOME`. Not checked: Electron, Windows and Linux.
 - 2026-12-23: Settings dialog redesigned (user; PR #167; Decisions: "App settings in one dialog"). Sidebar pages in `GROUPS` of `app-settings.tsx`; shared rows and the i icon in `settings-parts.tsx`; Models and Agents in `favourite-settings.tsx`; the search in `settings-search.ts` and `fuzzyMatch` (`fuzzy.ts`). Not checked: Electron and the themes other than Rounded Dark and Light.
 - 2026-12-23: Rounded themes: boxes under the top row (user; PR #166). The logo, title and top right buttons lie on the window, the chat and right panel boxes start under them (`App.tsx` draws the chat's box, `side-panel.tsx`, `title-bar.tsx`). The macOS traffic lights follow the page's zoom (`set-traffic-lights-centre`, `desktop/src/main.ts`). Not checked: Windows and Linux.
-- 2026-12-23: Light and Dark restyled (user; PR #165). Colours in `index.css`; the `plain:` variant covers Light, Dark and their Rounded versions only. In the Rounded themes the right panel is as high as the chat and the top right buttons do not move when it opens. Not checked: Electron, the look of Rounded Darcula.
 
 ## Decisions
 

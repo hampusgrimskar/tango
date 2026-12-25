@@ -527,9 +527,9 @@ type ServerMessage =
   | { type: "queue_returned"; items: QueuedMessage[] }
   | ({ type: "usage" } & Usage)
   | { type: "cwd"; path: string }
-  | { type: "git"; branch: string | null; branches: string[]; remoteBranches?: string[] }
+  | { type: "git"; own: boolean; branch: string | null; branches: string[]; remoteBranches?: string[] }
   | { type: "changes"; repo?: string | null; files: ChangedFile[] | null; truncated: boolean }
-  | { type: "repos"; repos: RepoInfo[]; selected: string | null; folderRepo?: string | null }
+  | { type: "repos"; repos: RepoInfo[]; selected: string | null; cached?: boolean }
   | { type: "bookmarks"; bookmarks: Bookmark[] }
   | { type: "path_opened"; path: string; resolved?: string; dir?: boolean; error?: string }
   | ({ type: "file_list" } & ProjectFileList)
@@ -876,8 +876,8 @@ export function useAgent() {
   const [repos, setRepos] = useState<RepoInfo[]>([])
   const [projectFolderList, setProjectFolderList] = useState<{ folder: string; entries: ProjectFolder[] } | null>(null)
   const [selectedRepo, setSelectedRepo] = useState<string | null>(null)
-  /** The repository the folder itself is in (null: none); the branch above the prompt is its. */
-  const [folderRepo, setFolderRepo] = useState<string | null>(null)
+  /** The branch is the one of the repository the folder itself is in. */
+  const [gitOwn, setGitOwn] = useState(false)
   /** The conversation's Bookmarks tab. */
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
   /** The files of the session's folders, asked for when the search palette opens; null until they come. */
@@ -1043,6 +1043,7 @@ export function useAgent() {
           break
         }
         case "git":
+          setGitOwn(message.own)
           setGitBranch(message.branch)
           setGitBranches(message.branches)
           setGitRemoteBranches(message.remoteBranches ?? [])
@@ -1087,7 +1088,8 @@ export function useAgent() {
         case "repos": {
           setRepos(message.repos)
           setSelectedRepo(message.selected)
-          setFolderRepo(message.folderRepo ?? null)
+          // Old: what differs in git's answer did not change just now.
+          if (message.cached) break
           // Which files changed since the last report, while a reply ran: that turn changed them.
           const signatures = new Map<string, string>()
           for (const repo of message.repos) {
@@ -1333,6 +1335,10 @@ export function useAgent() {
           setCwdState(message.path)
           folder = message.path
           setProjectFolderList(null)
+          // The last folder's; this one's follow ("git", "repos").
+          setGitBranch(null)
+          setRepos([])
+          setSelectedRepo(null)
           setFileList(null)
           setFileContents({})
           setFileSaves({})
@@ -1969,7 +1975,7 @@ export function useAgent() {
     changesRepo,
     repos,
     selectedRepo,
-    folderRepo,
+    gitOwn,
     selectRepo,
     refreshRepos,
     projectFolderList,

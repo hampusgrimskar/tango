@@ -927,6 +927,66 @@ describe("agent socket", () => {
     c.socket.close()
   })
 
+  test("the context uses an agent replays with the history do not show, only the last", async () => {
+    const c = await open(server)
+    c.prompt("window 4000000 2000000 1000000", "v3")
+    await c.until((m) => m.type === "turn_end")
+    const { sessionId } = c.lastSession
+    send(c, { type: "new_session", connectorId: "v3" })
+    await c.until((m) => m.type === "session" && m.sessionId !== sessionId)
+    c.messages.length = 0
+    send(c, { type: "open_session", connectorId: "v3", sessionId })
+    await c.until((m) => m.type === "session")
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const shown = c.messages.filter((m) => m.type === "usage").map((m) => m.size)
+    assert.ok(shown.length > 0)
+    assert.equal(shown.at(-1), 1000000)
+    assert.ok(!shown.includes(2000000), JSON.stringify(shown))
+    c.socket.close()
+  })
+
+  test("a smaller context window during a reply does not fill the meter; one that lasts counts", async () => {
+    const c = await open(server)
+    const sizes = async (text) => {
+      c.messages.length = 0
+      c.prompt(text)
+      await c.until((m) => m.type === "turn_end")
+      return c.messages.filter((m) => m.type === "usage").map((m) => [m.size, Number(m.percent.toFixed(1))])
+    }
+    assert.deepEqual(await sizes("window 1000000"), [[1000000, 20.6]])
+    assert.deepEqual(await sizes("window 200000 1000000"), [[1000000, 20.6], [1000000, 20.6]])
+    assert.deepEqual(await sizes("window 200000"), [[1000000, 20.6], [200000, 103]])
+    assert.deepEqual(await sizes("window 200000"), [[200000, 103]])
+    c.socket.close()
+  })
+
+  test("repos: another session of the same folder shows its last known counts before its history", async () => {
+    const folder = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-same-")))
+    execFileSync("git", ["-C", folder, "init", "--quiet", "--initial-branch=main"])
+    await writeFile(path.join(folder, "new.txt"), "1\n")
+    const c = await open(server)
+    send(c, { type: "set_cwd", path: folder })
+    await c.until((m) => m.type === "cwd" && m.path === folder)
+    c.prompt("first", "v3")
+    await c.until((m) => m.type === "turn_end")
+    const { sessionId } = c.lastSession
+    send(c, { type: "new_session", connectorId: "v3" })
+    await c.until((m) => m.type === "session" && m.sessionId !== sessionId)
+    await c.until((m) => m.type === "repos" && m.repos[0]?.root === folder)
+    c.messages.length = 0
+    // Lookups that run do not hold it back.
+    for (let i = 0; i < 3; i++) send(c, { type: "refresh_changes" })
+    send(c, { type: "open_session", connectorId: "v3", sessionId })
+    await c.until((m) => m.type === "session")
+    const from = c.messages.findIndex((m) => m.type === "conversation")
+    const cached = c.messages.findIndex((m, i) => i > from && m.type === "repos" && m.cached)
+    assert.ok(cached !== -1 && cached < c.messages.findIndex((m) => m.type === "history"))
+    assert.equal(c.messages[cached].repos[0].added, 1)
+    await c.until((m) => m.type === "repos" && !m.cached)
+    c.socket.close()
+    await rm(folder, { recursive: true, force: true })
+  })
+
   test("the last context use of a session is shown again when it is opened", async () => {
     const c = await open(server)
     c.prompt("plan", "v3")
@@ -939,6 +999,13 @@ describe("agent socket", () => {
     // The fake agent, like Claude Code, reports none when a session is loaded.
     const usage = await c.until((m) => m.type === "usage")
     assert.deepEqual([usage.percent, usage.used, usage.size], [85, 170000, 200000])
+    // Before the agent has loaded it, which can take seconds; and once only.
+    await c.until((m) => m.type === "session")
+    await c.until((m) => m.type === "project_folders")
+    const order = c.messages.map((m) => m.type)
+    assert.ok(order.indexOf("usage") > order.indexOf("conversation"))
+    assert.ok(order.indexOf("usage") < order.indexOf("session"))
+    assert.equal(order.filter((type) => type === "usage").length, 1)
     c.socket.close()
   })
 
@@ -1952,7 +2019,8 @@ describe("agent socket", () => {
     assert.equal((await c.until((m) => m.type === "git")).branch, null) // cwd is not a repo
     c.messages.length = 0
     send(c, { type: "set_cwd", path: repo })
-    assert.equal((await c.until((m) => m.type === "git")).branch, "main")
+    assert.equal((await c.until((m) => m.type === "git" && m.ahead)).branch, "main")
+    assert.deepEqual((await c.until((m) => m.type === "git" && !m.ahead)).branches, ["main"])
     send(c, { type: "start", connectorId: "fake" })
     await c.until((m) => m.type === "session")
     git("switch", "--quiet", "-c", "feat/y") // e.g. the agent switches branches
@@ -2064,7 +2132,7 @@ describe("agent socket", () => {
     c.messages.length = 0
     send(c, { type: "set_cwd", path: workspace })
     // The folder is no repository: the first one found is shown.
-    const listed = await c.until((m) => m.type === "repos" && m.repos.length === 2)
+    const listed = await c.until((m) => m.type === "repos" && !m.cached && m.repos.length === 2)
     assert.deepEqual(
       listed.repos.map((r) => [r.name, r.branch, r.files, r.added]),
       [["a", "main", 0, 0], ["b", "main", 1, 2]]
@@ -2076,6 +2144,7 @@ describe("agent socket", () => {
     send(c, { type: "select_repo", root: b })
     const changes = await c.until((m) => m.type === "changes" && m.repo === b)
     assert.deepEqual(changes.files.map((f) => f.path), ["new.txt"])
+    assert.equal((await c.until((m) => m.type === "git")).own, false, "the workspace folder is in no repository")
     assert.equal((await c.until((m) => m.type === "repos")).selected, b)
     send(c, { type: "get_diff", path: "new.txt" })
     assert.match((await c.until((m) => m.type === "diff" && m.path === "new.txt")).text, /^\+x$/m)
@@ -2097,8 +2166,17 @@ describe("agent socket", () => {
     send(c, { type: "set_cwd", path: a })
     const back = await c.until((m) => m.type === "repos")
     assert.equal(back.selected, a)
-    assert.equal(back.folderRepo, a)
-    assert.equal(listed.folderRepo, null, "the workspace folder is in no repository")
+    assert.equal((await c.until((m) => m.type === "git" && m.own)).branch, "main")
+
+    // Back in the first folder: the last known counts first, then what git says now.
+    await c.until((m) => m.type === "repos" && !m.cached)
+    await writeFile(path.join(b, "new.txt"), "x\ny\nz\n")
+    c.messages.length = 0
+    send(c, { type: "set_cwd", path: workspace })
+    const fresh = await c.until((m) => m.type === "repos" && !m.cached && m.repos.length === 2)
+    const old = c.messages.find((m) => m.type === "repos" && m.cached && m.repos.length === 2)
+    assert.ok(old && c.messages.indexOf(old) < c.messages.indexOf(fresh))
+    assert.deepEqual([old.repos[1].added, fresh.repos[1].added], [2, 3])
     c.socket.close()
     await rm(workspace, { recursive: true, force: true })
   })
@@ -2118,7 +2196,6 @@ describe("agent socket", () => {
     c.messages.length = 0
     c.prompt(`write-to ${path.join(far, "src", "..", "far.txt")}`)
     const repos = await c.until((m) => m.type === "repos" && m.repos.some((r) => r.root === far && r.files === 1))
-    assert.equal(repos.folderRepo, null)
     assert.deepEqual(repos.repos.find((r) => r.root === far).changes.map((f) => f.path), ["far.txt"])
     await c.until((m) => m.type === "turn_end")
     // Stored with the session: opened again, it still knows the repository.

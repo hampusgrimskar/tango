@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { GitBranchIcon, PlusIcon } from "lucide-react"
 
+import { STATUS_ITEM } from "@/components/status-bar"
 import { Button } from "@/components/ui/button"
 import {
   Combobox,
@@ -94,7 +95,7 @@ export function BranchPicker({
         <ComboboxTrigger
           aria-label={`Git branch: ${branch}. Switch branch`}
           title="Git branch: click to switch"
-          className="inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-md px-1 font-mono text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+          className={STATUS_ITEM}
         >
           <GitBranchIcon className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate">{branch}</span>

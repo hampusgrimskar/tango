@@ -13,6 +13,7 @@ import {
   type Image,
   type MessageId,
   type PermissionRequest,
+  type Usage,
 } from "./acp-session.js"
 import { autoApproveOption, NO_AUTO_APPROVE, parseAutoApprove } from "./auto-approve.js"
 import { publicConnector, type Connector } from "./connectors.js"
@@ -28,7 +29,8 @@ import {
   findRepos,
   gitBranch,
   gitPlace,
-  gitBranches,
+  gitBranchLists,
+  type BranchLists,
   gitCommit,
   gitCommitDiff,
   gitCommitFiles,
@@ -39,10 +41,10 @@ import {
   gitLog,
   gitPull,
   gitPush,
-  gitRemoteBranches,
   gitRepoOf,
   gitRepoRoot,
   gitRepoSummary,
+  lastRepoSummary,
   gitSync,
   gitStashAction,
   gitStashList,
@@ -341,16 +343,15 @@ import {
  *                                              session (its worktree), nested = a repository under it,
  *                                              main = { branch } of the folder itself when path is
  *                                              the session's worktree of it, else null
- *   { type: "repos", repos, selected, folderRepo }   the repositories of the conversation: the folder's
+ *   { type: "repos", repos, selected, cached? }   the repositories of the conversation: the folder's
  *                                              own, those in the folders one or two levels under
  *                                              it, and those its agent changed files in
  *                                              (StoredSession.repos); repos: [{ root, name, branch,
  *                                              files, added, removed, truncated, changes }]
  *                                              (changes: the files as in "changes"); selected = the
- *                                              root the Git panel shows (null: none); folderRepo =
- *                                              the root of the folder's own repository (null: the
- *                                              folder is in none). Sent when it
- *                                              differs, after each lookup of "changes"
+ *                                              root the Git panel shows (null: none). Sent when it
+ *                                              differs, after each lookup of "changes"; cached = as
+ *                                              last known, git's answer follows
  *   { type: "bookmarks", bookmarks: [{ path, dir, new? }] }   the Bookmarks tab of the conversation on
  *                                              screen: what a ```bookmarks block of its agent's
  *                                              replies (reply-bookmarks.ts) or the user bookmarked,
@@ -372,13 +373,16 @@ import {
  *   { type: "dir_listing", path, entries: [{ name, dir, link? }], truncated }   answer to list_dir,
  *                                              folders first; .git and .DS_Store left out; or
  *                                              { path, error }
- *   { type: "git", branch, branches, remoteBranches, sync }   git branch of the directory
+ *   { type: "git", own, branch, branches, remoteBranches, sync?, ahead? }   git branch of the directory
  *                                              (short hash when detached, null outside a repo),
+ *                                              own = it is the repository the folder itself is in,
  *                                              its local branches, the remote branches without a
  *                                              local one ("origin/feat") and the upstream state
  *                                              { upstream, ahead, behind, hasRemote }; after
  *                                              hello, each directory change, each turn and
  *                                              switch_branch
+ *                                              (sync: after fetch, pull and push only; ahead: the
+ *                                              branches as last known, the full message follows)
  *   { type: "branch_result", branch }          the branch was created; or { error } (invalid or
  *                                              taken name, ...): an answer, not an "error" message
  *   { type: "worktree_mode", enabled }         whether new sessions start in new worktrees (off
@@ -652,8 +656,20 @@ const CHANGES_DEBOUNCE_MS = 300
 /** Git is looked at again at most this often after events in the project's folders. */
 const STATUS_THROTTLE_MS = 500
 
+/** The branches of each repository, as last looked up. */
+const branchLists = new Map<string, BranchLists>()
+
+/** The context window (tokens) of each connector's models, as last reported. */
+const contextWindows = new Map<string, number>()
+const windowKey = (connectorId: string, usage: Usage) => `${connectorId}\n${usage.model ?? ""}`
+function noteWindow(connectorId: string, usage: Usage) {
+  if (usage.size) contextWindows.set(windowKey(connectorId, usage), usage.size)
+}
+
 /** A live agent session of a connection (see `view` and `background` in handleAgentSocket). */
 interface Slot {
+  /** The last context use its agent reported with a smaller window than known (steadyUsage). */
+  doubtedUsage?: Usage & { type: "usage" }
   /** Its worktrees are still being looked up or made again. */
   placing: boolean
   /** Set once the agent has started. */
@@ -839,6 +855,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   let selectedRepo: string | null = null
   /** The worktrees whose repositories the Git panel shows (the session on screen's), if any. */
   let gitTree: string | undefined
+  /** Another folder is open, and the Git panel does not show it yet: it waits for the session's worktrees. */
+  let gitBehind = false
   /** The repositories of the folder, looked up once per folder (refresh_repos looks again). */
   let workspaceRepos: { folder: string; repos: Promise<string[]> } | null = null
   /** The repository of each folder of a changed file, so a tool call costs no git call twice. */
@@ -853,17 +871,17 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     const tree = view?.worktree
     const key = `${cwd}\n${tree?.id ?? ""}`
     if (force || !workspaceRepos || workspaceRepos.folder !== key) {
-      const folder = cwd
-      const repos = (async () => {
-        const found: Array<string | null> = []
-        for (const dir of [folder, ...(await projectFolders(folder))].map((d) => worktreeOf(tree, d))) {
-          found.push(await gitRepoRoot(dir), ...(await Promise.all((await findRepos(dir)).map(gitRepoRoot))))
-        }
-        return [...new Set(found.filter((root): root is string => root !== null))]
-      })()
-      workspaceRepos = { folder: key, repos }
+      workspaceRepos = { folder: key, repos: findWorkspace(cwd, tree) }
     }
     return workspaceRepos.repos
+  }
+
+  async function findWorkspace(folder: string, tree: Worktree | undefined) {
+    const found: Array<string | null> = []
+    for (const dir of [folder, ...(await projectFolders(folder))].map((d) => worktreeOf(tree, d))) {
+      found.push(await gitRepoRoot(dir), ...(await Promise.all((await findRepos(dir)).map(gitRepoRoot))))
+    }
+    return [...new Set(found.filter((root): root is string => root !== null))]
   }
 
   /** The repositories of the conversation on screen: its folder's, then the ones its agent changed files in. */
@@ -1160,49 +1178,95 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
 
   /** The last "repos" message, so only differences are sent. */
   let lastRepos = ""
-  let reposBusy = false
+  /** Counts the folders and sessions shown: a lookup that began for an earlier one is not sent. */
+  let reposShown = 0
+  /** The `reposShown` a lookup runs for, if one does. */
+  let reposBusy: number | null = null
   let reposAgain = false
 
-  /** Sends the repositories of the conversation with their changes, and the one the Git panel shows. */
-  async function sendRepos(force = false) {
-    if (force) lastRepos = ""
-    if (reposBusy) {
+  /**
+   * Sends the repositories as they were when git was last asked (`cached`); the ones it was not
+   * asked about yet are looked up first. `opening`: a session that is about to be opened, before it
+   * is the view. `wait`: for those lookups too.
+   */
+  async function sendCachedRepos(opening?: { tree: Worktree | undefined; repos: string[] }, wait = false) {
+    if (opening) {
+      reposShown++
+      lastRepos = ""
+    }
+    const shown = reposShown
+    const roots = opening ? [...new Set([...(await findWorkspace(cwd, opening.tree)), ...opening.repos])] : await knownRepos()
+    const selected = opening
+      ? ((await gitRepoRoot(worktreeOf(opening.tree, cwd))) ?? roots[0] ?? null)
+      : await gitRepoRoot(await repoDir())
+    if (opening) await sendGitAhead(selected ?? cwd, selected !== null && selected === (await gitRepoRoot(worktreeOf(opening.tree, cwd))), () => shown === reposShown)
+    const show = () => {
+      const repos = roots.map(lastRepoSummary).filter((r) => r !== undefined)
+      if (repos.length === 0 || repos.length < roots.length) return
+      // Git's answer came first, or another folder or session.
+      if (lastRepos !== "" || shown !== reposShown || socket.readyState !== socket.OPEN) return
+      send({ type: "repos", repos, selected, cached: true })
+    }
+    const missing = roots.filter((root) => !lastRepoSummary(root))
+    if (missing.length === 0) return show()
+    // A lookup that runs already will do (0).
+    const found = Promise.all(missing.map((root) => gitRepoSummary(root, 0))).then(show)
+    if (wait) await found
+  }
+
+  /**
+   * Sends the repositories of the conversation with their changes, and the one the Git panel shows.
+   * `force`: for another folder or session. The last known ones go first, and it does not wait for
+   * a lookup of the earlier one. `since`: a lookup from this time or later will do (gitRepoSummary).
+   */
+  async function sendRepos(force = false, since = performance.now()) {
+    if (force) {
+      reposShown++
+      lastRepos = ""
+    } else if (reposBusy === reposShown) {
       reposAgain = true
       return
     }
-    reposBusy = true
+    const shown = reposShown
+    reposBusy = shown
     try {
+      if (force) await sendCachedRepos(undefined, true)
+      if (shown !== reposShown) return
       do {
         reposAgain = false
-        const folder = cwd
-        const picked = selectedRepo
         const roots = await knownRepos()
-        const repos = (await Promise.all(roots.map(gitRepoSummary))).filter((r): r is RepoSummary => r !== null)
+        const from = since
+        const repos = (await Promise.all(roots.map((root) => gitRepoSummary(root, from)))).filter((r): r is RepoSummary => r !== null)
         const selected = await gitRepoRoot(await repoDir())
-        const folderRepo = await gitRepoRoot(worktreeOf(view?.worktree, folder))
-        if (folder !== cwd || picked !== selectedRepo || socket.readyState !== socket.OPEN) continue
-        const message = { type: "repos", repos, selected, folderRepo }
+        if (shown !== reposShown || socket.readyState !== socket.OPEN) return
+        const message = { type: "repos", repos, selected }
         const json = JSON.stringify(message)
         if (json !== lastRepos) {
           lastRepos = json
           send(message)
         }
+        since = performance.now()
       } while (reposAgain)
     } finally {
-      reposBusy = false
+      if (reposBusy === shown) reposBusy = null
     }
   }
+
+  /** Counts the lookups of sendProjectFolders: only the last one is sent. */
+  let foldersAsked = 0
 
   /**
    * The Project view's list: the folder and the folders linked to its project, each followed by
    * the repositories under it. A session with worktrees gets its worktrees' paths. Sent ahead too,
-   * when the session or its project changes: a new terminal's menu shows it at once.
+   * when the session or its project changes: a new terminal's menu and the status bar show it at once.
+   * `opening`: the stored worktrees of a session that is about to be opened, before it is the view.
    */
-  async function sendProjectFolders(): Promise<void> {
+  async function sendProjectFolders(opening?: { tree: Worktree | undefined }): Promise<void> {
     // Its worktrees are not known yet: ensureSession sends the list once they are.
-    if (view?.placing) return
+    if (!opening && view?.placing) return
+    const asked = ++foldersAsked
     const folder = cwd
-    const tree = view?.worktree
+    const tree = opening ? opening.tree : view?.worktree
     const describe = async (listed: string, dir: string, nested: boolean) => {
       const [place, original] = await Promise.all([gitPlace(dir), dir !== listed && !nested ? gitPlace(listed) : null])
       return { folder: listed, path: dir, nested, repo: place !== null, branch: place?.branch ?? null, worktree: place?.worktree ?? false, main: original && { branch: original.branch } }
@@ -1216,25 +1280,43 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         return Promise.all([describe(listed, dir, false), ...inside.map((child) => describe(listed, child, true))])
       })
     )
-    if (socket.readyState !== socket.OPEN) return
+    // Asked for again meanwhile: that answer is the newer one.
+    if (asked !== foldersAsked || socket.readyState !== socket.OPEN) return
+    if (opening) {
+      if (folder === cwd) send({ type: "project_folders", folder, entries: groups.flat() })
+      return
+    }
     // Another folder or session meanwhile: its list instead, the UI waits for an answer.
     if (folder !== cwd || tree?.id !== view?.worktree?.id || view?.placing) return sendProjectFolders()
     send({ type: "project_folders", folder, entries: groups.flat() })
   }
 
-  /** Sends the git branch of the repository the panel shows (the agent may switch it during a turn). */
-  async function sendGit() {
+  /**
+   * Sends the git branch of the repository the panel shows (the agent may switch it during a turn).
+   * `first`: for another folder or session, so what needs no git process is sent ahead. `withSync`:
+   * how far it is from its upstream too, four git processes one after the other.
+   */
+  async function sendGit({ first = false, withSync = false } = {}) {
     const folder = cwd
     const picked = selectedRepo
     const dir = await repoDir()
-    const [branch, branches, remoteBranches, sync] = await Promise.all([
-      gitBranch(dir),
-      gitBranches(dir),
-      gitRemoteBranches(dir),
-      gitSync(dir),
-    ])
-    if (folder === cwd && picked === selectedRepo) send({ type: "git", branch, branches, remoteBranches, sync })
-    void sendRepos()
+    const own = (await gitRepoRoot(worktreeOf(view?.worktree, folder))) === (await gitRepoRoot(dir)) ? dir : null
+    if (first) await sendGitAhead(dir, own !== null, () => folder === cwd && picked === selectedRepo)
+    const [found, sync] = await Promise.all([gitBranchLists(dir), withSync ? gitSync(dir) : undefined])
+    // Last: it may have been switched while git listed the branches.
+    const place = await gitPlace(dir)
+    // None in a repository that had some: git took too long.
+    const lists = place && found.branches.length === 0 ? (branchLists.get(dir) ?? found) : found
+    branchLists.set(dir, lists)
+    if (folder !== cwd || picked !== selectedRepo) return
+    send({ type: "git", own: own !== null && place !== null, branch: place?.branch ?? null, ...lists, ...(sync === undefined ? {} : { sync }) })
+  }
+
+  /** The branch, read from git's files, with the branches to switch to as last known. */
+  async function sendGitAhead(dir: string, own: boolean, current: () => boolean) {
+    const place = await gitPlace(dir)
+    if (!current()) return
+    send({ type: "git", own: own && place !== null, branch: place?.branch ?? null, ...(branchLists.get(dir) ?? { branches: [], remoteBranches: [] }), ahead: true })
   }
 
   /** The last "changes" message, so only differences are sent. */
@@ -1250,21 +1332,29 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
    * while another runs follows it.
    */
   async function sendChanges(force = false) {
-    if (force) lastChanges = ""
+    // The repositories are looked up side by side with the panel's one (one lookup for both); for
+    // another folder (`force`) without waiting for a lookup that runs.
+    let since = performance.now()
+    if (force) {
+      lastChanges = ""
+      void sendRepos(true, since)
+    }
     if (changesBusy) {
       changesAgain = true
       return
     }
     changesBusy = true
+    let first = true
     try {
       do {
         changesAgain = false
-        // The repositories are looked up side by side with the panel's one.
-        void sendRepos()
+        if (!first) since = performance.now()
+        if (!force || !first) void sendRepos(false, since)
+        first = false
         const folder = cwd
         const picked = selectedRepo
         const dir = await repoDir()
-        const changes = await gitStatus(dir)
+        const changes = await gitStatus(dir, since)
         if (folder !== cwd || picked !== selectedRepo || socket.readyState !== socket.OPEN) continue
         const message = {
           type: "changes",
@@ -1327,7 +1417,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       if (!(error instanceof GitError)) throw error
       send({ type: "sync_result", action, error: error.message })
     } finally {
-      await sendGit()
+      await sendGit({ withSync: true })
       await sendChanges()
     }
   }
@@ -1874,12 +1964,13 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     const agentCwd = worktreeOf(tree, cwd)
     slot.folders = linked.map((folder) => worktreeOf(tree, folder))
     // Another conversation: the Git panel shows its default repository again (its worktree's).
-    if (selectedRepo !== null || tree || gitTree) {
+    if (gitBehind || selectedRepo !== null || tree || gitTree) {
+      gitBehind = false
       selectedRepo = null
       gitTree = tree?.id
-      void sendGit()
+      void sendGit({ first: true })
       void sendChanges(true)
-    } else void sendRepos()
+    } else void sendRepos(true)
     try {
       session = await AgentSession.start(
         connector,
@@ -1893,6 +1984,12 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
             const message = { ...event, connectorId: connector.id }
             quotas.set(connector.id, message)
             if (slot === view || view?.session?.connector.id === connector.id) send(message)
+            return
+          }
+          if (event.type === "usage") event = steadyUsage(slot, connector.id, event)
+          // Kiro replays every context use of the history: only the last one counts (open_session).
+          if (event.type === "usage" && openId !== undefined && !started) {
+            slot.state.set("usage", event)
             return
           }
           if (event.type === "commands" || event.type === "plan" || event.type === "usage") {
@@ -2009,6 +2106,34 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     if (JSON.stringify(next.config) !== before) sendSession(next)
   }
 
+  /**
+   * The context use to show. Claude Code's adapter assumes a window of 200,000 tokens until Claude
+   * Code has told the real one, up to the end of the first reply: with 206,000 of 1,000,000 tokens
+   * used, the meter would be full until then. The larger window known for the model counts meanwhile.
+   */
+  function steadyUsage(slot: Slot, connectorId: string, usage: Usage & { type: "usage" }) {
+    slot.doubtedUsage = undefined
+    const known = contextWindows.get(windowKey(connectorId, usage))
+    if (!slot.busy || !usage.used || !usage.size || !known || usage.size >= known) {
+      noteWindow(connectorId, usage)
+      return usage
+    }
+    slot.doubtedUsage = usage
+    return { ...usage, size: known, percent: (usage.used / known) * 100 }
+  }
+
+  /** The window was smaller to the end of the reply: it is (e.g. another plan). */
+  function settleUsage(slot: Slot, active: AgentSession) {
+    const usage = slot.doubtedUsage
+    if (!usage) return
+    slot.doubtedUsage = undefined
+    noteWindow(active.connector.id, usage)
+    slot.state.set("usage", usage)
+    if (slot === view) send(usage)
+    const { type: _, ...stored } = usage
+    void sessionStore.update(active.connector.id, active.id, { usage: stored })
+  }
+
   /** Sends a message and then the ones queued meanwhile, until none waits. */
   async function reply(slot: Slot, active: AgentSession, first: { text: string; images: Image[] }) {
     /** The opening of the latest reply with prose, for the session list. */
@@ -2068,6 +2193,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
           await noteBookmarks(slot, bookmarksFromReply(reply, active.cwd, homeDir))
           preview = previewFromReply(reply) ?? preview
         }
+        // The reply is complete: what the agent says about its context window now is right.
+        if (stopReason === "end_turn") settleUsage(slot, active)
         emit(slot, { type: "turn_end", stopReason })
         saveTranscript(slot)
         if (stopReason === "cancelled") returnQueue(slot)
@@ -2236,7 +2363,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       interruptedStart = null
       send({ type: "cwd", path: cwd })
       void sendProjectFolders()
-      void sendGit()
+      void sendGit({ first: true })
       void sendChanges(true)
       if (!previous) {
         // The agent was still starting when the folder changed: start it in the new one.
@@ -2547,10 +2674,12 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
           void syncProjectWatch()
           send({ type: "cwd", path: cwd })
         }
-        void sendGit()
+        void sendGit({ first: true })
         void sendChanges(true)
         send({ type: "conversation", sessionId: shownId })
         void sendProjectFolders()
+        // Before the history: a long one takes the UI a while to draw.
+        await sendCachedRepos()
         for (const message of live.log) send(message)
         for (const message of live.state.values()) send(message)
         sendSession(live.session)
@@ -2575,10 +2704,24 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         void syncProjectWatch()
         selectedRepo = null
         send({ type: "cwd", path: cwd })
-        void sendGit()
-        void sendChanges(true)
+        // Its git state follows in ensureSession: until then the last session's repositories count.
+        gitBehind = true
       }
       send({ type: "conversation", sessionId: shownId })
+      // Its context use and folders too: the agent may take seconds to load it.
+      const usage = stored.usage && { type: "usage", ...stored.usage }
+      if (usage) {
+        noteWindow(connectorId, usage)
+        send(usage)
+      }
+      const tree = readWorktree(stored.worktree)
+      // Worktrees removed when it was archived are made again first (ensureSession).
+      const placed = await Promise.all((tree?.repos ?? []).map((r) => stat(r.path).then((s) => s.isDirectory(), () => false)))
+      if (placed.every(Boolean)) {
+        void sendProjectFolders({ tree })
+        // Before the history: a long one takes the UI a while to draw.
+        await sendCachedRepos({ tree, repos: readRepos(stored.repos) })
+      }
       // Its own settings show at once, before the agent has loaded it (null: none are known yet).
       // A copy: the agent's own report, once it has loaded the session, replaces the stored ones.
       const saved = stored.settings ? structuredClone(stored.settings) : undefined
@@ -2589,7 +2732,13 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         send({ type: "history", messages: cached })
         send({ type: "history_shown" })
       }
-      const loaded = await ensureSession(connectorId, sessionId, Boolean(cached?.length))
+      const loaded = await ensureSession(connectorId, sessionId, Boolean(cached?.length)).finally(() => {
+        // It failed before it got there.
+        if (!gitBehind) return
+        gitBehind = false
+        void sendGit({ first: true })
+        void sendChanges(true)
+      })
       // Tango's record decides, not whatever the agent had kept: what differs goes to the agent.
       if (saved && loaded.id === sessionId) await restoreSelection({ config: { options: saved.options } }, loaded)
       // Used elsewhere since the copy was made (more user messages): the agent's history replaces it.
@@ -2606,12 +2755,9 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         send({ type: "history_shown" })
       }
       // Agents report the context use only during a reply: until then, the last one known.
-      const usage = (await sessionStore.get(connectorId, sessionId))?.usage
-      if (usage && view && !view.state.has("usage")) {
-        const message = { type: "usage", ...usage }
-        view.state.set("usage", message)
-        send(message)
-      }
+      const replayed = view?.state.get("usage")
+      if (replayed) send(replayed)
+      else if (usage) view?.state.set("usage", usage)
     },
 
     async fork({ point }) {
@@ -2654,7 +2800,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       if (typeof root !== "string") throw new UserError("Expected { type: 'select_repo', root }")
       if (!(await knownRepos()).includes(root)) throw new UserError(`Not a repository of this conversation: ${root}`)
       selectedRepo = root
-      await sendGit()
+      await sendGit({ first: true })
       await sendChanges(true)
     },
 
@@ -2773,8 +2919,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     send({ type: "hello", connectors: connectors.map(publicConnector), cwd, settings })
     void syncProjectWatch()
     void sendProjectFolders()
-    void sendGit()
-    void sendChanges()
+    void sendGit({ first: true })
+    void sendChanges(true)
     void sendSessions().then(sendProjects)
     void sendModels()
     void sendAgents()

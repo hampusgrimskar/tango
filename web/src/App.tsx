@@ -17,11 +17,9 @@ import { ProjectPicker } from "@/components/project-picker"
 import { ForkButton } from "@/components/fork-button"
 import { NotificationPrompt } from "@/components/notification-controls"
 import { PlanButton } from "@/components/plan-panel"
-import { ContextStatus, QuotaStatus, StatusBar } from "@/components/status-bar"
+import { BranchesStatus, ContextStatus, PlaceStatus, QuotaStatus, StatusBar } from "@/components/status-bar"
 import { TitleBarEnd, TitleBarStart } from "@/components/title-bar"
 import { ChatHeader } from "@/components/chat-header"
-import { AgentIcon } from "@/components/agent-icon"
-import { highestLimit } from "@/lib/quota"
 import { PromptInput } from "@/components/prompt-input"
 import { RepoChip, RepoSelect } from "@/components/repo-chip"
 import { ProjectPanel } from "@/components/project-panel"
@@ -226,7 +224,7 @@ export function App() {
   const [searchMode, setSearchMode] = useState<"all" | "files" | null>(null)
   const [appSettingsOpen, setAppSettingsOpen] = useState(false)
   const [appSettingsTab, setAppSettingsTab] = useState<SettingsTab>("general")
-  /** The prompt bar's settings dialog (Settings2): its button and the context ring open it. */
+  /** The prompt bar's settings dialog (Settings2): its button opens it. */
   const [settingsOpen, setSettingsOpen] = useState(false)
   // While an agent starts (pending) the project, the sessions and git stay usable: the server
   // calls the start off when something else is chosen. Only a running reply locks them.
@@ -328,6 +326,8 @@ export function App() {
   const chatWidth = beside ? `clamp(${MIN_COLUMN}px, ${chatShare * 100}%, calc(100% - ${MIN_COLUMN}px))` : "100%"
   // Where the open session's terminals can start (lib/terminal-places.ts).
   const sessionFolders = agent.projectFolderList?.folder === cwd ? agent.projectFolderList.entries : null
+  // The branch on screen is the session folder's own repository's.
+  const ownBranch = agent.gitOwn
   const ownRoot = project?.own ? project.root : null
   const terminalFolders = useMemo(() => sessionFolders && terminalPlaces(sessionFolders, ownRoot), [sessionFolders, ownRoot])
   // A terminal's shell starts once it has a place, and runs on while it is hidden.
@@ -771,16 +771,8 @@ export function App() {
     [autoApprove, autoApproveConnectorId, setAutoApprove]
   )
 
-  // The context use shows once the conversation has a message: a new session has none to report.
-  const contextUsage = entries.length > 0 ? agent.usage : null
-  // The agent's icon in the status bar, in front of its plan limit or context use.
-  const agentMark = agent.connector && (highestLimit(agent.quota) || contextUsage) && (
-    <span title={agent.connector.name} className="flex shrink-0 items-center">
-      <AgentIcon connectorId={agent.connector.id} className="size-3.5" />
-      <span className="sr-only">{agent.connector.name}</span>
-    </span>
-  )
-
+  // A new session has no context use to report; an opened one's shows before its messages are drawn.
+  const contextUsage = isNew ? null : agent.usage
   // A prompt picked in the Outline brings back the chat it is in, if the viewer covers it.
   const outlineNav = {
     ...nav,
@@ -1362,39 +1354,41 @@ export function App() {
         onOpenFolder={agent.openPath}
       />
     </div>
-    <StatusBar
-      left={
-        <>
-          {!isNew && projectPicker("status")}
-          {/* The folder's own repository only: elsewhere a branch would belong to another folder. */}
-          {agent.gitBranch && agent.folderRepo !== null && agent.selectedRepo === agent.folderRepo && (
-            <BranchPicker
-              branch={agent.gitBranch}
-              branches={agent.gitBranches}
-              remoteBranches={agent.gitRemoteBranches}
-              disabled={!connected || running}
-              onSwitch={agent.switchBranch}
-              create={agent.branchCreate}
-              onCreate={agent.createBranch}
-              onCreateEdit={agent.clearBranchCreate}
-            />
-          )}
-          {hasRepo && (
-            <RepoChip repos={agent.repos} open={sidePanelOpen && sideView === "git"} onToggle={() => togglePanel("git")} />
-          )}
-        </>
-      }
-      right={
-        <>
-          {/* This conversation's context window, then the account's plan limit at the edge. The
-              agent's icon goes with the limit, or with the context when there is no limit (Kiro). */}
-          {!highestLimit(agent.quota) && agentMark}
-          <ContextStatus usage={contextUsage} onOpen={() => setSettingsOpen(true)} />
-          {highestLimit(agent.quota) && agentMark}
-          <QuotaStatus pools={agent.quota} />
-        </>
-      }
-    />
+    <StatusBar left={<QuotaStatus pools={agent.quota} connector={agent.connector} />}>
+      {/* What comes and goes first; what always shows last, at the window's edge. */}
+      {changedCount > 0 && (
+        <RepoChip repos={agent.repos} open={sidePanelOpen && sideView === "git"} onToggle={() => togglePanel("git")} />
+      )}
+      {!isNew && sessionFolders && (
+        <PlaceStatus
+          entries={sessionFolders.filter((entry) => entry.folder !== ownRoot)}
+          showBranch={!agent.gitBranch || !ownBranch}
+          open={sidePanelOpen && sideView === "project"}
+          onToggle={() => togglePanel("project")}
+        />
+      )}
+      {!isNew && sessionFolders && !(agent.gitBranch && ownBranch) && (
+        <BranchesStatus
+          entries={sessionFolders.filter((entry) => entry.folder !== ownRoot)}
+          onOpen={agent.requestProjectFolders}
+        />
+      )}
+      {/* The folder's own repository only: elsewhere a branch would belong to another folder. */}
+      {agent.gitBranch && ownBranch && (
+        <BranchPicker
+          branch={agent.gitBranch}
+          branches={agent.gitBranches}
+          remoteBranches={agent.gitRemoteBranches}
+          disabled={!connected || running}
+          onSwitch={agent.switchBranch}
+          create={agent.branchCreate}
+          onCreate={agent.createBranch}
+          onCreateEdit={agent.clearBranchCreate}
+        />
+      )}
+      {!isNew && projectPicker("status")}
+      <ContextStatus usage={contextUsage} onCompact={canCompact ? () => agent.send("/compact") : undefined} />
+    </StatusBar>
     </div>
     </FolderContext>
     </AutoApproveContext>

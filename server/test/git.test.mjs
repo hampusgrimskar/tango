@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { chmod, mkdir, mkdtemp, realpath, rm, unlink, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
@@ -17,7 +17,7 @@ import {
   gitLog,
   gitPull,
   gitPush,
-  gitRemoteBranches,
+  gitBranchLists,
   gitStashAction,
   gitStashList,
   gitStashPush,
@@ -25,9 +25,12 @@ import {
   gitStatus,
   gitSwitch,
   findRepos,
+  lastRepoSummary,
+  gitPlace,
   gitRepoOf,
   gitRepoSummary,
 } from "../dist/git.js"
+import { warmRepos } from "../dist/warm-repos.js"
 
 const git = (cwd, ...args) =>
   execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim()
@@ -469,7 +472,7 @@ describe("fetch and remote branches", () => {
 
   test("no remote: nothing to fetch, no remote branches", async () => {
     await assert.rejects(gitFetch(a), /no remote/)
-    assert.deepEqual(await gitRemoteBranches(a), [])
+    assert.deepEqual((await gitBranchLists(a)).remoteBranches, [])
   })
 
   test("fetch makes new remote branches and commits visible; switching creates a tracking branch", async () => {
@@ -486,16 +489,16 @@ describe("fetch and remote branches", () => {
     git(b, "commit", "--quiet", "-am", "second")
     await gitPush(b)
 
-    assert.deepEqual(await gitRemoteBranches(a), [])
+    assert.deepEqual((await gitBranchLists(a)).remoteBranches, [])
     assert.equal((await gitSync(a)).behind, 0)
     assert.equal(await gitFetch(a), "Fetched.")
-    assert.deepEqual(await gitRemoteBranches(a), ["origin/feat/x"]) // origin/main has a local branch
+    assert.deepEqual((await gitBranchLists(a)).remoteBranches, ["origin/feat/x"]) // origin/main has a local branch
     assert.equal((await gitSync(a)).behind, 1)
 
     await gitSwitch(a, "origin/feat/x")
     assert.equal(await gitBranch(a), "feat/x")
     assert.equal(git(a, "rev-parse", "--abbrev-ref", "@{upstream}"), "origin/feat/x")
-    assert.deepEqual(await gitRemoteBranches(a), [])
+    assert.deepEqual((await gitBranchLists(a)).remoteBranches, [])
 
     // The local branch exists now: the remote one just leads there. Unknown names are refused.
     git(a, "switch", "--quiet", "main")
@@ -509,7 +512,7 @@ describe("fetch and remote branches", () => {
     git(a, "switch", "--quiet", "main")
     git(a, "branch", "--quiet", "-D", "feat/x")
     await gitFetch(a)
-    assert.deepEqual(await gitRemoteBranches(a), [])
+    assert.deepEqual((await gitBranchLists(a)).remoteBranches, [])
   })
 })
 
@@ -738,6 +741,67 @@ describe("several repositories", () => {
     ])
   })
 
+  test("warmRepos looks up the repositories of the projects and of the sessions' worktrees", async () => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-warm-")))
+    for (const repo of ["project/a", "linked", "tree/project", "archived"]) {
+      await mkdir(path.join(root, repo), { recursive: true })
+      git(path.join(root, repo), "init", "--quiet", "--initial-branch=main")
+      await writeFile(path.join(root, repo, "new.txt"), "1\n")
+    }
+    const at = (name) => path.join(root, name)
+    const session = (cwd, more) => ({ connectorId: "x", sessionId: cwd, cwd, updatedAt: "2026-01-01", ...more })
+    const worktree = { id: "t", branch: "main", dir: at("tree"), repos: [{ repo: at("project"), path: at("tree/project"), base: "x" }] }
+    const sessions = { list: async () => [session(at("project"), { worktree }), session(at("archived"), { archived: true })] }
+    const projects = { list: async () => [{ root: at("project"), folders: [at("linked"), at("missing")] }] }
+    await warmRepos(sessions, projects, () => true)
+    assert.equal(lastRepoSummary(at("linked")), undefined, "stopped")
+    let atTurn
+    await warmRepos(sessions, projects, () => false, { turnDone: () => (atTurn = [at("tree/project"), at("project/a")].map((r) => lastRepoSummary(r)?.added)) })
+    assert.deepEqual(atTurn, [1, undefined], "the sessions' first, then the projects'")
+    for (const repo of ["project/a", "linked", "tree/project"]) assert.equal(lastRepoSummary(at(repo))?.added, 1, repo)
+    assert.equal(lastRepoSummary(at("archived")), undefined)
+
+    // The sidebar's order: failed, finished and not opened, then the newest.
+    const order = ["failed", "unread", "new", "old"]
+    for (const name of order) git(root, "init", "--quiet", at(name))
+    const listed = [
+      session(at("old")),
+      session(at("new"), { updatedAt: "2026-02-01" }),
+      session(at("unread"), { unread: true }),
+      session(at("failed"), { failed: true }),
+    ]
+    for (const [i, name] of order.entries()) {
+      // Stopped once this one is known: those after it are not looked up yet.
+      await warmRepos({ list: async () => listed }, { list: async () => [] }, () => lastRepoSummary(at(name)) !== undefined, { atOnce: 1 })
+      assert.deepEqual(order.filter((n) => lastRepoSummary(at(n))), order.slice(0, i + 1))
+    }
+    await rm(root, { recursive: true, force: true })
+  })
+
+  test("gitPlace tells the branch and a linked worktree from git's files", async () => {
+    const one = path.join(dir, "one")
+    assert.deepEqual(await gitPlace(one), { branch: "main", worktree: false })
+    await mkdir(path.join(one, "sub"))
+    assert.deepEqual(await gitPlace(path.join(one, "sub")), { branch: "main", worktree: false })
+    assert.equal(await gitPlace(dir), null)
+    assert.equal(await gitPlace(path.join(one, "missing")), null)
+    // A repository without commits, a linked worktree, a detached one and a submodule.
+    assert.deepEqual(await gitPlace(path.join(dir, "group/two")), { branch: "main", worktree: false })
+    const elsewhere = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-place-")))
+    git(one, "worktree", "add", "--quiet", "-b", "feat/x", path.join(elsewhere, "tree"))
+    assert.deepEqual(await gitPlace(path.join(elsewhere, "tree")), { branch: "feat/x", worktree: true })
+    git(path.join(elsewhere, "tree"), "checkout", "--quiet", "--detach")
+    assert.deepEqual(await gitPlace(path.join(elsewhere, "tree")), { branch: git(one, "rev-parse", "--short", "HEAD"), worktree: true })
+    const parent = path.join(elsewhere, "parent")
+    await mkdir(parent)
+    git(parent, "init", "--quiet", "--initial-branch=main")
+    git(parent, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", one, "module")
+    assert.deepEqual(await gitPlace(path.join(parent, "module")), { branch: "main", worktree: false })
+    git(one, "worktree", "remove", path.join(elsewhere, "tree"))
+    await rm(path.join(one, "sub"), { recursive: true })
+    await rm(elsewhere, { recursive: true, force: true })
+  })
+
   test("gitRepoOf finds the repository of a file that does not exist yet", async () => {
     assert.equal(await gitRepoOf(path.join(dir, "one", "new", "deeper", "x.ts")), path.join(dir, "one"))
     assert.equal(await gitRepoOf(path.join(dir, "loose.txt")), null)
@@ -756,5 +820,51 @@ describe("several repositories", () => {
       changes: [{ path: "a.txt", status: "?", added: 2, removed: 0, mtime: summary.changes[0].mtime }],
     })
     assert.equal(await gitRepoSummary(dir), null)
+    assert.equal(lastRepoSummary(dir), undefined)
+    assert.deepEqual(lastRepoSummary(path.join(dir, "one")), summary)
+  })
+
+  test("a lookup is shared only with those that asked before it began", async () => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-shared-")))
+    git(root, "init", "--quiet")
+    await writeFile(path.join(root, "a.txt"), "1\n")
+    const asked = performance.now()
+    const [one, two] = await Promise.all([gitStatus(root, asked), gitStatus(root, asked)])
+    assert.equal(one.files, two.files, "one git for both")
+    const [first, second] = await Promise.all([gitStatus(root), gitStatus(root)])
+    assert.notEqual(first.files, second.files)
+
+    const known = await gitRepoSummary(root, asked)
+    await writeFile(path.join(root, "a.txt"), "1\n2\n")
+    assert.equal(await gitRepoSummary(root, asked), known)
+    assert.equal((await gitRepoSummary(root, performance.now())).added, 2)
+    await writeFile(path.join(root, "a.txt"), "1\n2\n3\n")
+    assert.equal((await gitRepoSummary(root)).added, 3)
+    await rm(root, { recursive: true, force: true })
+  })
+
+  test("git is found again after an update moved it", { skip: process.platform === "win32" }, async () => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-program-")))
+    git(root, "init", "--quiet", "--initial-branch=main")
+    const real = path.join(execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(), "git")
+    const script = async (file, text) => {
+      await writeFile(file, `#!/bin/sh\n${text}\n`)
+      await chmod(file, 0o755)
+    }
+    await mkdir(path.join(root, "bin"))
+    await mkdir(path.join(root, "core"))
+    await script(path.join(root, "bin/git"), `if [ "$1" = --exec-path ]; then echo "${root}/core"; else exec "${real}" "$@"; fi`)
+    await script(path.join(root, "core/git"), `echo used >> "${root}/used"; exec "${real}" "$@"`)
+    const before = process.env.PATH
+    process.env.PATH = path.join(root, "bin") + path.delimiter + before
+    try {
+      assert.equal(await gitBranch(root), "main")
+      assert.equal(await readFile(path.join(root, "used"), "utf8"), "used\n")
+      await unlink(path.join(root, "core/git"))
+      assert.equal(await gitBranch(root), "main")
+    } finally {
+      process.env.PATH = before
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

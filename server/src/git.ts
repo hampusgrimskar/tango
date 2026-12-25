@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process"
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { execFile, type ExecFileException, type ExecFileOptionsWithStringEncoding } from "node:child_process"
+import { constants } from "node:fs"
+import { access, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 
@@ -9,10 +10,53 @@ import path from "node:path"
 /** Give up on git after this long (e.g. a slow network file system). */
 const GIT_TIMEOUT_MS = 2000
 
+/** The git program for each PATH it was looked up with. */
+const programs = new Map<string, Promise<string>>()
+
+/**
+ * The git that the "git" on the PATH starts. That one can be a launcher (macOS, Git for Windows),
+ * and starting a program is most of the time a lookup takes where a security filter checks each one.
+ */
+function gitProgram(): Promise<string> {
+  const key = process.env.PATH ?? ""
+  let program = programs.get(key)
+  if (!program) {
+    program = new Promise<string>((resolve) => {
+      execFile("git", ["--exec-path"], { timeout: GIT_TIMEOUT_MS }, (error, stdout) => {
+        const file = path.join(stdout.trim(), process.platform === "win32" ? "git.exe" : "git")
+        if (error || !path.isAbsolute(file)) return resolve("git")
+        access(file, constants.X_OK).then(
+          () => resolve(file),
+          () => resolve("git")
+        )
+      })
+    })
+    programs.set(key, program)
+  }
+  return program
+}
+
+/** execFile for git in `cwd`. */
+async function execGit(
+  cwd: string,
+  args: string[],
+  options: ExecFileOptionsWithStringEncoding,
+  done: (error: ExecFileException | null, stdout: string, stderr: string) => void
+) {
+  const all = ["-C", cwd, "--no-optional-locks", ...args]
+  const program = await gitProgram()
+  execFile(program, all, options, (error, stdout, stderr) => {
+    if (error?.code !== "ENOENT" || program === "git") return done(error, stdout, stderr)
+    // Git was updated or removed since.
+    programs.clear()
+    execFile("git", all, options, done)
+  })
+}
+
 /** Runs git in `cwd`; resolves with its output, or with the error and git's message. */
 function run(cwd: string, args: string[]) {
   return new Promise<{ ok: boolean; output: string }>((resolve) => {
-    execFile("git", ["-C", cwd, "--no-optional-locks", ...args], { timeout: GIT_TIMEOUT_MS }, (error, stdout, stderr) => {
+    void execGit(cwd, args, { timeout: GIT_TIMEOUT_MS, encoding: "utf8" }, (error, stdout, stderr) => {
       resolve(error ? { ok: false, output: (stderr || error.message).trim() } : { ok: true, output: stdout.trim() })
     })
   })
@@ -128,22 +172,35 @@ export class GitError extends Error {}
 
 /** Branch names of refs/remotes ("origin/feat"), most recently committed first, without the HEAD pointers. */
 async function allRemoteBranches(cwd: string): Promise<string[]> {
-  const output = await git(cwd, ["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/remotes/"])
-  return (output ? output.split("\n") : [])
-    .filter((ref) => ref && !ref.endsWith("/HEAD"))
-    .map((ref) => ref.slice("refs/remotes/".length))
+  return (await allBranches(cwd)).remote
+}
+
+/** The local branches and the remote ones, each most recently committed first, from one git process. */
+async function allBranches(cwd: string) {
+  const output = await git(cwd, ["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads/", "refs/remotes/"])
+  const refs = output ? output.split("\n") : []
+  const under = (prefix: string) => refs.filter((ref) => ref.startsWith(prefix)).map((ref) => ref.slice(prefix.length))
+  return { local: under("refs/heads/"), remote: under("refs/remotes/").filter((ref) => !ref.endsWith("/HEAD")) }
 }
 
 /** "origin/feat/x" -> "feat/x". */
 const localName = (remoteBranch: string) => remoteBranch.slice(remoteBranch.indexOf("/") + 1)
 
-/**
- * Remote branches (as "origin/feat") that have no local branch of the same name yet: switching
- * to one creates the local branch.
- */
-export async function gitRemoteBranches(cwd: string): Promise<string[]> {
-  const local = new Set(await gitBranches(cwd))
-  return (await allRemoteBranches(cwd)).filter((branch) => !local.has(localName(branch)))
+export interface BranchLists {
+  /** As gitBranches. */
+  branches: string[]
+  /**
+   * Remote branches (as "origin/feat") that have no local branch of the same name yet: switching
+   * to one creates the local branch.
+   */
+  remoteBranches: string[]
+}
+
+/** The branches to switch to. */
+export async function gitBranchLists(cwd: string): Promise<BranchLists> {
+  const { local: branches, remote } = await allBranches(cwd)
+  const local = new Set(branches)
+  return { branches, remoteBranches: remote.filter((branch) => !local.has(localName(branch))) }
 }
 
 /**
@@ -213,9 +270,9 @@ function runRaw(
   }: { okCodes?: number[]; maxBuffer?: number; timeout?: number; env?: NodeJS.ProcessEnv } = {}
 ) {
   return new Promise<RawResult>((resolve) => {
-    execFile(
-      "git",
-      ["-C", cwd, "--no-optional-locks", ...args],
+    void execGit(
+      cwd,
+      args,
       { timeout, maxBuffer, encoding: "utf8", env },
       (error, stdout, stderr) => {
         const code = (error as { code?: unknown } | null)?.code
@@ -253,6 +310,8 @@ export interface Changes {
 interface RepoStatus extends Changes {
   root: string
   hasHead: boolean
+  /** When git was asked (performance.now()). */
+  began: number
 }
 
 function statusFromXY(xy: string): ChangeStatus {
@@ -293,20 +352,32 @@ async function countLines(file: string): Promise<number | null> {
   }
 }
 
-async function repoStatus(cwd: string): Promise<RepoStatus | null> {
-  const top = await runRaw(cwd, ["rev-parse", "--show-toplevel"])
-  const root = top.ok ? top.stdout.trim() : ""
+/** The status lookups that run now, by repository. */
+const running = new Map<string, { began: number; status: Promise<RepoStatus | null> }>()
+
+/** `since` (performance.now()): one that runs already will do if it began at this time or later. */
+async function repoStatus(cwd: string, since = Infinity): Promise<RepoStatus | null> {
+  const root = await gitRepoRoot(cwd)
   if (!root) return null
-  // Side by side (every git process takes a while to start): whether there is a first commit, the
-  // status, and the line counts against HEAD (they fail, and are not used, without a first commit).
-  // Paths of the porcelain formats are always relative to the repository root.
-  const [head, status, headCounts] = await Promise.all([
-    runRaw(root, ["rev-parse", "--verify", "--quiet", "HEAD"]),
-    runRaw(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"]),
-    runRaw(root, ["diff", "HEAD", "--numstat", "-z", "--no-renames"]),
-  ])
-  const hasHead = head.ok
+  const other = running.get(root)
+  if (other && other.began >= since) return other.status
+  const lookup = { began: performance.now(), status: readStatus(root) }
+  running.set(root, lookup)
+  try {
+    return await lookup.status
+  } finally {
+    if (running.get(root) === lookup) running.delete(root)
+  }
+}
+
+async function readStatus(root: string): Promise<RepoStatus | null> {
+  const began = performance.now()
+  // One git process for a repository without changes, as most are. Paths of the porcelain formats
+  // are always relative to the repository root.
+  const status = await runRaw(root, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"])
   if (!status.ok) return null
+  // "(initial)" instead of a hash: no first commit yet.
+  const hasHead = !status.stdout.split("\0").includes("# branch.oid (initial)")
   const all = parseStatus(status.stdout).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   const entries = all.slice(0, MAX_FILES)
 
@@ -330,7 +401,10 @@ async function repoStatus(cwd: string): Promise<RepoStatus | null> {
       )
     }
   }
-  if (hasHead) addCounts(headCounts)
+  // Git has no counts for new files (countLines).
+  if (!entries.some((entry) => entry.status !== "?")) {
+    // Nothing to ask.
+  } else if (hasHead) addCounts(await runRaw(root, ["diff", "HEAD", "--numstat", "-z", "--no-renames"]))
   else {
     addCounts(await runRaw(root, ["diff", "--cached", "--numstat", "-z", "--no-renames"]))
     addCounts(await runRaw(root, ["diff", "--numstat", "-z", "--no-renames"]))
@@ -353,24 +427,43 @@ async function repoStatus(cwd: string): Promise<RepoStatus | null> {
       return { path: entry.path, status: entry.status, ...count, mtime }
     })
   )
-  return { root, hasHead, files, truncated: all.length > entries.length }
+  return { root, hasHead, files, truncated: all.length > entries.length, began }
 }
 
 /**
  * Everything that differs from the last commit in the repository `cwd` is in: staged, unstaged
  * and new files. null outside a repository.
  */
-export async function gitStatus(cwd: string): Promise<Changes | null> {
-  const status = await repoStatus(cwd)
+export async function gitStatus(cwd: string, since?: number): Promise<Changes | null> {
+  const status = await repoStatus(cwd, since)
   return status && { files: status.files, truncated: status.truncated }
 }
 
 // --- Several repositories in one session -------------------------------------------------------
 
-/** The root of the repository `dir` is in, or null outside one. */
+/**
+ * The repository `dir` is in: its root, git's own folder for it and what its HEAD file says. null
+ * outside one. Read from the files: a git process takes 20 ms or more, and there may be 50 folders.
+ */
+async function findGit(dir: string): Promise<{ root: string; own: string; head: string } | null> {
+  let folder = await realpath(dir).catch(() => null)
+  while (folder !== null) {
+    const dotGit = path.join(folder, ".git")
+    // A linked worktree and a submodule have a file that names git's folder.
+    const link = /^gitdir: (.+)$/m.exec(await readFile(dotGit, "utf8").catch(() => ""))?.[1]
+    const own = link ? path.resolve(folder, link) : dotGit
+    const head = await readFile(path.join(own, "HEAD"), "utf8").catch(() => null)
+    if (head !== null) return { root: folder, own, head }
+    const parent = path.dirname(folder)
+    folder = parent === folder ? null : parent
+  }
+  return null
+}
+
+/** The root of the repository `dir` is in (with "/" on Windows, as git names it), or null outside one. */
 export async function gitRepoRoot(dir: string): Promise<string | null> {
-  const top = await runRaw(dir, ["rev-parse", "--show-toplevel"])
-  return top.ok ? top.stdout.trim() || null : null
+  const root = (await findGit(dir))?.root ?? null
+  return root !== null && process.platform === "win32" ? root.replaceAll("\\", "/") : root
 }
 
 /**
@@ -390,17 +483,19 @@ export async function gitListFiles(dir: string): Promise<string[] | null> {
 
 /**
  * The repository `dir` is in, for a list of folders: its branch (as gitBranch) and whether `dir` is
- * in a linked worktree (`git worktree add`), not the main checkout. null outside a repository. One
- * git process where it can be: a list may have 50 folders.
+ * in a linked worktree (`git worktree add`), not the main checkout. null outside a repository.
  */
 export async function gitPlace(dir: string): Promise<{ branch: string | null; worktree: boolean } | null> {
-  const result = await runRaw(dir, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"])
-  const [top, own, common] = result.stdout.trim().split("\n")
-  if (!result.ok || !top) return null
-  const head = await readFile(path.join(own, "HEAD"), "utf8").catch(() => "")
+  const found = await findGit(dir)
+  if (!found) return null
+  // Only a linked worktree's folder has this file: it names the repository's own.
+  const worktree = await stat(path.join(found.own, "commondir")).then(
+    () => true,
+    () => false
+  )
   // Git answers for a detached HEAD, and for the reftable format (its HEAD file names ".invalid").
-  const name = /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1]
-  return { branch: name && name !== ".invalid" ? name : await gitBranch(dir), worktree: own !== common }
+  const name = /^ref: refs\/heads\/(.+)$/m.exec(found.head)?.[1]
+  return { branch: name && name !== ".invalid" ? name : await gitBranch(dir), worktree }
 }
 
 /** The root of the repository a file is in; the file (and its folder) need not exist yet. */
@@ -465,9 +560,54 @@ export interface RepoSummary {
   changes: ChangedFile[]
 }
 
-/** null when `root` is no longer a repository. */
-export async function gitRepoSummary(root: string): Promise<RepoSummary | null> {
-  const status = await repoStatus(root)
+/** At most this many repositories are remembered: the ones looked up last. */
+const MAX_SUMMARIES = 300
+/** The last summary of each repository, to show at once while git looks again. */
+const lastSummaries = new Map<string, { began: number; summary: RepoSummary }>()
+/** Lookups somebody waits for, that run now. */
+let wanted = 0
+
+/** What gitRepoSummary last answered for `root`: it may have changed since. */
+export function lastRepoSummary(root: string): RepoSummary | undefined {
+  return lastSummaries.get(root)?.summary
+}
+
+/**
+ * null when `root` is no longer a repository; the last known one when git took too long. `since`
+ * (performance.now()): an answer from this time or later will do, without asking git again.
+ */
+export async function gitRepoSummary(root: string, since = Infinity): Promise<RepoSummary | null> {
+  wanted++
+  try {
+    return await lookUpSummary(root, since)
+  } finally {
+    wanted--
+  }
+}
+
+/** gitRepoSummary ahead of time: once per repository, and only while nobody waits for another. */
+export async function warmRepoSummary(root: string, stopped: () => boolean) {
+  while (wanted > 0 && !stopped()) await new Promise((resolve) => setTimeout(resolve, 50))
+  if (!stopped()) await lookUpSummary(root, 0)
+}
+
+async function lookUpSummary(root: string, since: number) {
+  const known = lastSummaries.get(root)
+  if (known && known.began >= since) return known.summary
+  const found = await readRepoSummary(root, since)
+  const summary = found?.summary ?? null
+  const last = lastSummaries.get(root)
+  if (!found && last && (await gitRepoRoot(root)) === root) return last.summary
+  // A later lookup can be done first: its answer stays.
+  if (found && last && last.began > found.began) return summary
+  lastSummaries.delete(root)
+  if (found) lastSummaries.set(root, found)
+  if (lastSummaries.size > MAX_SUMMARIES) lastSummaries.delete(lastSummaries.keys().next().value!)
+  return summary
+}
+
+async function readRepoSummary(root: string, since: number): Promise<{ began: number; summary: RepoSummary } | null> {
+  const status = await repoStatus(root, since)
   if (!status) return null
   let added = 0
   let removed = 0
@@ -475,16 +615,17 @@ export async function gitRepoSummary(root: string): Promise<RepoSummary | null> 
     added += file.added ?? 0
     removed += file.removed ?? 0
   }
-  return {
+  const summary = {
     root: status.root,
     name: path.basename(status.root),
-    branch: await gitBranch(status.root),
+    branch: (await gitPlace(status.root))?.branch ?? null,
     files: status.files.length,
     added,
     removed,
     truncated: status.truncated,
     changes: status.files,
   }
+  return { began: status.began, summary }
 }
 
 export interface FileDiff {

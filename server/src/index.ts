@@ -19,6 +19,7 @@ import { SettingsStore } from "./settings-store.js"
 import { TranscriptStore } from "./transcript-store.js"
 import { ProjectStore } from "./project-store.js"
 import { removeOrphanWorktrees } from "./worktrees.js"
+import { warmRepos } from "./warm-repos.js"
 import { handleTerminalSocket } from "./terminal.js"
 import { DEFAULT_CONNECTORS, type Connector } from "./connectors.js"
 import { SKILLS_DIR, SkillStore } from "./skills.js"
@@ -71,11 +72,19 @@ export interface ServerOptions {
    */
   warmAgents?: boolean
   /**
+   * Look up the changes of every project's repositories when the server starts (warm-repos.ts), so
+   * their counts show at once when a session is opened. Off by default (tests).
+   */
+  warmRepos?: boolean
+  /**
    * Remove the worktrees no stored session uses when the server starts (worktrees.ts,
    * removeOrphanWorktrees). Off by default (tests).
    */
   cleanWorktrees?: boolean
 }
+
+/** The agents start at the latest this long after the server, also when git is slow. */
+const WARM_AGENTS_AFTER_MS = 1500
 
 export interface RunningServer {
   port: number
@@ -306,20 +315,37 @@ export async function startServer(
     handleTerminalSocket(socket, { cwd })
   })
 
+  let closed = false
+  // The repositories of "Your turn" first, for they take half a second when nothing else runs, and
+  // several while the agents start. Before the server listens: the UI asks git too once it is up.
+  const turnDone = new Promise<void>((resolve) => {
+    if (!options.warmRepos) return resolve()
+    setTimeout(resolve, WARM_AGENTS_AFTER_MS).unref()
+    void warmRepos(sessionStore, projectStore, () => closed, { turnDone: resolve }).catch((error) => {
+      console.error("Could not look up the repositories ahead:", error)
+      resolve()
+    })
+  })
   await new Promise<void>((resolve, reject) => {
-    server.once("error", reject)
+    server.once("error", (error) => {
+      closed = true
+      reject(error)
+    })
     server.listen(port, host, () => resolve())
   })
 
   const actualPort = (server.address() as AddressInfo).port
   // Only once listening: a server that could not take its port starts no agents.
   if (options.warmAgents) {
-    const home = options.homeDir ?? os.homedir()
-    for (const connector of connectors) {
-      void processes.warm(connector, home).catch((error) =>
-        console.error(`Could not start ${connector.name} ahead:`, error instanceof Error ? error.message : error)
-      )
-    }
+    void turnDone.then(() => {
+      if (closed) return
+      const home = options.homeDir ?? os.homedir()
+      for (const connector of connectors) {
+        void processes.warm(connector, home).catch((error) =>
+          console.error(`Could not start ${connector.name} ahead:`, error instanceof Error ? error.message : error)
+        )
+      }
+    })
   }
   // Worktrees left by a crash, or by a server that stopped before it removed them.
   if (options.cleanWorktrees) {
@@ -339,6 +365,7 @@ export async function startServer(
     url: `http://${host}:${actualPort}`,
     close: () =>
       new Promise((resolve) => {
+        closed = true
         for (const client of [...wss.clients, ...termWss.clients]) client.terminate()
         processes.closeAll()
         wss.close()

@@ -223,6 +223,12 @@ const app = acp
           ...messageId,
         },
       })
+      // Like Kiro: each context use of the history again.
+      if (role === "user") {
+        for (const size of (/window ([\d ]+)/.exec(text)?.[1] ?? "").split(" ").filter(Boolean)) {
+          await update({ sessionUpdate: "usage_update", used: 206000, size: Number(size), _meta: { "_claude/model": "test-replay" } })
+        }
+      }
       // Its cursors: after each user message but the first, the one before it.
       if (forkStyle === "cursors" && cursorsDeclared && role === "user" && index > 0) {
         await cursor(client, saved.id, `before:${id}`, { type: "user_message", messageId: id, position: "before" })
@@ -536,6 +542,18 @@ const app = acp
       })
       await update({ sessionUpdate: "usage_update", used: 170000, size: 200000, cost: { amount: 0.5, currency: "USD" } })
       await say("Planned.")
+      return { stopReason: "end_turn" }
+    }
+
+    // "window 1000000 200000": reports 206000 tokens used of each of these context windows in turn.
+    if (text.startsWith("window ")) {
+      for (const size of text.split(" ").slice(1).map(Number)) {
+        await client.notify(acp.methods.client.session.update, {
+          sessionId: params.sessionId,
+          update: { sessionUpdate: "usage_update", used: 206000, size, _meta: { "_claude/model": "test-window" } },
+        })
+      }
+      await say("Counted.")
       return { stopReason: "end_turn" }
     }
 

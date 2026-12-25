@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 
 import { STATUS } from "@/components/change-status"
+import { EDGE, GAP, LIST, MAIN, MARK_COLUMN, ROW, SMALL } from "@/components/git-layout"
 import type { CommitFilesInfo } from "@/lib/agent"
 import { cn } from "@/lib/utils"
 
@@ -25,20 +26,20 @@ export function CommitView({ hash, hint, files, onRequestCommit, onOpenFile, sho
   }, [hash, onRequestCommit])
 
   const shownFiles = hash && files?.hash === hash ? files : null
-  if (!hash) return <p className="p-3 text-xs text-muted-foreground">{hint}</p>
-  if (!shownFiles) return <p className="p-3 text-xs text-muted-foreground">Loading…</p>
+  if (!hash) return <p className={cn("py-3 text-muted-foreground", EDGE, MAIN)}>{hint}</p>
+  if (!shownFiles) return <p className={cn("py-3 text-muted-foreground", EDGE, MAIN)}>Loading…</p>
   if (shownFiles.error) {
     return (
-      <p role="alert" className="p-3 text-xs text-destructive">
+      <p role="alert" className={cn("py-3 text-destructive", EDGE, MAIN)}>
         {shownFiles.error}
       </p>
     )
   }
   if (shownFiles.files.length === 0) {
-    return <p className="p-3 text-xs text-muted-foreground">No files changed.</p>
+    return <p className={cn("py-3 text-muted-foreground", EDGE, MAIN)}>No files changed.</p>
   }
   return (
-    <ul aria-label="Files" className="p-1">
+    <ul aria-label="Files" className={cn("py-1", LIST, MAIN)}>
       {shownFiles.files.map((f) => {
         const status = STATUS[f.status]
         const slash = f.path.lastIndexOf("/")
@@ -51,18 +52,20 @@ export function CommitView({ hash, hint, files, onRequestCommit, onOpenFile, sho
               aria-current={selected ? "true" : undefined}
               onClick={() => onOpenFile(hash, f.path)}
               className={cn(
-                "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
+                "flex w-full min-w-0 items-center rounded-md py-1 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
+                ROW,
+                GAP,
                 selected && "bg-muted"
               )}
             >
-              <span className={cn("w-3 shrink-0 text-center font-mono text-xs font-medium", status.className)}>
+              <span className={cn("shrink-0 text-center font-mono", MARK_COLUMN, SMALL, f.status === "M" ? "text-muted-foreground" : status.className)}>
                 {status.letter}
               </span>
               <span className="min-w-0 flex-1 truncate">
-                <span className={cn(selected && "font-medium")}>{f.path.slice(slash + 1)}</span>
-                {slash >= 0 && <span className="ml-2 text-xs text-muted-foreground">{f.path.slice(0, slash)}</span>}
+                <span className="text-foreground">{f.path.slice(slash + 1)}</span>
+                {slash >= 0 && <span className={cn("ml-2 text-muted-foreground", SMALL)}>{f.path.slice(0, slash)}</span>}
               </span>
-              <span className="shrink-0 font-mono text-xs">
+              <span className={cn("shrink-0 font-mono", SMALL)}>
                 {f.added === null ? (
                   <span className="text-muted-foreground">binary</span>
                 ) : (
@@ -77,7 +80,7 @@ export function CommitView({ hash, hint, files, onRequestCommit, onOpenFile, sho
           </li>
         )
       })}
-      {shownFiles.truncated && <li className="px-2 py-1 text-xs text-muted-foreground">Only the first files are listed.</li>}
+      {shownFiles.truncated && <li className={cn("py-1 text-muted-foreground", ROW)}>Only the first files are listed.</li>}
     </ul>
   )
 }

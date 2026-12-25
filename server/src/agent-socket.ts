@@ -100,6 +100,10 @@ import {
  *   { type: "switch_branch", branch }          git switch to a local branch of the directory, or
  *                                              to a remote one ("origin/feat"): a local branch
  *                                              that tracks it is created
+ *   { type: "get_branches", repo }             the branches of one repository of the conversation,
+ *                                              answered with "branches"; "switch_branch" and
+ *                                              "create_branch" take that `repo` too (else the
+ *                                              panel's repository)
  *   { type: "create_branch", name }            create a branch at the current commit and switch to
  *                                              it; the answer is "branch_result", then "git"
  *                                              and "changes"
@@ -383,6 +387,7 @@ import {
  *                                              switch_branch
  *                                              (sync: after fetch, pull and push only; ahead: the
  *                                              branches as last known, the full message follows)
+ *   { type: "branches", repo, branches, remoteBranches }   the answer to "get_branches"
  *   { type: "branch_result", branch }          the branch was created; or { error } (invalid or
  *                                              taken name, ...): an answer, not an "error" message
  *   { type: "worktree_mode", enabled }         whether new sessions start in new worktrees (off
@@ -451,8 +456,9 @@ export type ClientMessage =
   | { type: "archive_session"; connectorId: string; sessionId: string; archived: boolean }
   | { type: "set_worktree"; enabled: boolean }
   | { type: "delete_session"; connectorId: string; sessionId: string }
-  | { type: "switch_branch"; branch: string }
-  | { type: "create_branch"; name: string }
+  | { type: "switch_branch"; branch: string; repo?: string }
+  | { type: "create_branch"; name: string; repo?: string }
+  | { type: "get_branches"; repo: string }
   | { type: "fetch" }
   | { type: "pull" }
   | { type: "push" }
@@ -889,6 +895,14 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     return [...new Set([...(await scanWorkspace()), ...(view?.repos ?? [])])]
   }
 
+  /** `repo` as named by the UI: only a repository of this conversation. */
+  async function namedRepo(repo: unknown): Promise<string> {
+    if (typeof repo !== "string" || !(await knownRepos()).includes(repo)) {
+      throw new UserError(`Not a repository of this conversation: ${String(repo)}`)
+    }
+    return repo
+  }
+
   /** Where the Git panel's git commands run: the picked repository, else the folder's, else the first one known. */
   async function repoDir() {
     if (selectedRepo) return selectedRepo
@@ -1185,6 +1199,16 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   let reposAgain = false
 
   /**
+   * The repository the panel shows of `repos`, `selected` being its default: while none was picked,
+   * the first with changes goes before one without (the list of repositories folds those away).
+   */
+  function preferredRepo(repos: RepoSummary[], selected: string | null): string | null {
+    if (selectedRepo !== null || repos.length < 2) return selected
+    const changed = repos.filter((repo) => repo.files > 0)
+    return (changed.find((repo) => repo.root === selected) ?? changed[0])?.root ?? selected
+  }
+
+  /**
    * Sends the repositories as they were when git was last asked (`cached`); the ones it was not
    * asked about yet are looked up first. `opening`: a session that is about to be opened, before it
    * is the view. `wait`: for those lookups too.
@@ -1205,7 +1229,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       if (repos.length === 0 || repos.length < roots.length) return
       // Git's answer came first, or another folder or session.
       if (lastRepos !== "" || shown !== reposShown || socket.readyState !== socket.OPEN) return
-      send({ type: "repos", repos, selected, cached: true })
+      send({ type: "repos", repos, selected: preferredRepo(repos, selected), cached: true })
     }
     const missing = roots.filter((root) => !lastRepoSummary(root))
     if (missing.length === 0) return show()
@@ -1237,8 +1261,17 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         const roots = await knownRepos()
         const from = since
         const repos = (await Promise.all(roots.map((root) => gitRepoSummary(root, from)))).filter((r): r is RepoSummary => r !== null)
-        const selected = await gitRepoRoot(await repoDir())
+        let selected = await gitRepoRoot(await repoDir())
         if (shown !== reposShown || socket.readyState !== socket.OPEN) return
+        const pick = preferredRepo(repos, selected)
+        if (selectedRepo === null && repos.length > 1 && pick !== null && repos.some((repo) => repo.files > 0)) {
+          selectedRepo = pick
+          if (pick !== selected) {
+            selected = pick
+            void sendGit({ first: true })
+            void sendChanges()
+          }
+        }
         const message = { type: "repos", repos, selected }
         const json = JSON.stringify(message)
         if (json !== lastRepos) {
@@ -2804,12 +2837,18 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       await sendChanges(true)
     },
 
-    async switch_branch({ branch }) {
+    async get_branches({ repo }) {
+      const dir = await namedRepo(repo)
+      send({ type: "branches", repo: dir, ...(await gitBranchLists(dir)) })
+    },
+
+    async switch_branch({ branch, repo }) {
       if (typeof branch !== "string" || !branch) {
-        throw new UserError("Expected { type: 'switch_branch', branch }")
+        throw new UserError("Expected { type: 'switch_branch', branch, repo? }")
       }
+      const dir = repo === undefined ? await repoDir() : await namedRepo(repo)
       try {
-        await gitSwitch(await repoDir(), branch)
+        await gitSwitch(dir, branch)
       } catch (error) {
         if (error instanceof GitError) throw new UserError(error.message)
         throw error
@@ -2819,10 +2858,11 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
       }
     },
 
-    async create_branch({ name }) {
-      if (typeof name !== "string") throw new UserError("Expected { type: 'create_branch', name }")
+    async create_branch({ name, repo }) {
+      if (typeof name !== "string") throw new UserError("Expected { type: 'create_branch', name, repo? }")
+      const dir = repo === undefined ? await repoDir() : await namedRepo(repo)
       try {
-        send({ type: "branch_result", branch: await gitCreateBranch(await repoDir(), name) })
+        send({ type: "branch_result", branch: await gitCreateBranch(dir, name) })
       } catch (error) {
         if (!(error instanceof GitError)) throw error
         send({ type: "branch_result", error: error.message })

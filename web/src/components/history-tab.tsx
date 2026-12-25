@@ -3,6 +3,8 @@ import { XIcon } from "lucide-react"
 
 import { CommitGraph, ROW_HEIGHT } from "@/components/commit-graph"
 import { CommitView } from "@/components/commit-view"
+import { GitCheckbox } from "@/components/git-checkbox"
+import { EDGE, GAP, LIST, MAIN, ROW, SMALL } from "@/components/git-layout"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type {
@@ -42,7 +44,8 @@ function Refs({ refs }: { refs: CommitRef[] }) {
           <span
             key={`${r.kind}:${r.name}`}
             className={cn(
-              "max-w-28 truncate rounded px-1 font-mono text-[10px] leading-4",
+              "max-w-28 truncate rounded px-1 font-mono",
+              SMALL,
               REF_STYLE[r.kind]
             )}
           >
@@ -50,7 +53,7 @@ function Refs({ refs }: { refs: CommitRef[] }) {
           </span>
         ))}
         {refs.length > shown.length && (
-          <span className="font-mono text-[10px] leading-4 text-muted-foreground">
+          <span className={cn("font-mono text-muted-foreground", SMALL)}>
             +{refs.length - shown.length}
           </span>
         )}
@@ -92,11 +95,9 @@ export const formatTime = (seconds: number) =>
 function CommitRow({
   commit,
   width,
-  current,
 }: {
   commit: CommitSummary
   width: number
-  current: boolean
 }) {
   return (
     <>
@@ -108,11 +109,11 @@ function CommitRow({
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5">
           <Refs refs={commit.refs} />
-          <span className={cn("truncate", current && "font-medium")}>
+          <span className="truncate text-foreground">
             {commit.subject}
           </span>
         </span>
-        <span className="truncate text-xs text-muted-foreground">
+        <span className={cn("truncate text-muted-foreground", SMALL)}>
           <span className="font-mono">{commit.short}</span> · {commit.author} ·{" "}
           {formatTime(commit.time)}
         </span>
@@ -147,16 +148,16 @@ export function HistoryTab({
 
   const commit = log?.commits.find((c) => c.hash === hash) ?? null
 
-  if (!log) return <p className="p-3 text-muted-foreground">Loading…</p>
+  if (!log) return <p className={cn("py-3 text-muted-foreground", EDGE)}>Loading…</p>
   if (log.error) {
     return (
-      <p role="alert" className="p-3 text-destructive">
+      <p role="alert" className={cn("py-3 text-destructive", EDGE)}>
         {log.error}
       </p>
     )
   }
   if (log.commits.length === 0) {
-    return <p className="p-3 text-muted-foreground">No commits yet.</p>
+    return <p className={cn("py-3 text-muted-foreground", EDGE)}>No commits yet.</p>
   }
 
   // The full message arrives with the commit's files.
@@ -166,30 +167,29 @@ export function HistoryTab({
     <div className="flex min-h-0 flex-1 flex-col">
       {/* The graph stays mounted while a commit is open, so it keeps its scroll position. */}
       <div className={cn("flex min-h-0 flex-1 flex-col", commit && "hidden")}>
-        <label className="flex cursor-pointer items-center gap-2 border-b plain:border-b-0 px-3 py-1 text-xs text-muted-foreground">
-          <input
-            type="checkbox"
+        <label className={cn("flex min-h-6 cursor-pointer items-center border-b py-1 text-muted-foreground plain:border-b-0", EDGE, GAP)}>
+          <GitCheckbox
+            bare
             checked={all}
             onChange={(event) => setAll(event.target.checked)}
-            className="size-3.5 cursor-pointer accent-foreground"
           />
           All branches and tags
         </label>
-        <ul aria-label="Commits" className="min-h-0 flex-1 overflow-y-auto p-1">
+        <ul aria-label="Commits" className={cn("min-h-0 flex-1 overflow-y-auto py-1", LIST)}>
           {log.commits.map((c) => (
             <li key={c.hash}>
               <button
                 type="button"
                 onClick={() => setHash(c.hash)}
                 style={{ height: ROW_HEIGHT }}
-                className="flex w-full min-w-0 items-center gap-1 rounded-md pr-2 text-left outline-none hover:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-ring/50"
+                className={cn("flex w-full min-w-0 items-center rounded-md text-left outline-none hover:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-ring/50", ROW, GAP)}
               >
-                <CommitRow commit={c} width={log.width} current={false} />
+                <CommitRow commit={c} width={log.width} />
               </button>
             </li>
           ))}
           {log.truncated && (
-            <li className="px-2 py-1 text-xs text-muted-foreground">
+            <li className={cn("py-1 text-muted-foreground", ROW)}>
               Only the latest {log.commits.length} commits are listed.
             </li>
           )}
@@ -197,15 +197,16 @@ export function HistoryTab({
       </div>
       {commit && (
         <>
-          <div className="shrink-0 border-b p-1">
+          <div className={cn("shrink-0 border-b py-1", LIST)}>
             <div
               style={{ height: ROW_HEIGHT }}
-              className="flex min-w-0 items-center gap-1 rounded-md bg-tg-side-selected pr-1"
+              className={cn("flex min-w-0 items-center rounded-md bg-tg-side-selected", ROW, GAP)}
             >
-              <CommitRow commit={commit} width={log.width} current />
+              <CommitRow commit={commit} width={log.width} />
               <Button
                 variant="ghost"
                 size="icon-sm"
+                className="-mr-1.5"
                 aria-label="Close the commit and show the graph"
                 title="Back to the graph"
                 onClick={() => setHash(null)}
@@ -213,15 +214,15 @@ export function HistoryTab({
                 <XIcon />
               </Button>
             </div>
-            <div className="max-h-40 overflow-y-auto px-2 pt-2 pb-1">
+            <div className={cn("max-h-40 overflow-y-auto pt-2 pb-1", ROW)}>
               {message === null ? (
-                <p className="text-xs text-muted-foreground">Loading…</p>
+                <p className="text-muted-foreground">Loading…</p>
               ) : (
-                <p className="text-sm break-words whitespace-pre-wrap">
+                <p className={cn("break-words whitespace-pre-wrap", MAIN)}>
                   {message || commit.subject}
                 </p>
               )}
-              <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
+              <p className={cn("mt-1 font-mono break-all text-muted-foreground", SMALL)}>
                 {commit.hash}
               </p>
             </div>

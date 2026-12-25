@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { ArchiveIcon, ChevronRightIcon, Undo2Icon, WandSparklesIcon } from "lucide-react"
 
 import { STATUS } from "@/components/change-status"
+import { GitCheckbox } from "@/components/git-checkbox"
+import { EDGE, GAP, LIST, MAIN, MARK, MARK_COLUMN, PILL, ROW, SMALL } from "@/components/git-layout"
 import { HistoryTab, type HistoryProps } from "@/components/history-tab"
 import { StashTab, type StashProps } from "@/components/stash-tab"
 import { SplitHandle, useStoredSplit } from "@/components/resize-handle"
@@ -45,20 +47,20 @@ function GitSection({
 }) {
   return (
     <section aria-label={name} className={cn("flex min-h-0 flex-col", className)}>
-      <h3 className="flex h-7 shrink-0 items-center gap-1 border-b border-tg-line-subtle plain:h-8 plain:border-b-0 pr-2 pl-1 text-xs font-medium text-muted-foreground">
+      <h3 className={cn("flex h-7 shrink-0 items-center border-b border-tg-line-subtle font-normal text-muted-foreground plain:h-8 plain:border-b-0", EDGE, GAP, MAIN)}>
         <button
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className="flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left uppercase tracking-wide outline-none plain:tracking-normal plain:normal-case hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          className={cn("flex min-w-0 flex-1 items-center rounded py-0.5 text-left uppercase tracking-wide outline-none plain:tracking-normal plain:normal-case hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50", GAP)}
         >
           <ChevronRightIcon
             aria-hidden
-            className={cn("size-3.5 shrink-0 transition-transform motion-reduce:transition-none", open && "rotate-90")}
+            className={cn("shrink-0 transition-transform motion-reduce:transition-none", MARK, open && "rotate-90")}
           />
           {name}
           {count !== undefined && (
-            <span className="ml-1 rounded-full bg-tg-pill px-1.5 font-mono text-[10px] leading-4 normal-case">{count}</span>
+            <span className={cn("normal-case", PILL)}>{count}</span>
           )}
         </button>
         {open && actions}
@@ -108,17 +110,13 @@ function FileRow({
   const dir = slash < 0 ? "" : file.path.slice(0, slash)
   const isNew = file.status === "?" || file.status === "A"
   return (
-    <li className="group flex items-center gap-1">
-      <input
-        type="checkbox"
+    <li className={cn("group relative flex items-center rounded-md hover:bg-tg-side-hover", ROW, GAP, shown && "bg-tg-side-selected")}>
+      <GitCheckbox
         aria-label={`Commit ${file.path}`}
         checked={ticked}
-        ref={(el) => {
-          if (el) el.indeterminate = partial
-        }}
+        partial={partial}
         title={partial ? "Some of its changes are ticked (in its diff). Tick to take all." : undefined}
         onChange={onTick}
-        className="ml-1.5 size-3.5 shrink-0 cursor-pointer accent-foreground"
       />
       <button
         // A new key restarts the flash each time the file changes again.
@@ -128,17 +126,18 @@ function FileRow({
         aria-current={shown ? "true" : undefined}
         onClick={onOpen}
         className={cn(
-          "flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left outline-none hover:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-ring/50",
-          shown && "bg-tg-side-selected",
+          "flex min-w-0 flex-1 items-center rounded-md py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          GAP,
           touchedAt !== undefined && "change-flash"
         )}
       >
-        <span className={cn("w-3 shrink-0 text-center font-mono text-xs font-medium", status.className)}>{status.letter}</span>
+        <span className={cn("shrink-0 text-center font-mono", MARK_COLUMN, SMALL, file.status === "M" ? "text-muted-foreground" : status.className)}>{status.letter}</span>
         <span className="min-w-0 flex-1 truncate">
-          <span className={cn(shown && "font-medium")}>{name}</span>
-          {dir && <span className="ml-2 text-xs text-tg-text-faint">{dir}</span>}
+          <span className="text-foreground">{name}</span>
+          {dir && <span className={cn("ml-2 text-muted-foreground", SMALL)}>{dir}</span>}
         </span>
-        <span className="shrink-0 font-mono text-xs">
+        {/* As wide as the discard button at least, which lies over it on hover. */}
+        <span className={cn("min-w-6 shrink-0 text-right font-mono", SMALL, confirming ? "invisible" : "group-hover:opacity-0 group-has-[>button:last-child:focus-visible]:opacity-0")}>
           {file.added === null ? (
             <span className="text-muted-foreground">binary</span>
           ) : (
@@ -164,7 +163,7 @@ function FileRow({
           onKeyDown={(event) => {
             if (event.key === "Escape") onCancelDiscard()
           }}
-          className="shrink-0"
+          className="absolute right-1 font-normal"
         >
           {isNew ? "Delete?" : "Discard?"}
         </Button>
@@ -177,7 +176,7 @@ function FileRow({
           aria-label={`Discard changes in ${file.path}`}
           title={locked ? "Wait for the reply to finish" : isNew ? "Delete this new file" : "Discard the changes in this file"}
           onClick={onAskDiscard}
-          className="shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100"
+          className="absolute right-0.5 text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100"
         >
           <Undo2Icon />
         </Button>
@@ -217,8 +216,10 @@ interface ChangesPanelProps {
   stashing: boolean
   /** Stashes exactly these files, under this message (may be empty). */
   onStash: (files: string[], message: string) => void
-  /** The header: the repository picker when the conversation has several, and the branch picker. */
+  /** The header: the conversation's repositories with their branches. */
   repo?: ReactNode
+  /** Where a commit goes, named on its button. */
+  branch?: string | null
   /** The last discard and how it went. */
   discard: DiscardInfo
   /** Throws away the changes of these files (new ones are deleted). */
@@ -231,14 +232,14 @@ interface ChangesPanelProps {
 function CommitNote({ commit }: { commit: CommitInfo }) {
   if (commit.status === "done") {
     return (
-      <p role="status" className="px-3 py-1.5 text-xs text-tg-diff-add">
+      <p role="status" className={cn("py-1.5 text-tg-diff-add", EDGE, MAIN)}>
         Committed <span className="font-mono">{commit.hash}</span> {commit.subject}
       </p>
     )
   }
   if (commit.status === "error") {
     return (
-      <pre role="alert" className="max-h-28 overflow-auto px-3 py-1.5 text-xs whitespace-pre-wrap text-destructive">
+      <pre role="alert" className={cn("max-h-28 overflow-auto py-1.5 whitespace-pre-wrap text-destructive", EDGE, MAIN)}>
         {commit.error}
       </pre>
     )
@@ -283,6 +284,7 @@ export function ChangesPanel({
   stashing,
   onStash,
   repo,
+  branch,
   discard,
   onDiscard,
   onDiscardClear,
@@ -328,12 +330,12 @@ export function ChangesPanel({
   const bothOpen = (isOpen("changes") || isOpen("stash")) && isOpen("history")
 
   return (
-    <section aria-label="Git" className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      {/* Which repository, when there are several, and its branch. */}
-      {repo && <header className="flex min-w-0 items-center gap-1 border-b px-1.5 py-1">{repo}</header>}
+    <section aria-label="Git" className={cn("flex h-full w-full min-w-0 flex-col overflow-hidden", MAIN)}>
+      {/* Which repository and branch. */}
+      {repo && <header className={cn("flex min-w-0 items-center border-b py-1", LIST)}>{repo}</header>}
       {/* The commit form: as in VS Code, above the files it commits. */}
       <form
-        className="flex shrink-0 flex-col gap-1.5 border-b p-2"
+        className={cn("flex shrink-0 flex-col gap-1.5 border-b py-2", EDGE)}
         onSubmit={(event) => {
           event.preventDefault()
           submit()
@@ -356,10 +358,10 @@ export function ChangesPanel({
               submit()
             }
           }}
-          className="max-h-32 min-h-14 resize-none text-sm plain:border-tg-line plain:bg-tg-field plain:focus-visible:border-tg-focus plain:focus-visible:ring-0"
+          className="max-h-32 min-h-14 resize-none text-xs md:text-xs plain:border-tg-line plain:bg-tg-field plain:focus-visible:border-tg-focus plain:focus-visible:ring-0"
         />
         {writeState === "missing" && (
-          <p className="text-xs text-muted-foreground">The agent's reply had no commit message block. Copy it from the chat.</p>
+          <p className="text-muted-foreground">The agent's reply had no commit message block. Copy it from the chat.</p>
         )}
         <div className="flex items-center gap-1">
           <Button
@@ -367,13 +369,13 @@ export function ChangesPanel({
             variant="accent"
             size="sm"
             disabled={!canCommit}
-            className="min-w-0 flex-1"
+            className="-ml-px min-w-0 flex-1 text-xs font-normal plain:disabled:text-muted-foreground"
             title={locked ? "Wait for the reply to finish" : undefined}
           >
             <span className="truncate">
               {commit.status === "committing"
                 ? "Committing…"
-                : `Commit ${ticked.length} file${ticked.length === 1 ? "" : "s"}${parts.length > 0 ? ` (${parts.length} in part)` : ""}`}
+                : `Commit ${ticked.length} file${ticked.length === 1 ? "" : "s"}${parts.length > 0 ? ` (${parts.length} in part)` : ""}${branch ? ` to ${branch}` : ""}`}
             </span>
           </Button>
           <Button
@@ -394,7 +396,8 @@ export function ChangesPanel({
             size="icon-sm"
             disabled={!canStash}
             aria-label="Stash"
-            className="text-muted-foreground hover:text-foreground"
+            // Its icon ends at the right edge; the backdrop reaches past it.
+            className="-mr-1.5 text-muted-foreground hover:text-foreground"
             title={
               parts.length > 0
                 ? "A stash takes whole files: tick all changes of the files to stash"
@@ -421,24 +424,20 @@ export function ChangesPanel({
             onToggle={() => toggleSection("changes")}
             actions={
               changes.files.length > 0 && (
-                <input
-                  type="checkbox"
+                <GitCheckbox
                   aria-label={allTicked ? "Untick all files" : "Tick all files"}
                   title={`${ticked.length} of ${changes.files.length} ticked for the commit`}
                   checked={allTicked}
-                  ref={(el) => {
-                    if (el) el.indeterminate = !allTicked && ticked.length > 0
-                  }}
+                  partial={!allTicked && ticked.length > 0}
                   onChange={() => onSelection(toggleAll(selection, changes.files))}
-                  className="size-3.5 shrink-0 cursor-pointer accent-foreground"
                 />
               )
             }
           >
             {changes.files.length === 0 ? (
-              <p className="px-3 py-2 text-xs text-muted-foreground">No changes since the last commit.</p>
+              <p className={cn("py-2 text-muted-foreground", EDGE)}>No changes since the last commit.</p>
             ) : (
-              <ul aria-label="Changed files" className="p-1">
+              <ul aria-label="Changed files" className={cn("py-1", LIST)}>
                 {changes.files.map((f) => (
                   <FileRow
                     key={f.path}
@@ -462,11 +461,11 @@ export function ChangesPanel({
                     onCancelDiscard={() => setConfirmDiscard(null)}
                   />
                 ))}
-                {changes.truncated && <li className="px-2 py-1 text-xs text-muted-foreground">Only the first files are listed.</li>}
+                {changes.truncated && <li className={cn("py-1 text-muted-foreground", ROW)}>Only the first files are listed.</li>}
               </ul>
             )}
             {discard.status === "error" && (
-              <p role="alert" className="px-3 py-1 text-xs whitespace-pre-wrap text-destructive">
+              <p role="alert" className={cn("py-1 whitespace-pre-wrap text-destructive", EDGE)}>
                 Could not discard: {discard.error}
               </p>
             )}

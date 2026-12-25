@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 
 import { CommitView } from "@/components/commit-view"
+import { EDGE, LIST, ROW, SMALL } from "@/components/git-layout"
 import { formatTime } from "@/components/history-tab"
 import { Button } from "@/components/ui/button"
 import type {
@@ -51,10 +52,10 @@ export function StashTab({
   const selected = stashes?.stashes.find((s) => s.hash === hash) ?? null
   const working = result.status === "working"
 
-  if (!stashes) return <p className="p-3 text-muted-foreground">Loading…</p>
+  if (!stashes) return <p className={cn("py-3 text-muted-foreground", EDGE)}>Loading…</p>
   if (stashes.error) {
     return (
-      <p role="alert" className="p-3 text-destructive">
+      <p role="alert" className={cn("py-3 text-destructive", EDGE)}>
         {stashes.error}
       </p>
     )
@@ -65,7 +66,8 @@ export function StashTab({
       <p
         role={result.status === "error" ? "alert" : "status"}
         className={cn(
-          "max-h-28 overflow-auto border-b px-3 py-1 text-xs whitespace-pre-wrap",
+          "max-h-28 overflow-auto border-b py-1 whitespace-pre-wrap",
+          EDGE,
           result.status === "error"
             ? "text-destructive"
             : "text-muted-foreground"
@@ -80,7 +82,7 @@ export function StashTab({
     return (
       <>
         {note}
-        <p className="p-3 text-muted-foreground">
+        <p className={cn("py-3 text-muted-foreground", EDGE)}>
           Nothing is stashed. Tick files in Changes and use Stash to put them
           aside.
         </p>
@@ -93,7 +95,7 @@ export function StashTab({
       {note}
       <ul
         aria-label="Stashes"
-        className="shrink-0 border-b p-1"
+        className={cn("shrink-0 border-b py-1", LIST)}
       >
         {stashes.stashes.map((s) => {
           const isSelected = s.hash === selected?.hash
@@ -107,20 +109,21 @@ export function StashTab({
                   setConfirmDrop(null)
                 }}
                 className={cn(
-                  "flex w-full min-w-0 flex-col rounded-md px-2 py-1 text-left outline-none hover:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-ring/50",
+                  "flex w-full min-w-0 flex-col rounded-md py-1 text-left outline-none hover:bg-tg-side-hover focus-visible:ring-2 focus-visible:ring-ring/50",
+                  ROW,
                   isSelected && "bg-tg-side-selected"
                 )}
               >
-                <span className={cn("truncate", isSelected && "font-medium")}>
+                <span className="truncate text-foreground">
                   {s.message}
                 </span>
-                <span className="truncate text-xs text-muted-foreground">
+                <span className={cn("truncate text-muted-foreground", SMALL)}>
                   {s.branch ? `${s.branch} · ` : ""}
                   {formatTime(s.time)}
                 </span>
               </button>
               {isSelected && (
-                <div className="flex gap-1 px-2 pt-1 pb-1.5">
+                <div className={cn("flex gap-1 pt-1 pb-1.5 [&>button]:font-normal", ROW)}>
                   <Button
                     size="xs"
                     variant="outline"

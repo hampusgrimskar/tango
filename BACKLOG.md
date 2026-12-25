@@ -3,7 +3,7 @@
 The single source of truth for where this project stands. Read it at the start of every
 session and update it before you finish (see "Start here: BACKLOG.md" in AGENTS.md).
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 ## Project goal
 
@@ -31,16 +31,20 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-25: Side panel toggle and a status bar that shows state (user; PR #172; Decisions: "One toggle for the side panel"). Checked in the browser with the fake agent. Not checked: Electron, Windows and Linux, several repositories.
 - 2026-12-25: Project as a breadcrumb above the chat (user; PR #171; Decisions: "The project's name stands before the session's title"). A click opens the project in the sessions list (`reveal` in `session-sidebar.tsx`). Checked in the browser with the fake agent. Not checked: Electron, dark mode, scrolling down a long list.
 - 2026-12-25: Status bar redesign (user; PR #170; Decisions: "What the status bar shows"). The plan limit is on the left, the session on the right. The server looks up the change counts when it starts, in the order of "Your turn" (`warm-repos.ts`), and keeps them in memory only (user). Checked in Electron with real data. Not checked: Windows and Linux, the meter of a real Claude Code session.
 - 2026-12-23: Title bar: sessions toggle only (user; PR #169). No logo or name; New session stays beside the search only (user). `title-bar.tsx`: the room for the macOS traffic lights is divided by the page's zoom (`zoomFactor`, `desktop/src/preload.cts`). Not checked: Windows and Linux.
 - 2026-12-23: Terminal menu on Cmd+O (user; PR #168). Cmd+J and the title bar's button show and hide the terminals; Cmd+O (`terminalMenu` in `keybinds.ts`) opens the menu with the open terminals first. Checked in the browser with a throwaway `HOME`. Not checked: Electron, Windows and Linux.
-- 2026-12-23: Settings dialog redesigned (user; PR #167; Decisions: "App settings in one dialog"). Sidebar pages in `GROUPS` of `app-settings.tsx`; shared rows and the i icon in `settings-parts.tsx`; Models and Agents in `favourite-settings.tsx`; the search in `settings-search.ts` and `fuzzyMatch` (`fuzzy.ts`). Not checked: Electron and the themes other than Rounded Dark and Light.
 
 ## Decisions
 
 Record decisions here so they are not re-discussed. Include the reason.
 
+- **One toggle for the side panel; state in the status bar** (user, 2026-12-25): the top right has the
+  terminal and panel toggles, the view icons are in the panel's top row without counts
+  (in the Rounded themes, the first row inside the panel's box). The status bar
+  has the counts (working subagents, bookmarks, changes) and the project item; each opens its view.
 - **Skills are global, switched on per connector** (user, 2026-12-23): not per project, since repositories' own skills load by themselves. A switch is a link in the connector's own global skills folder, so it applies in the terminal too. Links, not extra folders or copies: Kiro reads a linked skill's files from its global folder, but blocks them through a link in a project (`workspace-escape`). Switches are independent: OpenCode also reads `~/.claude/skills`, so Tango denies it those by name (`permission.skill` in `OPENCODE_CONFIG_CONTENT`); `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` would also hide repositories' `.claude/skills`.
 - **A viewer's buttons are on its second row** (user, 2026-12-23): in the top row, split view,
   close and the view's own buttons sat beside the app's side panel icons and read as app
@@ -101,7 +105,7 @@ Record decisions here so they are not re-discussed. Include the reason.
 - **Git panel tabs are icons** (user, 2026-12-15, after seeing them in a narrow panel): commit, clock and box icons with the count beside them and the name in a tooltip.
 - **The Git panel is for repos only** (user, 2026-12-15): Commit / History / Stash per repo. Files
   outside git had a Files panel until 2026-12-23 (see "Bookmarks replace the Files tab").
-- **What the status bar shows** (user, 2026-12-23): the plan limit with the connector's icon at the left end, because it is the account's; the session's items at the right end, the context ring without a number last, so the others come and go on their left. With one repo: its branch. With several repos or folders: the layers icon with the number of worktrees in grey and of shared ones in amber, and a branch icon that previews the branch of each; the branch picker stays when the project's main folder is a repo itself. "+x −y" only when there are changes. Not shown: the mode, "No changes", "worktree" or "checkout" in words.
+- **What the status bar shows** (user, 2026-12-23): the plan limit with the connector's icon at the left end, because it is the account's; the session's items at the right end, the context ring without a number last, so the others come and go on their left. The project item always shows the layers icon with the total number of repositories and folders, amber if any is shared, and no branch name (user, 2026-12-25). No branch icon: the Project view has the branches. The branch picker is in the Git view's header (user, 2026-12-25), not in the status bar. "+x −y" only when there are changes, without the number of repos (user, 2026-12-25). Not shown: the mode, "No changes", "worktree" or "checkout" in words.
 
 - **Prompt notes are Markdown files in `server/prompts/`** (user, 2026-12-16): `behaviour.md` (writing rules, shell descriptions, mermaid / html blocks) and `bookmarks-note.md` go with every prompt except slash commands, `interactive-replies.md` only while Interactive replies is on.
 - **Third-party credit lives in the source comment only** (2026-12-14, user): the pstack writing rules carry their credit and full MIT text in the leading comment of `server/prompts/behaviour.md`; no `THIRD_PARTY_NOTICES.md`. MIT only needs the notice with the copied text, and tsc keeps the comment in `server/dist`, so the packaged app has it too.

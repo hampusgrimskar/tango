@@ -31,11 +31,11 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-25: Repository list in the Git view and a styling pass on the Git panel (user; PR #173). The picked row has brighter text only, no chevron; every row's branch switches without picking it; a repository with changes is picked first. Checked in the browser with the fake agent. Not checked: Electron, other themes, Windows and Linux.
 - 2026-12-25: Side panel toggle and a status bar that shows state (user; PR #172; Decisions: "One toggle for the side panel"). Checked in the browser with the fake agent. Not checked: Electron, Windows and Linux, several repositories.
 - 2026-12-25: Project as a breadcrumb above the chat (user; PR #171; Decisions: "The project's name stands before the session's title"). A click opens the project in the sessions list (`reveal` in `session-sidebar.tsx`). Checked in the browser with the fake agent. Not checked: Electron, dark mode, scrolling down a long list.
 - 2026-12-25: Status bar redesign (user; PR #170; Decisions: "What the status bar shows"). The plan limit is on the left, the session on the right. The server looks up the change counts when it starts, in the order of "Your turn" (`warm-repos.ts`), and keeps them in memory only (user). Checked in Electron with real data. Not checked: Windows and Linux, the meter of a real Claude Code session.
 - 2026-12-23: Title bar: sessions toggle only (user; PR #169). No logo or name; New session stays beside the search only (user). `title-bar.tsx`: the room for the macOS traffic lights is divided by the page's zoom (`zoomFactor`, `desktop/src/preload.cts`). Not checked: Windows and Linux.
-- 2026-12-23: Terminal menu on Cmd+O (user; PR #168). Cmd+J and the title bar's button show and hide the terminals; Cmd+O (`terminalMenu` in `keybinds.ts`) opens the menu with the open terminals first. Checked in the browser with a throwaway `HOME`. Not checked: Electron, Windows and Linux.
 
 ## Decisions
 

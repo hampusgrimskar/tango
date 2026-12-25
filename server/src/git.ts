@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process"
-import { mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
+import { execFile, type ExecFileException, type ExecFileOptionsWithStringEncoding } from "node:child_process"
+import { constants } from "node:fs"
+import { access, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 
@@ -9,10 +10,53 @@ import path from "node:path"
 /** Give up on git after this long (e.g. a slow network file system). */
 const GIT_TIMEOUT_MS = 2000
 
+/** The git program for each PATH it was looked up with. */
+const programs = new Map<string, Promise<string>>()
+
+/**
+ * The git that the "git" on the PATH starts. That one can be a launcher (macOS, Git for Windows),
+ * and starting a program is most of the time a lookup takes where a security filter checks each one.
+ */
+function gitProgram(): Promise<string> {
+  const key = process.env.PATH ?? ""
+  let program = programs.get(key)
+  if (!program) {
+    program = new Promise<string>((resolve) => {
+      execFile("git", ["--exec-path"], { timeout: GIT_TIMEOUT_MS }, (error, stdout) => {
+        const file = path.join(stdout.trim(), process.platform === "win32" ? "git.exe" : "git")
+        if (error || !path.isAbsolute(file)) return resolve("git")
+        access(file, constants.X_OK).then(
+          () => resolve(file),
+          () => resolve("git")
+        )
+      })
+    })
+    programs.set(key, program)
+  }
+  return program
+}
+
+/** execFile for git in `cwd`. */
+async function execGit(
+  cwd: string,
+  args: string[],
+  options: ExecFileOptionsWithStringEncoding,
+  done: (error: ExecFileException | null, stdout: string, stderr: string) => void
+) {
+  const all = ["-C", cwd, "--no-optional-locks", ...args]
+  const program = await gitProgram()
+  execFile(program, all, options, (error, stdout, stderr) => {
+    if (error?.code !== "ENOENT" || program === "git") return done(error, stdout, stderr)
+    // Git was updated or removed since.
+    programs.clear()
+    execFile("git", all, options, done)
+  })
+}
+
 /** Runs git in `cwd`; resolves with its output, or with the error and git's message. */
 function run(cwd: string, args: string[]) {
   return new Promise<{ ok: boolean; output: string }>((resolve) => {
-    execFile("git", ["-C", cwd, "--no-optional-locks", ...args], { timeout: GIT_TIMEOUT_MS }, (error, stdout, stderr) => {
+    void execGit(cwd, args, { timeout: GIT_TIMEOUT_MS, encoding: "utf8" }, (error, stdout, stderr) => {
       resolve(error ? { ok: false, output: (stderr || error.message).trim() } : { ok: true, output: stdout.trim() })
     })
   })
@@ -128,10 +172,15 @@ export class GitError extends Error {}
 
 /** Branch names of refs/remotes ("origin/feat"), most recently committed first, without the HEAD pointers. */
 async function allRemoteBranches(cwd: string): Promise<string[]> {
-  const output = await git(cwd, ["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/remotes/"])
-  return (output ? output.split("\n") : [])
-    .filter((ref) => ref && !ref.endsWith("/HEAD"))
-    .map((ref) => ref.slice("refs/remotes/".length))
+  return (await allBranches(cwd)).remote
+}
+
+/** The local branches and the remote ones, each most recently committed first, from one git process. */
+async function allBranches(cwd: string) {
+  const output = await git(cwd, ["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads/", "refs/remotes/"])
+  const refs = output ? output.split("\n") : []
+  const under = (prefix: string) => refs.filter((ref) => ref.startsWith(prefix)).map((ref) => ref.slice(prefix.length))
+  return { local: under("refs/heads/"), remote: under("refs/remotes/").filter((ref) => !ref.endsWith("/HEAD")) }
 }
 
 /** "origin/feat/x" -> "feat/x". */
@@ -149,7 +198,7 @@ export interface BranchLists {
 
 /** The branches to switch to. */
 export async function gitBranchLists(cwd: string): Promise<BranchLists> {
-  const [branches, remote] = await Promise.all([gitBranches(cwd), allRemoteBranches(cwd)])
+  const { local: branches, remote } = await allBranches(cwd)
   const local = new Set(branches)
   return { branches, remoteBranches: remote.filter((branch) => !local.has(localName(branch))) }
 }
@@ -221,9 +270,9 @@ function runRaw(
   }: { okCodes?: number[]; maxBuffer?: number; timeout?: number; env?: NodeJS.ProcessEnv } = {}
 ) {
   return new Promise<RawResult>((resolve) => {
-    execFile(
-      "git",
-      ["-C", cwd, "--no-optional-locks", ...args],
+    void execGit(
+      cwd,
+      args,
       { timeout, maxBuffer, encoding: "utf8", env },
       (error, stdout, stderr) => {
         const code = (error as { code?: unknown } | null)?.code
@@ -261,6 +310,8 @@ export interface Changes {
 interface RepoStatus extends Changes {
   root: string
   hasHead: boolean
+  /** When git was asked (performance.now()). */
+  began: number
 }
 
 function statusFromXY(xy: string): ChangeStatus {
@@ -301,9 +352,26 @@ async function countLines(file: string): Promise<number | null> {
   }
 }
 
-async function repoStatus(cwd: string): Promise<RepoStatus | null> {
+/** The status lookups that run now, by repository. */
+const running = new Map<string, { began: number; status: Promise<RepoStatus | null> }>()
+
+/** `since` (performance.now()): one that runs already will do if it began at this time or later. */
+async function repoStatus(cwd: string, since = Infinity): Promise<RepoStatus | null> {
   const root = await gitRepoRoot(cwd)
   if (!root) return null
+  const other = running.get(root)
+  if (other && other.began >= since) return other.status
+  const lookup = { began: performance.now(), status: readStatus(root) }
+  running.set(root, lookup)
+  try {
+    return await lookup.status
+  } finally {
+    if (running.get(root) === lookup) running.delete(root)
+  }
+}
+
+async function readStatus(root: string): Promise<RepoStatus | null> {
+  const began = performance.now()
   // One git process for a repository without changes, as most are. Paths of the porcelain formats
   // are always relative to the repository root.
   const status = await runRaw(root, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-renames"])
@@ -359,15 +427,15 @@ async function repoStatus(cwd: string): Promise<RepoStatus | null> {
       return { path: entry.path, status: entry.status, ...count, mtime }
     })
   )
-  return { root, hasHead, files, truncated: all.length > entries.length }
+  return { root, hasHead, files, truncated: all.length > entries.length, began }
 }
 
 /**
  * Everything that differs from the last commit in the repository `cwd` is in: staged, unstaged
  * and new files. null outside a repository.
  */
-export async function gitStatus(cwd: string): Promise<Changes | null> {
-  const status = await repoStatus(cwd)
+export async function gitStatus(cwd: string, since?: number): Promise<Changes | null> {
+  const status = await repoStatus(cwd, since)
   return status && { files: status.files, truncated: status.truncated }
 }
 
@@ -495,20 +563,23 @@ export interface RepoSummary {
 /** At most this many repositories are remembered: the ones looked up last. */
 const MAX_SUMMARIES = 300
 /** The last summary of each repository, to show at once while git looks again. */
-const lastSummaries = new Map<string, RepoSummary>()
+const lastSummaries = new Map<string, { began: number; summary: RepoSummary }>()
 /** Lookups somebody waits for, that run now. */
 let wanted = 0
 
 /** What gitRepoSummary last answered for `root`: it may have changed since. */
 export function lastRepoSummary(root: string): RepoSummary | undefined {
-  return lastSummaries.get(root)
+  return lastSummaries.get(root)?.summary
 }
 
-/** null when `root` is no longer a repository; the last known one when git took too long. */
-export async function gitRepoSummary(root: string): Promise<RepoSummary | null> {
+/**
+ * null when `root` is no longer a repository; the last known one when git took too long. `since`
+ * (performance.now()): an answer from this time or later will do, without asking git again.
+ */
+export async function gitRepoSummary(root: string, since = Infinity): Promise<RepoSummary | null> {
   wanted++
   try {
-    return await lookUpSummary(root)
+    return await lookUpSummary(root, since)
   } finally {
     wanted--
   }
@@ -517,21 +588,26 @@ export async function gitRepoSummary(root: string): Promise<RepoSummary | null> 
 /** gitRepoSummary ahead of time: once per repository, and only while nobody waits for another. */
 export async function warmRepoSummary(root: string, stopped: () => boolean) {
   while (wanted > 0 && !stopped()) await new Promise((resolve) => setTimeout(resolve, 50))
-  if (!stopped() && !lastSummaries.has(root)) await lookUpSummary(root)
+  if (!stopped()) await lookUpSummary(root, 0)
 }
 
-async function lookUpSummary(root: string) {
-  const summary = await readRepoSummary(root)
+async function lookUpSummary(root: string, since: number) {
+  const known = lastSummaries.get(root)
+  if (known && known.began >= since) return known.summary
+  const found = await readRepoSummary(root, since)
+  const summary = found?.summary ?? null
   const last = lastSummaries.get(root)
-  if (!summary && last && (await gitRepoRoot(root)) === root) return last
+  if (!found && last && (await gitRepoRoot(root)) === root) return last.summary
+  // A later lookup can be done first: its answer stays.
+  if (found && last && last.began > found.began) return summary
   lastSummaries.delete(root)
-  if (summary) lastSummaries.set(root, summary)
+  if (found) lastSummaries.set(root, found)
   if (lastSummaries.size > MAX_SUMMARIES) lastSummaries.delete(lastSummaries.keys().next().value!)
   return summary
 }
 
-async function readRepoSummary(root: string): Promise<RepoSummary | null> {
-  const status = await repoStatus(root)
+async function readRepoSummary(root: string, since: number): Promise<{ began: number; summary: RepoSummary } | null> {
+  const status = await repoStatus(root, since)
   if (!status) return null
   let added = 0
   let removed = 0
@@ -539,7 +615,7 @@ async function readRepoSummary(root: string): Promise<RepoSummary | null> {
     added += file.added ?? 0
     removed += file.removed ?? 0
   }
-  return {
+  const summary = {
     root: status.root,
     name: path.basename(status.root),
     branch: (await gitPlace(status.root))?.branch ?? null,
@@ -549,6 +625,7 @@ async function readRepoSummary(root: string): Promise<RepoSummary | null> {
     truncated: status.truncated,
     changes: status.files,
   }
+  return { began: status.began, summary }
 }
 
 export interface FileDiff {

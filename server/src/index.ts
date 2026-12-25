@@ -315,15 +315,9 @@ export async function startServer(
     handleTerminalSocket(socket, { cwd })
   })
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject)
-    server.listen(port, host, () => resolve())
-  })
-
-  const actualPort = (server.address() as AddressInfo).port
   let closed = false
   // The repositories of "Your turn" first, for they take half a second when nothing else runs, and
-  // several while the agents start.
+  // several while the agents start. Before the server listens: the UI asks git too once it is up.
   const turnDone = new Promise<void>((resolve) => {
     if (!options.warmRepos) return resolve()
     setTimeout(resolve, WARM_AGENTS_AFTER_MS).unref()
@@ -332,6 +326,15 @@ export async function startServer(
       resolve()
     })
   })
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", (error) => {
+      closed = true
+      reject(error)
+    })
+    server.listen(port, host, () => resolve())
+  })
+
+  const actualPort = (server.address() as AddressInfo).port
   // Only once listening: a server that could not take its port starts no agents.
   if (options.warmAgents) {
     void turnDone.then(() => {

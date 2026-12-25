@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { chmod, mkdir, mkdtemp, realpath, rm, unlink, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
@@ -822,5 +822,49 @@ describe("several repositories", () => {
     assert.equal(await gitRepoSummary(dir), null)
     assert.equal(lastRepoSummary(dir), undefined)
     assert.deepEqual(lastRepoSummary(path.join(dir, "one")), summary)
+  })
+
+  test("a lookup is shared only with those that asked before it began", async () => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-shared-")))
+    git(root, "init", "--quiet")
+    await writeFile(path.join(root, "a.txt"), "1\n")
+    const asked = performance.now()
+    const [one, two] = await Promise.all([gitStatus(root, asked), gitStatus(root, asked)])
+    assert.equal(one.files, two.files, "one git for both")
+    const [first, second] = await Promise.all([gitStatus(root), gitStatus(root)])
+    assert.notEqual(first.files, second.files)
+
+    const known = await gitRepoSummary(root, asked)
+    await writeFile(path.join(root, "a.txt"), "1\n2\n")
+    assert.equal(await gitRepoSummary(root, asked), known)
+    assert.equal((await gitRepoSummary(root, performance.now())).added, 2)
+    await writeFile(path.join(root, "a.txt"), "1\n2\n3\n")
+    assert.equal((await gitRepoSummary(root)).added, 3)
+    await rm(root, { recursive: true, force: true })
+  })
+
+  test("git is found again after an update moved it", { skip: process.platform === "win32" }, async () => {
+    const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-program-")))
+    git(root, "init", "--quiet", "--initial-branch=main")
+    const real = path.join(execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(), "git")
+    const script = async (file, text) => {
+      await writeFile(file, `#!/bin/sh\n${text}\n`)
+      await chmod(file, 0o755)
+    }
+    await mkdir(path.join(root, "bin"))
+    await mkdir(path.join(root, "core"))
+    await script(path.join(root, "bin/git"), `if [ "$1" = --exec-path ]; then echo "${root}/core"; else exec "${real}" "$@"; fi`)
+    await script(path.join(root, "core/git"), `echo used >> "${root}/used"; exec "${real}" "$@"`)
+    const before = process.env.PATH
+    process.env.PATH = path.join(root, "bin") + path.delimiter + before
+    try {
+      assert.equal(await gitBranch(root), "main")
+      assert.equal(await readFile(path.join(root, "used"), "utf8"), "used\n")
+      await unlink(path.join(root, "core/git"))
+      assert.equal(await gitBranch(root), "main")
+    } finally {
+      process.env.PATH = before
+      await rm(root, { recursive: true, force: true })
+    }
   })
 })

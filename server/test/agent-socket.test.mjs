@@ -2132,7 +2132,7 @@ describe("agent socket", () => {
     c.messages.length = 0
     send(c, { type: "set_cwd", path: workspace })
     // The folder is no repository: the first one found is shown.
-    const listed = await c.until((m) => m.type === "repos" && m.repos.length === 2)
+    const listed = await c.until((m) => m.type === "repos" && !m.cached && m.repos.length === 2)
     assert.deepEqual(
       listed.repos.map((r) => [r.name, r.branch, r.files, r.added]),
       [["a", "main", 0, 0], ["b", "main", 1, 2]]

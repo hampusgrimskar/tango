@@ -1185,38 +1185,44 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   let reposAgain = false
 
   /**
-   * Sends the repositories as they were when git was last asked (`cached`), if it was for all of
-   * them: with many repositories it takes a second to answer. `opening`: a session that is about to
-   * be opened, before it is the view.
+   * Sends the repositories as they were when git was last asked (`cached`); the ones it was not
+   * asked about yet are looked up first. `opening`: a session that is about to be opened, before it
+   * is the view. `wait`: for those lookups too.
    */
-  async function sendCachedRepos(opening?: { tree: Worktree | undefined; repos: string[] }) {
+  async function sendCachedRepos(opening?: { tree: Worktree | undefined; repos: string[] }, wait = false) {
     if (opening) {
       reposShown++
       lastRepos = ""
     }
     const shown = reposShown
     const roots = opening ? [...new Set([...(await findWorkspace(cwd, opening.tree)), ...opening.repos])] : await knownRepos()
-    const repos = roots.map(lastRepoSummary).filter((r) => r !== undefined)
     const selected = opening
       ? ((await gitRepoRoot(worktreeOf(opening.tree, cwd))) ?? roots[0] ?? null)
       : await gitRepoRoot(await repoDir())
     if (opening) await sendGitAhead(selected ?? cwd, selected !== null && selected === (await gitRepoRoot(worktreeOf(opening.tree, cwd))), () => shown === reposShown)
-    if (roots.length === 0 || repos.length < roots.length) return
-    // Git's answer came first, or another folder or session.
-    if (lastRepos !== "" || shown !== reposShown || socket.readyState !== socket.OPEN) return
-    send({ type: "repos", repos, selected, cached: true })
+    const show = () => {
+      const repos = roots.map(lastRepoSummary).filter((r) => r !== undefined)
+      if (repos.length === 0 || repos.length < roots.length) return
+      // Git's answer came first, or another folder or session.
+      if (lastRepos !== "" || shown !== reposShown || socket.readyState !== socket.OPEN) return
+      send({ type: "repos", repos, selected, cached: true })
+    }
+    const missing = roots.filter((root) => !lastRepoSummary(root))
+    if (missing.length === 0) return show()
+    // A lookup that runs already will do (0).
+    const found = Promise.all(missing.map((root) => gitRepoSummary(root, 0))).then(show)
+    if (wait) await found
   }
 
   /**
    * Sends the repositories of the conversation with their changes, and the one the Git panel shows.
    * `force`: for another folder or session. The last known ones go first, and it does not wait for
-   * a lookup of the earlier one.
+   * a lookup of the earlier one. `since`: a lookup from this time or later will do (gitRepoSummary).
    */
-  async function sendRepos(force = false) {
+  async function sendRepos(force = false, since = performance.now()) {
     if (force) {
       reposShown++
       lastRepos = ""
-      void sendCachedRepos()
     } else if (reposBusy === reposShown) {
       reposAgain = true
       return
@@ -1224,10 +1230,13 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     const shown = reposShown
     reposBusy = shown
     try {
+      if (force) await sendCachedRepos(undefined, true)
+      if (shown !== reposShown) return
       do {
         reposAgain = false
         const roots = await knownRepos()
-        const repos = (await Promise.all(roots.map(gitRepoSummary))).filter((r): r is RepoSummary => r !== null)
+        const from = since
+        const repos = (await Promise.all(roots.map((root) => gitRepoSummary(root, from)))).filter((r): r is RepoSummary => r !== null)
         const selected = await gitRepoRoot(await repoDir())
         if (shown !== reposShown || socket.readyState !== socket.OPEN) return
         const message = { type: "repos", repos, selected }
@@ -1236,6 +1245,7 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
           lastRepos = json
           send(message)
         }
+        since = performance.now()
       } while (reposAgain)
     } finally {
       if (reposBusy === shown) reposBusy = null
@@ -1322,11 +1332,12 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
    * while another runs follows it.
    */
   async function sendChanges(force = false) {
-    // The repositories are looked up side by side with the panel's one; for another folder
-    // (`force`) without waiting for a lookup that runs.
+    // The repositories are looked up side by side with the panel's one (one lookup for both); for
+    // another folder (`force`) without waiting for a lookup that runs.
+    let since = performance.now()
     if (force) {
       lastChanges = ""
-      void sendRepos(true)
+      void sendRepos(true, since)
     }
     if (changesBusy) {
       changesAgain = true
@@ -1337,12 +1348,13 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     try {
       do {
         changesAgain = false
-        if (!force || !first) void sendRepos()
+        if (!first) since = performance.now()
+        if (!force || !first) void sendRepos(false, since)
         first = false
         const folder = cwd
         const picked = selectedRepo
         const dir = await repoDir()
-        const changes = await gitStatus(dir)
+        const changes = await gitStatus(dir, since)
         if (folder !== cwd || picked !== selectedRepo || socket.readyState !== socket.OPEN) continue
         const message = {
           type: "changes",

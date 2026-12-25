@@ -539,6 +539,18 @@ const app = acp
       return { stopReason: "end_turn" }
     }
 
+    // "window 1000000 200000": reports 206000 tokens used of each of these context windows in turn.
+    if (text.startsWith("window ")) {
+      for (const size of text.split(" ").slice(1).map(Number)) {
+        await client.notify(acp.methods.client.session.update, {
+          sessionId: params.sessionId,
+          update: { sessionUpdate: "usage_update", used: 206000, size, _meta: { "_claude/model": "test-window" } },
+        })
+      }
+      await say("Counted.")
+      return { stopReason: "end_turn" }
+    }
+
     if (text === "kiro-usage") {
       const info = (kiro) =>
         client.notify(acp.methods.client.session.update, {

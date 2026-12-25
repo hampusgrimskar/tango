@@ -927,6 +927,48 @@ describe("agent socket", () => {
     c.socket.close()
   })
 
+  test("a smaller context window during a reply does not fill the meter; one that lasts counts", async () => {
+    const c = await open(server)
+    const sizes = async (text) => {
+      c.messages.length = 0
+      c.prompt(text)
+      await c.until((m) => m.type === "turn_end")
+      return c.messages.filter((m) => m.type === "usage").map((m) => [m.size, Number(m.percent.toFixed(1))])
+    }
+    assert.deepEqual(await sizes("window 1000000"), [[1000000, 20.6]])
+    assert.deepEqual(await sizes("window 200000 1000000"), [[1000000, 20.6], [1000000, 20.6]])
+    assert.deepEqual(await sizes("window 200000"), [[1000000, 20.6], [200000, 103]])
+    assert.deepEqual(await sizes("window 200000"), [[200000, 103]])
+    c.socket.close()
+  })
+
+  test("repos: another session of the same folder shows its last known counts before its history", async () => {
+    const folder = await realpath(await mkdtemp(path.join(os.tmpdir(), "tango-same-")))
+    execFileSync("git", ["-C", folder, "init", "--quiet", "--initial-branch=main"])
+    await writeFile(path.join(folder, "new.txt"), "1\n")
+    const c = await open(server)
+    send(c, { type: "set_cwd", path: folder })
+    await c.until((m) => m.type === "cwd" && m.path === folder)
+    c.prompt("first", "v3")
+    await c.until((m) => m.type === "turn_end")
+    const { sessionId } = c.lastSession
+    send(c, { type: "new_session", connectorId: "v3" })
+    await c.until((m) => m.type === "session" && m.sessionId !== sessionId)
+    await c.until((m) => m.type === "repos" && m.repos[0]?.root === folder)
+    c.messages.length = 0
+    // Lookups that run do not hold it back.
+    for (let i = 0; i < 3; i++) send(c, { type: "refresh_changes" })
+    send(c, { type: "open_session", connectorId: "v3", sessionId })
+    await c.until((m) => m.type === "session")
+    const from = c.messages.findIndex((m) => m.type === "conversation")
+    const cached = c.messages.findIndex((m, i) => i > from && m.type === "repos" && m.cached)
+    assert.ok(cached !== -1 && cached < c.messages.findIndex((m) => m.type === "history"))
+    assert.equal(c.messages[cached].repos[0].added, 1)
+    await c.until((m) => m.type === "repos" && !m.cached)
+    c.socket.close()
+    await rm(folder, { recursive: true, force: true })
+  })
+
   test("the last context use of a session is shown again when it is opened", async () => {
     const c = await open(server)
     c.prompt("plan", "v3")

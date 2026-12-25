@@ -771,8 +771,8 @@ export function App() {
     [autoApprove, autoApproveConnectorId, setAutoApprove]
   )
 
-  // The context use shows once the conversation has a message: a new session has none to report.
-  const contextUsage = entries.length > 0 ? agent.usage : null
+  // A new session has no context use to report; an opened one's shows before its messages are drawn.
+  const contextUsage = isNew ? null : agent.usage
   // A prompt picked in the Outline brings back the chat it is in, if the viewer covers it.
   const outlineNav = {
     ...nav,

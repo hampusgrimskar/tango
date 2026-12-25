@@ -492,9 +492,11 @@ export function lastRepoSummary(root: string): RepoSummary | undefined {
   return lastSummaries.get(root)
 }
 
-/** null when `root` is no longer a repository. */
+/** null when `root` is no longer a repository; the last known one when git took too long. */
 export async function gitRepoSummary(root: string): Promise<RepoSummary | null> {
   const summary = await readRepoSummary(root)
+  const last = lastSummaries.get(root)
+  if (!summary && last && (await gitRepoRoot(root)) === root) return last
   if (summary) lastSummaries.set(root, summary)
   else lastSummaries.delete(root)
   return summary

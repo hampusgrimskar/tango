@@ -62,7 +62,8 @@ export function useNotifications(
             : !session.state && was === "running"
               ? "The reply is done"
               : null
-      if (!message) continue
+      // A subsession's end is no news: its parent's reply to the report is.
+      if (!message || (session.parent && session.state !== "waiting")) continue
       if (!document.title.startsWith("● ")) document.title = `● ${document.title}`
       if (!enabled) continue
       const notification = new Notification(session.title || "Tango", { body: message, tag: key })

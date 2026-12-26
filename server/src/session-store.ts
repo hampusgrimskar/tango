@@ -54,6 +54,10 @@ export interface StoredSession {
   archived?: boolean
   /** Its last turn ended with an error (the sidebar marks it; the next turn that ends well clears it). */
   failed?: boolean
+  /** The session whose agent started it (subsessions.ts), by the id the UI knows it by. */
+  parent?: string
+  /** A subsession: ISO 8601 time its parent started it. */
+  started?: string
   /**
    * The id the UI knows the session by: the agent session id it was created with. It stays when
    * the session moves to another agent (and so gets another agent session id). Older entries

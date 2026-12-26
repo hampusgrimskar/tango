@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { AgentIcon } from "@/components/agent-icon"
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -33,9 +34,11 @@ import {
 import { Input } from "@/components/ui/input"
 import { ScrollThumb } from "@/components/scroll-thumb"
 import { Spinner } from "@/components/ui/spinner"
+import { SubsessionSummary } from "@/components/subsession-summary"
 import type { ConnectorInfo, Project, SavedSession } from "@/lib/agent"
 import { formatDuration } from "@/lib/tool-groups"
-import { cn } from "@/lib/utils"
+import { useClock } from "@/lib/use-now"
+import { cn, timeAgo } from "@/lib/utils"
 
 interface SessionSidebarProps {
   sessions: SavedSession[]
@@ -120,6 +123,35 @@ function MiddleName({ text }: { text: string }) {
   )
 }
 
+/** The subsessions of each session, by its id; one whose parent is gone is a session of its own. */
+function subsessionsOf(sessions: SavedSession[]) {
+  const ids = new Set(sessions.map((s) => s.id))
+  const children = new Map<string, SavedSession[]>()
+  for (const s of sessions) {
+    if (s.parent != null && ids.has(s.parent)) children.set(s.parent, [...(children.get(s.parent) ?? []), s])
+  }
+  return children
+}
+
+/**
+ * The sessions listed on their own (not the subsessions), each in the state it has with its
+ * subsessions: waiting when one of them waits for the user, else working while one of them works.
+ */
+function topSessions(sessions: SavedSession[]) {
+  const children = subsessionsOf(sessions)
+  const nested = new Set([...children.values()].flat().map((s) => s.id))
+  return sessions
+    .filter((s) => !nested.has(s.id))
+    .map((s): SavedSession => {
+      const own = children.get(s.id) ?? []
+      if (s.state === "waiting" || own.some((c) => c.state === "waiting")) return { ...s, state: "waiting" }
+      const working = own.filter((c) => c.state === "running")
+      if (s.state === "running" || working.length === 0) return s
+      const started = working.flatMap((c) => (c.turnStarted != null ? [c.turnStarted] : []))
+      return { ...s, state: "running", turnStarted: started.length ? Math.min(...started) : null }
+    })
+}
+
 /**
  * The sessions of "Your turn", in its order: every one that is not working and not archived;
  * waiting for an answer first, then failed, then finished and not opened, then the rest, newest
@@ -127,34 +159,164 @@ function MiddleName({ text }: { text: string }) {
  */
 export function yourTurn(sessions: SavedSession[]) {
   const rank = (s: SavedSession) => (s.state === "waiting" ? 0 : s.state === "error" ? 1 : s.unread === true ? 2 : 3)
-  return sessions
+  return topSessions(sessions)
     .filter((s) => s.state !== "running" && s.archived !== true)
     .sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt))
+}
+
+/** The line under a session's row that says how many subsessions it has, and unfolds them. */
+function SubsessionLine({
+  sessions,
+  expanded,
+  onToggle,
+  time,
+}: {
+  sessions: SavedSession[]
+  expanded: boolean
+  onToggle: () => void
+  /** How long they have worked, when only they do. */
+  time: string | null
+}) {
+  const working = sessions.some((s) => s.state === "running")
+  return (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      onClick={onToggle}
+      className="flex w-full min-w-0 items-center gap-1.5 py-1.5 pr-4 pl-10 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset islands:rounded-md islands:pr-2 islands:pl-8"
+    >
+      <SubsessionSummary sessions={sessions} />
+      {/* Right of the words: it is a subsession that is waited for. */}
+      {!expanded && working && (
+        <span className="flex shrink-0 items-center gap-1 tabular-nums">
+          <Spinner className="size-3 text-tg-accent motion-reduce:animate-none" aria-hidden />
+          {time}
+        </span>
+      )}
+      <span aria-hidden className="flex-1" />
+      <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-90")} aria-hidden />
+    </button>
+  )
+}
+
+/** The subsessions of a session, each on a line of its own, inside its card. */
+function SubsessionList({
+  sessions,
+  connectors,
+  openId,
+  disabled,
+  now,
+  onOpen,
+  onRename,
+  onDelete,
+}: {
+  sessions: SavedSession[]
+  connectors: ConnectorInfo[]
+  openId: string | undefined
+  disabled: boolean
+  now: number
+  onOpen: (session: SavedSession) => void
+  onRename: (session: SavedSession) => void
+  onDelete: (session: SavedSession) => void
+}) {
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  return (
+    <ul className="flex flex-col pb-1">
+      {sessions.map((session) => {
+        const title = session.title || "New session"
+        const agentName = connectors.find((c) => c.id === session.connectorId)?.name ?? session.connectorId
+        const isCurrent = session.id === openId
+        return (
+          <li key={session.id} className="group/sub relative">
+            <button
+              type="button"
+              title={`${title} (${agentName})`}
+              aria-current={isCurrent ? "true" : undefined}
+              disabled={disabled}
+              onClick={() => onOpen(session)}
+              className={cn(
+                "flex h-7 w-full min-w-0 items-center gap-2 px-4 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50 islands:rounded-md islands:px-2",
+                // A shade darker than the card around it.
+                isCurrent ? "bg-foreground/[0.07] font-medium text-tg-text" : "text-tg-text-2 group-hover/sub:bg-foreground/[0.04]"
+              )}
+            >
+              {/* The column of the parent's state mark. */}
+              <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
+                {session.state === "running" ? (
+                  <Spinner className="size-3.5 text-tg-accent motion-reduce:animate-none" aria-hidden />
+                ) : session.state === "waiting" ? (
+                  <span className="size-2 rounded-full bg-tg-attention" />
+                ) : session.state === "error" ? (
+                  <span className="size-2 rounded-full bg-tg-diff-del" />
+                ) : null}
+              </span>
+              <AgentIcon connectorId={session.connectorId} className="size-3.5 shrink-0" />
+              <span className="sr-only">{agentName},</span>
+              <span className="min-w-0 flex-1 truncate">{title}</span>
+              <span
+                className={cn(
+                  "shrink-0 font-normal tabular-nums text-muted-foreground group-hover/sub:invisible group-focus-within/sub:invisible",
+                  menuFor === session.id && "invisible"
+                )}
+              >
+                {session.state === "running" ? (
+                  session.turnStarted != null ? formatDuration(now - session.turnStarted) : "…"
+                ) : session.state === "waiting" ? (
+                  <span className="font-medium text-tg-attention-text">Approve</span>
+                ) : session.state === "error" ? (
+                  <span className="text-tg-diff-del">Failed</span>
+                ) : (
+                  timeAgo(session.updatedAt, now)
+                )}
+              </span>
+            </button>
+            {!disabled && (
+              <span
+                className={cn(
+                  "absolute top-0.5 right-3 hidden group-focus-within/sub:flex group-hover/sub:flex islands:right-1",
+                  menuFor === session.id && "flex"
+                )}
+              >
+                <DropdownMenu
+                  open={menuFor === session.id}
+                  onOpenChange={(open) => setMenuFor(open ? session.id : null)}
+                >
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`Options for ${title}`}
+                        title="Options"
+                        className="text-muted-foreground hover:bg-sidebar-border/60 hover:text-foreground data-popup-open:bg-sidebar-border/60 data-popup-open:text-foreground"
+                      />
+                    }
+                  >
+                    <EllipsisIcon />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-36">
+                    <DropdownMenuItem className="cursor-pointer" onClick={() => onRename(session)}>
+                      <PencilIcon />
+                      Rename
+                    </DropdownMenuItem>
+                    <DropdownMenuItem variant="destructive" className="cursor-pointer" onClick={() => onDelete(session)}>
+                      <Trash2Icon />
+                      Delete
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </span>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
 }
 
 /** The last part of a path ("/a/b/" → "b"). */
 function folderName(path: string) {
   return path.replace(/\/+$/, "").split("/").pop() || path
-}
-
-/** How long ago `iso` was, short: "now", "5 min ago", "2 h ago", "3 d ago", then the date ("12 Nov"). */
-function timeAgo(iso: string, now: number) {
-  const minutes = Math.floor((now - Date.parse(iso)) / 60_000)
-  if (!(minutes >= 1)) return "now"
-  if (minutes < 60) return `${minutes} min ago`
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`
-  if (minutes < 7 * 24 * 60) return `${Math.floor(minutes / (24 * 60))} d ago`
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" })
-}
-
-/** The current time, again every minute (for "5 min ago"); every second while `fast` (a working session's time). */
-function useNow(fast: boolean) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), fast ? 1000 : 60_000)
-    return () => clearInterval(timer)
-  }, [fast])
-  return now
 }
 
 /** Where the folded groups are remembered (only Archived can be folded). */
@@ -227,7 +389,7 @@ export function SessionSidebar({
 }: SessionSidebarProps) {
   const [search, setSearch] = useState("")
   const listRef = useRef<HTMLDivElement>(null)
-  const now = useNow(sessions.some((s) => s.state === "running"))
+  const now = useClock(sessions.some((s) => s.state === "running"))
   /** Groups folded; a search shows them all. */
   const [folded, setFolded] = useState<string[]>(loadFolded)
   const toggleFolded = (id: string) => {
@@ -237,6 +399,8 @@ export function SessionSidebar({
   }
   /** Your turn shows all its sessions, not only the first TURN_COUNT. */
   const [turnAll, setTurnAll] = useState(false)
+  /** Sessions whose subsessions the user showed or hid; else they show when one needs the user or is open. */
+  const [toggled, setToggled] = useState<Record<string, boolean>>({})
   /** "Other projects" is open (it starts folded). */
   const [otherOpen, setOtherOpen] = useState(false)
   /** Projects pinned to the top of Projects, by folder. */
@@ -294,6 +458,7 @@ export function SessionSidebar({
     })
     return () => cancelAnimationFrame(frame)
   }, [openId])
+  const alsoDeleted = deleting ? (subsessionsOf(sessions).get(deleting.id)?.length ?? 0) : 0
   const saveName = () => {
     const name = newName.trim()
     if (renaming && name && name !== (renaming.title || "New session")) {
@@ -304,12 +469,15 @@ export function SessionSidebar({
   /** The name of the project that starts in `folder`; the folder's name without one. */
   const placeName = (folder: string) => projects.find((p) => p.root === folder)?.name ?? folderName(folder)
   const query = search.trim().toLowerCase()
-  const matching = sessions.filter((s) =>
+  const matches = (s: SavedSession) =>
     [s.title ?? "", placeName(s.cwd), connectors.find((c) => c.id === s.connectorId)?.name ?? ""]
       .join(" ")
       .toLowerCase()
       .includes(query)
-  )
+  // Subsessions are not listed on their own: each is under its parent, wherever that one is.
+  const childrenOf = subsessionsOf(sessions)
+  const ownState = new Map(sessions.map((s) => [s.id, s.state]))
+  const matching = topSessions(sessions).filter((s) => matches(s) || (childrenOf.get(s.id) ?? []).some(matches))
   // Sessions whose turn ended out of sight come first (newest first), then the rest by their last turn.
   const sorted = [...matching].sort(
     (a, b) => Number(b.unread === true) - Number(a.unread === true) || b.updatedAt.localeCompare(a.updatedAt)
@@ -610,6 +778,14 @@ export function SessionSidebar({
                 <div className="min-h-0 overflow-hidden">
                     <ul className="flex flex-col gap-0.5">
                       {rows.map((session) => {
+                        const subsessions = childrenOf.get(session.id) ?? []
+                        const own = ownState.get(session.id)
+                        // Its own reply ended, and only subsessions work: their line has the spinner, not this row.
+                        const onSubsessions = session.state === "running" && own !== "running"
+                        const unseen = onSubsessions && session.unread === true
+                        const elapsed = session.turnStarted != null ? formatDuration(now - session.turnStarted) : "…"
+                        const expanded =
+                          toggled[session.id] ?? subsessions.some((s) => s.state === "waiting" || s.id === openId)
                         const title = session.title || "New session"
                         const agentName =
                           connectors.find((c) => c.id === session.connectorId)?.name ??
@@ -621,14 +797,51 @@ export function SessionSidebar({
                         // The open row is grey with a teal bar on its left edge; one waiting for an answer
                         // is faintly amber; hover (and an open menu) is grey.
                         const waiting = session.state === "waiting"
-                        const finished = !session.state && session.unread === true
+                        const finished = (!session.state && session.unread === true) || unseen
                         // An archive button on every row of Your turn, on hover (left of the ⋯ menu).
                         const canArchive = id === ATTENTION_ID
+                        const details = [
+                          session.state === "waiting" ? (
+                            <span key="state" className="min-w-0 truncate font-medium text-tg-attention-text">
+                              {own === "waiting" ? "Waiting for approval" : "Approval needed in a subsession"}
+                            </span>
+                          ) : session.state === "error" ? (
+                            <span key="state" title="Its last turn ended with an error" className="shrink-0 text-tg-diff-del">
+                              Failed
+                            </span>
+                          ) : null,
+                          // These groups mix projects: say which one.
+                          showProject && !waiting ? (
+                            <span key="project" title={session.cwd} className="flex min-w-0 max-w-28 items-center">
+                              <span className="sr-only">project</span>
+                              <span className="truncate">{placeName(session.cwd)}</span>
+                            </span>
+                          ) : null,
+                          !waiting && session.branch && !DEFAULT_BRANCHES.has(session.branch) ? (
+                            <span key="branch" title={`Branch ${session.branch} at the end of the last turn`} className="flex min-w-0 items-center gap-1">
+                              <GitBranchIcon className="size-3 shrink-0" aria-hidden />
+                              <span className="sr-only">branch</span>
+                              <span className="truncate font-mono">{session.branch}</span>
+                            </span>
+                          ) : null,
+                        ].filter((detail) => detail !== null)
                         return (
-                          <li key={key} className="group relative">
-                            {isCurrent && (
+                          <li
+                            key={key}
+                            // One card for the session and its subsessions: grey while one of them is open.
+                            className={cn(
+                              "relative islands:rounded-md",
+                              isCurrent || subsessions.some((s) => s.id === openId)
+                                ? "bg-tg-row-selected"
+                                : menuFor === key
+                                  ? "bg-tg-nav-hover"
+                                  : "hover:bg-tg-nav-hover focus-within:bg-tg-nav-hover"
+                            )}
+                          >
+                            {(isCurrent || subsessions.some((s) => s.id === openId)) && (
                               <span aria-hidden className="pointer-events-none absolute inset-y-2 left-0.5 w-[3px] rounded-full bg-tg-accent ambient:inset-y-1.5 ambient:left-0 ambient:rounded-[0_3px_3px_0]" />
                             )}
+                          <div className="group relative">
                             <button
                               type="button"
                               title={`${title} (${agentName})`}
@@ -639,14 +852,7 @@ export function SessionSidebar({
                                 onOpen(session.connectorId, session.id)
                               }}
                               className={cn(
-                                "flex w-full min-w-0 items-start gap-2 px-4 py-1.5 text-left outline-none islands:rounded-md islands:px-2 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
-                                isCurrent
-                                  ? "bg-tg-row-selected"
-                                  : menuFor === key
-                                    ? "bg-tg-nav-hover"
-                                    : cn(
-                                        "group-hover:bg-tg-nav-hover group-focus-within:bg-tg-nav-hover",
-                                            )
+                                "flex w-full min-w-0 items-start gap-2 px-4 py-1.5 text-left outline-none islands:rounded-md islands:px-2 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
                               )}
                             >
                               {/* Its state left of the title: the teal spinner while it works, a pulsing
@@ -654,7 +860,7 @@ export function SessionSidebar({
                                   sight, a red dot when it failed; else nothing. The agent's logo is in the
                                   line below. */}
                               <span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
-                                {session.state === "running" ? (
+                                {session.state === "running" && !onSubsessions ? (
                                   <Spinner className="size-3.5 text-tg-accent motion-reduce:animate-none" aria-hidden />
                                 ) : session.state === "waiting" ? (
                                   <span className="size-2 rounded-full bg-tg-attention" />
@@ -665,88 +871,71 @@ export function SessionSidebar({
                                 ) : null}
                               </span>
                               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                {/* The title, and at its end how long it has worked, else its last activity;
+                                    the buttons take that place on hover. */}
                                 <span
                                   className={cn(
-                                    "truncate",
-                                    // Bold only for what needs you: finished and not opened, or waiting for an answer.
-                                    waiting || finished
-                                      ? "font-bold text-tg-text"
-                                      : isCurrent
-                                        ? "font-medium text-tg-text"
-                                        : // 500 looks almost bold in Geist on macOS: 450 for the read ones.
-                                          "font-[450] text-tg-text-2",
+                                    "flex min-w-0 items-baseline gap-2",
                                     !disabled && (canArchive ? "group-focus-within:pr-12 group-hover:pr-12" : "group-focus-within:pr-6 group-hover:pr-6"),
                                     menuFor === key && (canArchive ? "pr-12" : "pr-6")
                                   )}
                                 >
-                                  {title}
+                                  <span
+                                    className={cn(
+                                      "min-w-0 flex-1 truncate",
+                                      // Bold only for what needs you: finished and not opened, or waiting for an answer.
+                                      waiting || finished
+                                        ? "font-bold text-tg-text"
+                                        : isCurrent
+                                          ? "font-medium text-tg-text"
+                                          : // 500 looks almost bold in Geist on macOS: 450 for the read ones.
+                                            "font-[450] text-tg-text-2"
+                                    )}
+                                  >
+                                    {title}
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      "shrink-0 text-xs tabular-nums text-muted-foreground",
+                                      !disabled && "group-focus-within:hidden group-hover:hidden",
+                                      menuFor === key && "hidden"
+                                    )}
+                                  >
+                                    {session.state === "running" && !onSubsessions ? (
+                                      <>
+                                        <span className="sr-only">Working </span>
+                                        {elapsed}
+                                      </>
+                                    ) : (
+                                      timeAgo(session.updatedAt, now)
+                                    )}
+                                  </span>
                                 </span>
-                                {/* What it is doing now, else its last activity; then where. The agent is in
-                                    the tooltip (its logo is by the open session's model picker). Each state has its own words besides the mark
-                                    left of the title; a working one has the line in accent
-                                    text, waiting a hand and amber words. */}
-                                <span
-                                  className={cn(
-                                    "flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground",
-                                    // A working one: the line in the accent text.
-                                    session.state === "running" && "text-tg-accent-text plain:text-tg-text-2"
-                                  )}
-                                >
-                                  <span className="sr-only">{agentName},</span>
-                                  {session.state === "running" ? (
-                                    <span className="shrink-0 tabular-nums">
-                                      Working{session.turnStarted != null ? ` · ${formatDuration(now - session.turnStarted)}` : "…"}
-                                    </span>
-                                  ) : session.state === "waiting" ? (
-                                    <span className="shrink-0 font-medium text-tg-attention-text">Waiting for approval</span>
-                                  ) : session.state === "error" ? (
-                                    <span title="Its last turn ended with an error" className="shrink-0">
-                                      Failed · {timeAgo(session.updatedAt, now)}
-                                    </span>
-                                  ) : session.unread ? (
-                                    <span
-                                      title="Its turn ended while you were in another session"
-                                      className="shrink-0"
-                                    >
-                                      <span className="font-medium text-tg-done-text">Done</span> · {timeAgo(session.updatedAt, now)}
-                                      <span className="sr-only">, not opened yet</span>
-                                    </span>
-                                  ) : (
-                                    <span className="shrink-0">{timeAgo(session.updatedAt, now)}</span>
-                                  )}
-                                  {/* These groups mix projects: say which one. */}
-                                  {showProject && !waiting && (
-                                    <span
-                                      title={session.cwd}
-                                      className="flex min-w-0 max-w-28 items-center gap-1"
-                                    >
-                                      <span aria-hidden>·</span>
-                                      <span className="sr-only">project</span>
-                                      <span className="truncate">{placeName(session.cwd)}</span>
-                                    </span>
-                                  )}
-                                  {!waiting && session.branch && !DEFAULT_BRANCHES.has(session.branch) && (
-                                    <span
-                                      title={`Branch ${session.branch} at the end of the last turn`}
-                                      className="flex min-w-0 items-center gap-0.5"
-                                    >
-                                      <span aria-hidden>·</span>
-                                      <GitBranchIcon className="ml-1 size-3 shrink-0" aria-hidden />
-                                      <span className="sr-only">branch</span>
-                                      <span className="truncate font-mono">{session.branch}</span>
-                                    </span>
-                                  )}
-                                  {session.contextPercent != null &&
-                                    session.contextPercent >= CONTEXT_SHOWN_FROM && (
-                                    <span
-                                      title={`Context window ${Math.round(session.contextPercent)}% full`}
-                                      className="ml-auto shrink-0 tabular-nums"
-                                    >
-                                      {Math.round(session.contextPercent)}%
-                                      <span className="sr-only"> of the context window used</span>
-                                    </span>
-                                  )}
+                                <span className="sr-only">
+                                  {agentName}
+                                  {session.unread && ", done, not opened yet"}
                                 </span>
+                                {/* What needs saying about its state, then where. The agent is in the tooltip. */}
+                                {details.length > 0 && (
+                                  <span className="flex h-4 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                                    {details.map((detail, i) => (
+                                      <Fragment key={detail.key}>
+                                        {i > 0 && <span aria-hidden>·</span>}
+                                        {detail}
+                                      </Fragment>
+                                    ))}
+                                    {session.contextPercent != null &&
+                                      session.contextPercent >= CONTEXT_SHOWN_FROM && (
+                                      <span
+                                        title={`Context window ${Math.round(session.contextPercent)}% full`}
+                                        className="ml-auto shrink-0 tabular-nums"
+                                      >
+                                        {Math.round(session.contextPercent)}%
+                                        <span className="sr-only"> of the context window used</span>
+                                      </span>
+                                    )}
+                                  </span>
+                                )}
                               </span>
                             </button>
                             {/* At the end of the title line, on hover, when reached with the keyboard
@@ -814,6 +1003,33 @@ export function SessionSidebar({
                                 </span>
                               </span>
                             )}
+                          </div>
+                          {subsessions.length > 0 && (
+                            <SubsessionLine
+                              sessions={subsessions}
+                              expanded={expanded}
+                              onToggle={() => setToggled({ ...toggled, [session.id]: !expanded })}
+                              time={onSubsessions ? elapsed : null}
+                            />
+                          )}
+                          {subsessions.length > 0 && expanded && (
+                            <SubsessionList
+                              sessions={subsessions}
+                              connectors={connectors}
+                              openId={openId}
+                              disabled={disabled}
+                              now={now}
+                              onOpen={(s) => {
+                                setClicked({ id: s.id, before: current?.sessionId })
+                                onOpen(s.connectorId, s.id)
+                              }}
+                              onRename={(s) => {
+                                setRenaming(s)
+                                setNewName(s.title || "New session")
+                              }}
+                              onDelete={setDeleting}
+                            />
+                          )}
                           </li>
                         )
                       })}
@@ -843,8 +1059,10 @@ export function SessionSidebar({
             <DialogTitle>Delete this session?</DialogTitle>
             <DialogDescription>
               “{deleting?.title || "New session"}” is removed from the list and, where the agent
-              supports it, from the agent's own history. A reply it is working on is stopped. This
-              cannot be undone.
+              supports it, from the agent's own history. A reply it is working on is stopped.{" "}
+              {alsoDeleted === 1 && "Its subsession is deleted too. "}
+              {alsoDeleted > 1 && `Its ${alsoDeleted} subsessions are deleted too. `}
+              This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

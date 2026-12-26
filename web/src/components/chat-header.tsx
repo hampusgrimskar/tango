@@ -4,10 +4,11 @@ import { useState } from "react"
 import { HeaderRow } from "@/components/title-bar"
 import { Input } from "@/components/ui/input"
 
-/** The chat's top row: the project and the session's name (a double click renames it). */
+/** The chat's top row: the project, a subsession's parent, and the session's name (a double click renames it). */
 export function ChatHeader({
   project,
   onShowProject,
+  parent,
   title,
   onRename,
   start,
@@ -17,6 +18,8 @@ export function ChatHeader({
   project: string | null
   /** Opens the project in the sessions list. */
   onShowProject: () => void
+  /** In a subsession: the session whose agent started it. */
+  parent: { title: string; onOpen: () => void } | null
   title: string
   /** Once the session is saved. */
   onRename?: (title: string) => void
@@ -40,6 +43,20 @@ export function ChatHeader({
             className="no-drag min-w-0 truncate rounded px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             {project}
+          </button>
+          <ChevronRightIcon className="size-3.5 shrink-0 text-tg-text-faint" aria-hidden />
+        </span>
+      )}
+      {parent !== null && (
+        // Gives way before the subsession's own name does.
+        <span className="flex max-w-56 min-w-0 shrink-[4] items-center gap-1 text-muted-foreground">
+          <button
+            type="button"
+            title={`Open ${parent.title}`}
+            onClick={parent.onOpen}
+            className="no-drag min-w-0 truncate rounded px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            {parent.title}
           </button>
           <ChevronRightIcon className="size-3.5 shrink-0 text-tg-text-faint" aria-hidden />
         </span>

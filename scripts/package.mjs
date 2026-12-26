@@ -18,7 +18,7 @@ const run = (command, args, cwd) => execFileSync(command, args, { cwd, stdio: "i
 
 rmSync(staged, { recursive: true, force: true })
 mkdirSync(path.join(staged, "desktop/dist"), { recursive: true })
-for (const dir of ["desktop/assets", "web/dist", "server/dist", "server/prompts"]) {
+for (const dir of ["desktop/assets", "web/dist", "server/dist", "server/prompts", "server/bin"]) {
   cpSync(path.join(root, dir), path.join(staged, dir), { recursive: true })
 }
 mkdirSync(path.join(staged, "build"))

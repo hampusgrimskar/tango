@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { DATA_DIR } from "./data-dir.js"
 
+import { readRules, type SubsessionRule } from "./subsessions.js"
 import { parseAutoApprove, type AutoApprove } from "./auto-approve.js"
 
 /** Where the app settings are kept. */
@@ -21,6 +22,9 @@ export interface AppSettings {
   /** Starred agent configs by connector id. */
   favouriteAgents?: Record<string, string[]>
   interactiveReplies?: boolean
+  /** Agents are told they can start subsessions (subsessions.ts); on unless false. */
+  subsessions?: boolean
+  subsessionRules?: SubsessionRule[]
   /** The agent chosen last, for the next conversation. */
   lastConnector?: string
   /** Keys the user set for actions: an action's id and its key, "" for none (web/src/lib/keybinds.ts). */
@@ -58,6 +62,9 @@ export function readSettings(value: unknown): AppSettings {
     settings[key] = favourites
   }
   if (typeof v.interactiveReplies === "boolean") settings.interactiveReplies = v.interactiveReplies
+  if (typeof v.subsessions === "boolean") settings.subsessions = v.subsessions
+  const subsessionRules = readRules(v.subsessionRules)
+  if (subsessionRules) settings.subsessionRules = subsessionRules
   if (typeof v.lastConnector === "string" && v.lastConnector) settings.lastConnector = v.lastConnector
   if (typeof v.codeSize === "number" && CODE_SIZES.has(v.codeSize)) settings.codeSize = v.codeSize
   if (

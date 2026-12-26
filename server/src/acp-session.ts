@@ -1462,6 +1462,29 @@ export class AgentSession {
     }
   }
 
+  /** The effort levels of a model, asked with a session that is made and deleted again. */
+  static async listEfforts(connector: Connector, cwd: string, model: string, processes = defaultProcesses) {
+    const session = await AgentSession.start(
+      connector,
+      cwd,
+      () => {},
+      async () => null,
+      undefined,
+      undefined,
+      [],
+      [],
+      processes
+    )
+    try {
+      const option = session.config.options.find((o) => o.category === "model")
+      if (option && option.currentId !== model) await session.setOption(option.id, model)
+      await session.whenEffortsKnown()
+      return session.config.options.find((o) => o.category === "thought_level")?.choices ?? []
+    } finally {
+      await session.deleteFromAgent().catch(() => {})
+    }
+  }
+
   /**
    * Removes a saved session from the agent's own history (ACP `session/delete`): with the
    * connector's shared process when one runs, else with a process of its own. Returns false if

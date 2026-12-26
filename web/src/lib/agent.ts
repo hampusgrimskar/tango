@@ -141,6 +141,10 @@ export interface SavedSession {
   unread?: boolean
   /** The user archived it: the sidebar lists it under Archived only. */
   archived?: boolean
+  /** A subsession: the session whose agent started it. */
+  parent?: string | null
+  /** A subsession: ISO 8601 time its parent started it. */
+  started?: string | null
   /** While it works: when its reply started (ms since 1970), for "Working · 1m 34s". */
   turnStarted?: number | null
 }
@@ -563,6 +567,7 @@ type ServerMessage =
   | { type: "fork_point"; point: number }
   /** The session shown again is still replying. */
   | { type: "turn_start" }
+  | { type: "efforts"; connectorId: string; model: string; efforts: Choice[]; error?: string }
   /** The conversation moved to another agent here: a divider (stored with the conversation). */
   | { type: "agent_switched"; connectorId: string; name: string }
   /** After a switch of agent: the session on screen is this one of another connector ("session" follows). */
@@ -592,6 +597,15 @@ export interface ChoiceList {
 
 /** Where asking an agent for its models and agents stands (the settings' Refresh buttons). */
 export type ListRefresh = { status: "working" } | { status: "error"; error: string }
+
+export interface SubsessionReport {
+  id: string
+  connectorId: string
+  title: string
+  status: "done" | "stopped" | "failed" | "closed"
+  /** The user wrote in the subsession while it worked. */
+  userJoined: boolean
+}
 
 export type ChatEntry = (
   | {
@@ -624,6 +638,8 @@ export type ChatEntry = (
   /** A subagent started here; its state and conversation are in `subagents` under this id. */
   | { role: "subagent"; id: string }
   | { role: "notice"; text: string }
+  /** How a subsession of this session ended, with its last reply. */
+  | ({ role: "report"; text: string } & SubsessionReport)
   /** The conversation went on with another agent from here. */
   | { role: "switch"; connectorId: string; name: string }
   | { role: "error"; text: string }
@@ -696,8 +712,28 @@ export const subagentWaiting = (subagent: Subagent) =>
 
 // How each message changes a conversation (the session's own, or a subagent's).
 
+/** The note that brings a subsession's report (reportNote in server/src/subsessions.ts). */
+const REPORT_NOTE = /<tango-context>Subsession report (\{.*\})\n([\s\S]*?)\n<\/tango-context>\s*/g
+
+/** Takes the reports out of a user message chunk: each is an entry of its own. */
+function addReports(entries: ChatEntry[], chunk: string): { entries: ChatEntry[]; rest: string } {
+  const reports: ChatEntry[] = []
+  const rest = chunk.replace(REPORT_NOTE, (note, header: string, text: string) => {
+    try {
+      reports.push({ ...(JSON.parse(header) as SubsessionReport), role: "report", text })
+      return ""
+    } catch {
+      return note
+    }
+  })
+  return { entries: reports.length ? [...entries, ...reports] : entries, rest }
+}
+
 /** A user message chunk (replays): appended to the user entry before it. */
-function addUserText(entries: ChatEntry[], chunk: string): ChatEntry[] {
+function addUserText(before: ChatEntry[], sent: string): ChatEntry[] {
+  const { entries, rest: chunk } = addReports(before, sent)
+  // Only reports and notes: no message of the user.
+  if (entries !== before && !chunk.replace(FOLDER_NOTE, "").replace(TRAILING_NOTE, "").trim()) return entries
   const last = entries.at(-1)
   const notes = chunk.match(FOLDER_NOTE)?.[0]
   const answer = notes?.replace(/my-code-context>/g, "tango-context>")
@@ -848,6 +884,8 @@ export function useAgent() {
   const [agentLists, setAgentLists] = useState<Record<string, ChoiceList>>({})
   /** Refreshes of those lists that run or failed, by connector id. */
   const [skills, setSkills] = useState<SkillList | null>(null)
+  /** Effort levels by "connector\nmodel" (get_efforts). */
+  const [efforts, setEfforts] = useState<Record<string, Choice[]>>({})
   const [listRefresh, setListRefresh] = useState<Record<string, ListRefresh>>({})
   const [queue, setQueue] = useState<QueuedMessage[]>([])
   /** Queued messages that were not sent, for the prompt box; `count` marks each new return. */
@@ -1523,6 +1561,9 @@ export function useAgent() {
           }
           break
         }
+        case "efforts":
+          setEfforts((prev) => ({ ...prev, [`${message.connectorId}\n${message.model}`]: message.efforts }))
+          break
         case "skills":
           setSkills({ skills: message.skills, error: message.error })
           break
@@ -1620,6 +1661,14 @@ export function useAgent() {
   }, [selectConnector])
 
   const connector = connectors.find((c) => c.id === connectorId)
+
+  /** Asks for a model's effort levels (the subsession rules), once. */
+  const askedEfforts = useRef(new Set<string>())
+  const requestEfforts = useCallback((connectorId: string, model: string) => {
+    const key = `${connectorId}\n${model}`
+    if (askedEfforts.current.has(key)) return
+    if (post({ type: "get_efforts", connectorId, model })) askedEfforts.current.add(key)
+  }, [])
 
   const setChoices = useCallback((enabled: boolean) => {
     setSetting("interactiveReplies", enabled)
@@ -2036,6 +2085,8 @@ export function useAgent() {
     listRefresh,
     refreshLists,
     skills,
+    efforts,
+    requestEfforts,
     requestSkills,
     conversation,
     changesSeen,

@@ -4,6 +4,7 @@ import {
   BoxIcon,
   CpuAiIcon,
   KeyboardIcon,
+  NetworkIcon,
   PaletteIcon,
   SettingsIcon,
   ShieldCheckIcon,
@@ -17,12 +18,13 @@ import { useFolderPicker } from "@/components/folder-picker"
 import { KeybindSettings } from "@/components/keybind-settings"
 import { SettingRow, SettingsGroup, SettingsPage } from "@/components/settings-parts"
 import { SkillSettings } from "@/components/skill-settings"
+import { SubsessionSettings } from "@/components/subsession-settings"
 import { useTheme, type Theme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import type { ChoiceList, ConnectorInfo, ListRefresh, SkillList, SkillRequest } from "@/lib/agent"
+import type { Choice, ChoiceList, ConnectorInfo, ListRefresh, SkillList, SkillRequest } from "@/lib/agent"
 import type { AutoApproveRules } from "@/lib/auto-approve"
 import type { NotificationSetting } from "@/lib/notifications"
 import { CODE_SIZES, DEFAULT_PROJECTS_FOLDER, setSetting, useSetting } from "@/lib/settings"
@@ -46,6 +48,7 @@ const GROUPS = [
       { id: "models", name: "Models", icon: CpuAiIcon },
       { id: "agents", name: "Agents", icon: BotIcon },
       { id: "skills", name: "Skills", icon: BoxIcon },
+      { id: "subsessions", name: "Subsessions", icon: NetworkIcon },
       { id: "permissions", name: "Permissions", icon: ShieldCheckIcon },
     ],
   },
@@ -74,6 +77,9 @@ interface AppSettingsProps {
   /** Asks an agent for both lists again. */
   onRefreshLists: (connectorId: string) => void
   skills: SkillList | null
+  /** Effort levels by "connector\nmodel", once asked for. */
+  efforts: Record<string, Choice[]>
+  onRequestEfforts: (connectorId: string, model: string) => void
   onSkillRequest: (request: SkillRequest) => void
 }
 
@@ -122,6 +128,17 @@ export function AppSettings(props: AppSettingsProps) {
         )
       case "skills":
         return <SkillSettings connectors={props.connectors} list={props.skills} onRequest={props.onSkillRequest} />
+      case "subsessions":
+        return (
+          <SubsessionSettings
+            connectors={props.connectors}
+            models={props.models}
+            efforts={props.efforts}
+            onRequestEfforts={props.onRequestEfforts}
+            onRefreshLists={props.onRefreshLists}
+            listRefresh={props.listRefresh}
+          />
+        )
       case "permissions":
         return (
           <AutoApproveSettings

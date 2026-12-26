@@ -11,7 +11,7 @@ import os from "node:os"
 import path from "node:path"
 import { WebSocketServer } from "ws"
 import { AgentProcesses } from "./acp-session.js"
-import { handleAgentSocket } from "./agent-socket.js"
+import { Detached, handleAgentSocket } from "./agent-socket.js"
 import { SessionStore } from "./session-store.js"
 import { ChoiceCache, DEFAULT_AGENTS_FILE, DEFAULT_MODELS_FILE } from "./model-cache.js"
 import { DEFAULT_OPTIONS_FILE, SessionOptionsStore } from "./session-options-store.js"
@@ -73,6 +73,8 @@ export interface ServerOptions {
    * again), so the first session does not wait for it. Off by default (tests).
    */
   warmAgents?: boolean
+  /** How long a lost page\'s working sessions wait for it (default 30 s; tests use less). */
+  reattachMs?: number
   /**
    * Look up the changes of every project's repositories when the server starts (warm-repos.ts), so
    * their counts show at once when a session is opened. Off by default (tests).
@@ -346,22 +348,29 @@ export async function startServer(
     hub.write(connectors, rules).catch((error) => console.error("Could not write the subsession files:", error))
   settingsStore.subscribe((settings) => void writeSubsessionFiles(settings.subsessionRules))
   await writeSubsessionFiles((await settingsStore.get()).subsessionRules)
-  wss.on("connection", (socket) => {
-    handleAgentSocket(socket, {
-      connectors,
-      cwd,
-      sessionStore,
-      modelCache,
-      agentCache,
-      optionsStore,
-      settingsStore,
-      transcriptStore,
-      projectStore,
-      processes,
-      skillStore,
-      subsessions: hub,
-      ...(options.homeDir ? { homeDir: options.homeDir } : {}),
-    })
+  // Pages that lost their connection while a session worked.
+  const detached = new Detached(options.reattachMs)
+  wss.on("connection", (socket, req: IncomingMessage) => {
+    const client = new URL(req.url ?? "/", "http://localhost").searchParams.get("client")
+    const create = () =>
+      handleAgentSocket(socket, {
+        ...(client ? { reattach: { detached, client } } : {}),
+        connectors,
+        cwd,
+        sessionStore,
+        modelCache,
+        agentCache,
+        optionsStore,
+        settingsStore,
+        transcriptStore,
+        projectStore,
+        processes,
+        skillStore,
+        subsessions: hub,
+        ...(options.homeDir ? { homeDir: options.homeDir } : {}),
+      })
+    if (client) detached.join(client, socket, create)
+    else create()
   })
   termWss.on("connection", (socket) => {
     handleTerminalSocket(socket, { cwd })
@@ -419,6 +428,7 @@ export async function startServer(
     close: () =>
       new Promise((resolve) => {
         closed = true
+        detached.stop()
         for (const client of [...wss.clients, ...termWss.clients]) client.terminate()
         processes.closeAll()
         wss.close()

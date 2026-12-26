@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import { useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react"
 import { ArrowUpIcon, ImagePlusIcon, SquareIcon, XIcon } from "lucide-react"
 
 import { SuggestionMenu, type Suggestion } from "@/components/command-menu"
@@ -77,6 +77,7 @@ interface PromptInputProps {
   onStop: () => void
   /** Returns false if the prompt could not be sent (the text is then kept). */
   onSubmit: (text: string, images: Image[]) => boolean
+  behind?: ReactNode
 }
 
 /** Prompt box with the session's settings at the right, next to Send. */
@@ -100,6 +101,7 @@ export function PromptInput({
   stopping,
   onStop,
   onSubmit,
+  behind,
 }: PromptInputProps) {
   const [text, setText] = useState("")
   const [images, setImages] = useState<Image[]>([])
@@ -258,6 +260,8 @@ export function PromptInput({
           ))}
         </ul>
       )}
+      {/* What sticks up from behind the box. */}
+      {behind}
       <InputGroup
         // The outline has its own colour while the box has the focus (--tg-focus).
         className={cn(

@@ -5,6 +5,8 @@
 // "permission-mcp" asks like "permission", for a Claude Code MCP tool (server "jira", kind "other").
 // "reply: <text>" replies with exactly <text>. "permission-withdraw" asks and withdraws the request after 100 ms. "slow" streams "chunk N "
 // every 50 ms for 2 s. `session/cancel` ends the running prompt with stopReason "cancelled".
+// "tango <args>" asks to run Tango's subsession command with them, runs it and replies with its
+// output; a subsession's report is answered with "got report <status>[ joined]: <body>".
 // "tools" runs a shell tool the way Kiro reports it (tool_call, streamed output, then completed
 // with rawOutput and exit status 1). "think" sends reasoning (agent_thought_chunk) before its reply.
 // Offers two agents (ACP modes) and two models; with --plain it offers neither.
@@ -29,6 +31,7 @@
 // before each user message after the first and one at the end); messages carry ids.
 // --fork=kiro (with --v3): forks like Kiro V3, at the id each prompt's message gets live
 // (`user_message_id_assigned`), never named in a replay; the fork keeps the ids.
+import { exec } from "node:child_process"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { Readable, Writable } from "node:stream"
@@ -350,6 +353,7 @@ const app = acp
     // Tango's notes on behaviour and the Files panel come with every prompt; the commands below are read without it.
     const text = sent
       .replace(/<tango-context>(?:How to work and reply|Tango, the app)[\s\S]*?<\/tango-context>\n\n/g, "")
+      .replace(/<tango-context>(?:To run another agent|Do these tasks in a subsession)[\s\S]*?<\/tango-context>\n\n/, "")
       // The note about the title comes after the user's text (titleNote in agent-socket.ts).
       .replace(/\n\n<tango-context>This conversation (?:has no name yet|is named )[\s\S]*?<\/tango-context>$/, "")
     if (text === "files-note") {
@@ -380,6 +384,44 @@ const app = acp
         sessionId: params.sessionId,
         update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: chunk } },
       })
+
+    const report = /<tango-context>Subsession report (\{.*\})\n([\s\S]*?)\n<\/tango-context>/.exec(text)
+    if (report) {
+      const { id, status, userJoined } = JSON.parse(report[1])
+      await say(`got report ${status}${userJoined ? " joined" : ""} from ${id}: ${report[2]}`)
+      return { stopReason: "end_turn" }
+    }
+
+    if (text.startsWith("tango ")) {
+      const note = /read (\S+)subsessions\.md first\. Your session key is (\S+)\.</.exec(sent)
+      if (!note) {
+        await say("no subsession note")
+        return { stopReason: "end_turn" }
+      }
+      const command = `${note[1]}tango --session ${note[2]} ${text.slice("tango ".length)}`
+      const toolCall = { toolCallId: `run-${Date.now()}`, title: "Running tango", kind: "execute", rawInput: { command } }
+      await client.notify(acp.methods.client.session.update, {
+        sessionId: params.sessionId,
+        update: { sessionUpdate: "tool_call", status: "pending", ...toolCall },
+      })
+      const response = await client.request(acp.methods.client.session.requestPermission, {
+        sessionId: params.sessionId,
+        toolCall,
+        options: [
+          { optionId: "allow_once", name: "Yes", kind: "allow_once" },
+          { optionId: "reject_once", name: "No", kind: "reject_once" },
+        ],
+      })
+      if (response.outcome.outcome !== "selected" || response.outcome.optionId !== "allow_once") {
+        await say("not allowed")
+        return { stopReason: "end_turn" }
+      }
+      const output = await new Promise((resolve) =>
+        exec(command, (error, stdout, stderr) => resolve(error ? `failed: ${stderr.trim()}` : stdout.trim()))
+      )
+      await say(output)
+      return { stopReason: "end_turn" }
+    }
 
     // "reply: <text>": replies with exactly <text> (to send blocks such as ```title).
     if (text.startsWith("reply:")) {

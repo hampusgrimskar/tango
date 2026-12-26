@@ -1,3 +1,4 @@
+import { SubsessionReportCard } from "@/components/subsession-report"
 import { memo, use, useMemo } from "react"
 import { BookmarkIcon } from "lucide-react"
 import { AgentIcon } from "@/components/agent-icon"
@@ -126,6 +127,8 @@ function ChatEntryView({
         />
       )
     }
+    case "report":
+      return <SubsessionReportCard report={entry} />
     case "switch":
       return (
         <div role="separator" aria-label={`Switched to ${entry.name}`} className="flex items-center gap-3 text-xs text-muted-foreground">

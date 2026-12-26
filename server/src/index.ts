@@ -16,6 +16,8 @@ import { SessionStore } from "./session-store.js"
 import { ChoiceCache, DEFAULT_AGENTS_FILE, DEFAULT_MODELS_FILE } from "./model-cache.js"
 import { DEFAULT_OPTIONS_FILE, SessionOptionsStore } from "./session-options-store.js"
 import { SettingsStore } from "./settings-store.js"
+import { SubsessionHub } from "./subsessions.js"
+import { DATA_DIR } from "./data-dir.js"
 import { TranscriptStore } from "./transcript-store.js"
 import { ProjectStore } from "./project-store.js"
 import { removeOrphanWorktrees } from "./worktrees.js"
@@ -137,6 +139,44 @@ async function serveStatic(
     .pipe(res)
 }
 
+const MAX_REQUEST_BYTES = 200_000
+
+async function handleSubsession(hub: SubsessionHub, req: IncomingMessage, res: ServerResponse) {
+  // Browsers send an Origin with a POST: only the command may call this.
+  if (req.headers.origin !== undefined) return sendJson(res, 403, { error: "Forbidden" })
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length
+    if (size > MAX_REQUEST_BYTES) return sendJson(res, 413, { error: "Too long" })
+    chunks.push(chunk as Buffer)
+  }
+  let body: Record<string, unknown>
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>
+  } catch {
+    return sendJson(res, 400, { error: "Invalid JSON" })
+  }
+  const { key, action, target, text, model, effort } = body ?? {}
+  const owner = hub.ownerOf(String(key))
+  if (!owner) return sendJson(res, 401, { error: "Unknown session key. Use the one from the latest note." })
+  if ((action !== "spawn" && action !== "send") || typeof target !== "string" || typeof text !== "string" || !text.trim()) {
+    return sendJson(res, 400, { error: "Bad request" })
+  }
+  try {
+    const message = await owner.run({
+      action,
+      target,
+      text,
+      ...(typeof model === "string" ? { model } : {}),
+      ...(typeof effort === "string" ? { effort } : {}),
+    })
+    sendJson(res, 200, { message })
+  } catch (error) {
+    sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) })
+  }
+}
+
 /** Only accept WebSocket connections from pages served on localhost. */
 function isLocalOrigin(origin: string | undefined) {
   if (!origin) return true // non-browser clients (CLI tools) send no Origin
@@ -176,12 +216,19 @@ export async function startServer(
   const expectedToken = Buffer.from(token)
   const historyRoots: HistoryRoots = { ...DEFAULT_HISTORY_ROOTS, ...options.historyRoots }
 
+  const hub = new SubsessionHub(path.join(path.dirname(options.sessionsFile ?? path.join(DATA_DIR, "sessions.json")), "subsessions"))
+
   const server = createServer((req, res) => {
     const { pathname } = new URL(req.url ?? "/", "http://localhost")
 
     // Public, so readiness checks (scripts/app.mjs) work without the token. Reveals nothing.
     if (pathname === "/api/health") {
       sendJson(res, 200, { status: "ok" })
+      return
+    }
+    // The `tango` command of an agent: its session's key is what allows it, not the token.
+    if (pathname === "/api/subsessions" && req.method === "POST") {
+      handleSubsession(hub, req, res).catch(() => sendJson(res, 500, { error: "Internal error" }))
       return
     }
     if (pathname.startsWith("/api/")) {
@@ -295,6 +342,10 @@ export async function startServer(
       )
     }
   })
+  const writeSubsessionFiles = (rules = [] as Parameters<SubsessionHub["write"]>[1]) =>
+    hub.write(connectors, rules).catch((error) => console.error("Could not write the subsession files:", error))
+  settingsStore.subscribe((settings) => void writeSubsessionFiles(settings.subsessionRules))
+  await writeSubsessionFiles((await settingsStore.get()).subsessionRules)
   wss.on("connection", (socket) => {
     handleAgentSocket(socket, {
       connectors,
@@ -308,6 +359,7 @@ export async function startServer(
       projectStore,
       processes,
       skillStore,
+      subsessions: hub,
       ...(options.homeDir ? { homeDir: options.homeDir } : {}),
     })
   })
@@ -335,6 +387,7 @@ export async function startServer(
   })
 
   const actualPort = (server.address() as AddressInfo).port
+  hub.port = actualPort
   // Only once listening: a server that could not take its port starts no agents.
   if (options.warmAgents) {
     void turnDone.then(() => {

@@ -58,6 +58,7 @@ import { useSetting } from "@/lib/settings"
 import { cn, folderName } from "@/lib/utils"
 import { actionForEvent, formatBinding, hasCommandModifier, isEditableTarget, useKeybinds } from "@/lib/keybinds"
 import { Toast, type ToastInfo } from "@/components/toast"
+import { SubsessionTab } from "@/components/subsession-tab"
 
 /** How far from the end of the conversation (px) the "Go to bottom" button shows. */
 const GO_TO_BOTTOM_DISTANCE = 200
@@ -222,6 +223,7 @@ export function App() {
   // A new, empty conversation: its agent and folder are chosen in the middle of the page.
   const isNew = connected && entries.length === 0 && !running && !agent.opening
   const headerSession = target ? agent.sessions.find((s) => s.id === target.sessionId) : saved
+  const parentSession = headerSession?.parent ? agent.sessions.find((s) => s.id === headerSession.parent) : undefined
   const headerFolder = headerSession?.cwd ?? cwd
   // Forking opens another session: not while this one replies or a session starts.
   const canFork = connected && !running && !pending
@@ -883,6 +885,8 @@ export function App() {
                   listRefresh={agent.listRefresh}
                   onRefreshLists={agent.refreshLists}
                   skills={agent.skills}
+                  efforts={agent.efforts}
+                  onRequestEfforts={agent.requestEfforts}
                   onSkillRequest={agent.requestSkills}
                 />
               }
@@ -917,6 +921,11 @@ export function App() {
               setSidebarOpen(true)
               setShownProject((last) => ({ folder: headerFolder, id: (last?.id ?? 0) + 1 }))
             }}
+            parent={
+              parentSession
+                ? { title: parentSession.title || "New session", onOpen: () => openSession(parentSession.connectorId, parentSession.id) }
+                : null
+            }
             // The session being opened at once, else the open one.
             title={headerSession?.title || "New session"}
             onRename={saved ? (title) => agent.renameSession(saved.connectorId, saved.id, title) : undefined}
@@ -1123,6 +1132,15 @@ export function App() {
                   stopping={agent.stopping}
                   onStop={agent.stop}
                   onSubmit={agent.send}
+                  behind={
+                    saved && (
+                      <SubsessionTab
+                        sessions={agent.sessions}
+                        openId={saved.id}
+                        onOpen={(s) => openSession(s.connectorId, s.id)}
+                      />
+                    )
+                  }
                 />
               </div>
             </div>

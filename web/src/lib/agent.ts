@@ -513,7 +513,7 @@ export interface DiscardInfo {
 }
 
 type ServerMessage =
-  | { type: "hello"; connectors: ConnectorInfo[]; cwd: string; settings?: unknown }
+  | { type: "hello"; connectors: ConnectorInfo[]; cwd: string; settings?: unknown; reattached?: boolean }
   /** The app settings, after a window changed them (lib/settings.ts). */
   | { type: "settings"; settings: unknown }
   | ({ type: "skills" } & SkillList)
@@ -810,6 +810,13 @@ function inSubagents(
 const RETRY_MS = 500
 const RETRY_MAX_MS = 5000
 
+/** This tab's id, the same after a reload: the server gives it its working sessions back. */
+function pageId() {
+  let id = sessionStorage.getItem("tango.page")
+  if (!id) sessionStorage.setItem("tango.page", (id = crypto.randomUUID()))
+  return id
+}
+
 const CUT_OFF_NOTICE = "The connection was lost while the agent was replying; the reply was cut off."
 
 /** One WebSocket to the backend = one conversation at a time (new or opened from `sessions`). */
@@ -998,6 +1005,8 @@ export function useAgent() {
     let folder: string | null = null
     let connected = false
     let resume: { session: Open | null; cwd: string | null; cutOff: boolean } | null = null
+    /** What waited when the connection was lost: still the server's, if it kept the session. */
+    let waited: QueuedMessage[] = []
     /** Say after the reopened history that the reply was cut off. */
     let sayCutOff = false
     /** The subagents of the conversation on screen that already have a card. */
@@ -1032,10 +1041,17 @@ export function useAgent() {
           folder = message.cwd
           const before = resume
           resume = null
+          // A server that did not keep the session lost what waited: back to the prompt box.
+          const lost = waited
+          waited = []
+          if (lost.length && !message.reattached) {
+            setReturned((prev) => ({ items: lost, count: prev.count + 1 }))
+          }
           // A saved session on screen is opened again (its history is sent, in its folder).
           if (before?.session) {
             const { connectorId, sessionId } = before.session
-            sayCutOff = before.cutOff
+            // A server that kept the session still has it replying.
+            sayCutOff = before.cutOff && !message.reattached
             chooseConnector(connectorId)
             setPending(true)
             post({ type: "open_session", connectorId, sessionId })
@@ -1618,9 +1634,9 @@ export function useAgent() {
         resume = { session: stored ? current : null, cwd: folder, cutOff: runningRef.current }
       }
       setStatus("offline")
-      // The queue was the server's: what waited goes back to the prompt box.
-      setQueue((waiting) => {
-        if (waiting.length) setReturned((prev) => ({ items: waiting, count: prev.count + 1 }))
+      // The queue is the server's: hello says whether it still has it.
+      setQueue((items) => {
+        if (items.length) waited = items
         return []
       })
       setRunning(false)
@@ -1638,7 +1654,9 @@ export function useAgent() {
       delay = Math.min(delay * 2, RETRY_MAX_MS)
     }
     function connect() {
-      socket = new WebSocket(wsUrl("/ws"))
+      const url = new URL(wsUrl("/ws"))
+      url.searchParams.set("client", pageId())
+      socket = new WebSocket(url)
       socketRef.current = socket
       socket.onopen = () => {
         connected = true

@@ -5,14 +5,17 @@ import os from "node:os"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
 import WebSocket from "ws"
+import { Detached } from "../dist/agent-socket.js"
 import { startServer } from "../dist/index.js"
 import { isTangoCommand } from "../dist/subsessions.js"
 
 const TOKEN = "test-token-0123456789"
 const fakeAgent = path.join(import.meta.dirname, "fake-agent.mjs")
 
-async function open(server) {
-  const socket = new WebSocket(`${server.url.replace("http", "ws")}/ws?token=${TOKEN}`, { origin: "http://localhost:5173" })
+/** A page of `server`; `client` is its tab's id, which it keeps over a reload. */
+async function open(server, client) {
+  const id = client ? `&client=${client}` : ""
+  const socket = new WebSocket(`${server.url.replace("http", "ws")}/ws?token=${TOKEN}${id}`, { origin: "http://localhost:5173" })
   const messages = []
   const waiters = []
   socket.on("message", (data) => {
@@ -138,6 +141,45 @@ describe("subsessions", () => {
     const after = await c.until((m) => m.type === "sessions" && !m.sessions.some((s) => s.id === child.parent))
     assert.ok(!after.sessions.some((s) => s.id === child.id))
     c.socket.close()
+  })
+
+  test("a reload stops nothing: the subsession works on and its report arrives", async () => {
+    const page = await open(server, "tab-1")
+    page.send({ type: "new_session", connectorId: "fake" })
+    page.prompt("tango spawn fake 'slow'")
+    await page.said(/Started subsession \S+ \(Fake\)/)
+    const { sessionId } = await page.until((m) => m.type === "session")
+    page.socket.close()
+
+    const reloaded = await open(server, "tab-1")
+    const hello = await reloaded.until((m) => m.type === "hello")
+    assert.equal(hello.reattached, true)
+    reloaded.send({ type: "open_session", connectorId: "fake", sessionId })
+    await reloaded.said(/got report done from \S+: chunk 1 /)
+    reloaded.socket.close()
+  })
+
+  test("a queued message is still sent after a reload", async () => {
+    const page = await open(server, "tab-2")
+    page.send({ type: "new_session", connectorId: "fake" })
+    page.prompt("slow")
+    await page.said(/chunk 1 /)
+    const { sessionId } = await page.until((m) => m.type === "session")
+    page.send({ type: "prompt", connectorId: "fake", text: "after the reload", queued: true })
+    await page.until((m) => m.type === "queue" && m.items.length === 1)
+    page.socket.close()
+
+    const reloaded = await open(server, "tab-2")
+    reloaded.send({ type: "open_session", connectorId: "fake", sessionId })
+    await reloaded.said(/echo: after the reload/)
+    reloaded.socket.close()
+  })
+
+  test("a page that does not come back in time is given up", async () => {
+    const detached = new Detached(10)
+    const ended = new Promise((resolve) => detached.hold("tab", () => assert.fail("attached"), resolve))
+    await ended
+    assert.equal(detached.take("tab", null), false)
   })
 
   test("only the tango command itself counts as it", () => {

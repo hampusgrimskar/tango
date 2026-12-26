@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { mkdir, open, readdir, realpath, rmdir, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import type { WebSocket } from "ws"
+import type { WebSocket, RawData } from "ws"
 import {
   AgentProcesses,
   AgentSession,
@@ -505,7 +505,80 @@ export type ClientMessage =
   | { type: "cancel_subagent"; id: string }
   | { type: "get_efforts"; connectorId: string; model: string }
 
+/** How long a page that lost its connection has to come back before its sessions are stopped. */
+const REATTACH_MS = 30_000
+
+/**
+ * The connections whose socket closed while a session was working, by their page's id: the same tab
+ * takes its own over when it comes back (a reload, a lost connection). See handleAgentSocket.
+ */
+export class Detached {
+  private waiting = new Map<string, { attach: (socket: WebSocket) => void; end: () => void; timer: NodeJS.Timeout }>()
+  private stopped = false
+  /** The latest socket of each page. */
+  private sockets = new Map<string, WebSocket>()
+
+  constructor(private readonly ms = REATTACH_MS) {}
+
+  /** Keeps a connection until its page is back or the time is up; false once the server closes. */
+  hold(client: string, attach: (socket: WebSocket) => void, end: () => void) {
+    if (this.stopped) return false
+    const timer = setTimeout(() => {
+      this.waiting.delete(client)
+      end()
+    }, this.ms)
+    this.waiting.set(client, { attach, end, timer })
+    return true
+  }
+
+  /**
+   * A page connected: it gets its held connection back, or a new one from `create`. A reload can
+   * connect before its old socket is seen to close, so that is waited for briefly first. (A copy of
+   * a tab has the same id, and its old socket stays open: it then gets a new connection.)
+   */
+  join(client: string, socket: WebSocket, create: () => void) {
+    const before = this.sockets.get(client)
+    this.sockets.set(client, socket)
+    const go = () => {
+      if (socket.readyState === socket.OPEN && !this.take(client, socket)) create()
+    }
+    if (!before || before.readyState === before.CLOSED) return go()
+    // What the page sends meanwhile is read once something listens.
+    socket.pause()
+    const closed = () => {
+      clearTimeout(timer)
+      before.off("close", closed)
+      go()
+      socket.resume()
+    }
+    const timer = setTimeout(closed, 500)
+    before.once("close", closed)
+  }
+
+  /** Gives the held connection of `client` this socket; false if there is none. */
+  take(client: string, socket: WebSocket) {
+    const held = this.waiting.get(client)
+    if (!held) return false
+    this.waiting.delete(client)
+    clearTimeout(held.timer)
+    held.attach(socket)
+    return true
+  }
+
+  /** The server closes: every held connection ends now. */
+  stop() {
+    this.stopped = true
+    for (const { end, timer } of this.waiting.values()) {
+      clearTimeout(timer)
+      end()
+    }
+    this.waiting.clear()
+  }
+}
+
 export interface AgentSocketOptions {
+  /** Where this connection waits for its page after a lost connection, with the page's id. */
+  reattach?: { detached: Detached; client: string }
   connectors: Connector[]
   /** Initial working directory the agents are started in. */
   cwd: string
@@ -830,7 +903,9 @@ const MAX_QUEUED = 10
  * can take minutes), and a start that is still under way is called off when the user picks
  * another agent, session or folder.
  */
-export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions) {
+export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions) {
+  /** The page's socket; another one after it reconnected (see Detached). */
+  let socket = first
   const { connectors, sessionStore, modelCache, agentCache, optionsStore, settingsStore, transcriptStore, projectStore, skillStore } = options
   const homeDir = options.homeDir ?? os.homedir()
   const processes = options.processes ?? new AgentProcesses()
@@ -3249,8 +3324,8 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
   }
 
   // The settings come with hello: the UI applies them before it chooses an agent.
-  void settingsStore.get().then((settings) => {
-    send({ type: "hello", connectors: connectors.map(publicConnector), cwd, settings })
+  const greet = (reattached: boolean) => void settingsStore.get().then((settings) => {
+    send({ type: "hello", connectors: connectors.map(publicConnector), cwd, settings, reattached })
     void syncProjectWatch()
     void sendProjectFolders()
     void sendGit({ first: true })
@@ -3259,11 +3334,13 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     void sendModels()
     void sendAgents()
     void sendRemembered()
+    for (const quota of quotas.values()) send(quota)
   })
+  greet(false)
   // Changed by another window (of this server): the same settings everywhere.
   const stopSettings = settingsStore.subscribe((settings) => send({ type: "settings", settings }))
 
-  socket.on("message", (data) => {
+  const receive = (data: RawData) => {
     let message: Record<string, unknown>
     try {
       message = JSON.parse(data.toString())
@@ -3477,9 +3554,10 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
         })
       }
     })
-  })
+  }
 
-  socket.on("close", () => {
+  /** Stops everything the connection runs. */
+  const end = () => {
     closed = true
     // An agent still starting would outlive the connection.
     starting?.controller.abort()
@@ -3494,5 +3572,37 @@ export function handleAgentSocket(socket: WebSocket, options: AgentSocketOptions
     for (const slot of [...background]) closeSlot(slot)
     // Processes of this connection's own (no shared pool given) end with it.
     if (!options.processes) processes.closeAll()
-  })
+  }
+
+  /** The page is back on a new socket: it is told everything, like a new one. */
+  const attach = (next: WebSocket) => {
+    socket = next
+    cwd = options.cwd
+    worktreeWanted = false
+    selectedRepo = null
+    gitTree = undefined
+    lastRepos = lastBookmarks = lastChanges = ""
+    listedDirs.clear()
+    openFiles.clear()
+    listen()
+    greet(true)
+  }
+
+  /**
+   * The socket closed. A session that works goes on for a while, in case its page comes back (a
+   * reload); queued messages stay with it. The session on screen is left like on a switch.
+   */
+  const lost = () => {
+    const working = (view !== undefined && pending(view)) || background.size > 0
+    const held = working && options.reattach
+    if (!held || !held.detached.hold(held.client, attach, end)) return end()
+    starting?.controller.abort()
+    endSession()
+  }
+
+  function listen() {
+    socket.on("message", receive)
+    socket.on("close", lost)
+  }
+  listen()
 }

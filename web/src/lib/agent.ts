@@ -313,7 +313,7 @@ export interface Bookmark {
   /** Absolute. */
   path: string
   dir: boolean
-  /** The agent added it and the user has not seen the Bookmarks tab since (a dot on its icon). */
+  /** The agent added it and the user has not seen the Bookmarks tab since (its tab is amber). */
   new?: boolean
 }
 

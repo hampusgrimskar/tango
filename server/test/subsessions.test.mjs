@@ -129,6 +129,74 @@ describe("subsessions", () => {
     c.socket.close()
   })
 
+  test("a parent is not done while its subsession works", async (t) => {
+    const c = await open(server)
+    c.send({ type: "new_session", connectorId: "fake" })
+    c.prompt("tango spawn fake 'slow'")
+    // Away before its turn ends: it ends out of sight.
+    const { sessionId } = await c.until((m) => m.type === "session")
+    c.send({ type: "new_session", connectorId: "fake" })
+    const unseen = async () =>
+      JSON.parse(await readFile(path.join(state, "sessions.json"), "utf8")).sessions.find((s) => s.sessionId === sessionId).unread
+    const pick = (m) => ({
+      parent: m.sessions.find((s) => s.id === sessionId),
+      child: m.sessions.find((s) => s.parent === sessionId),
+    })
+    const idleWhileWorking = await c.until((m) => {
+      if (m.type !== "sessions") return false
+      const { parent, child } = pick(m)
+      return parent && !parent.state && child?.state === "running"
+    })
+    assert.equal(pick(idleWhileWorking).parent.unread, false)
+    // Only hidden: the result is still unseen, until the session is opened.
+    assert.equal(await unseen(), true)
+    c.send({ type: "open_session", connectorId: "fake", sessionId })
+    await c.until((m) => m.type === "conversation" && m.sessionId === sessionId)
+    assert.equal(await unseen(), false)
+    c.send({ type: "new_session", connectorId: "fake" })
+    // Lists all the time, so also between the subsession's end and the parent's reply to it.
+    const lists = setInterval(() => c.send({ type: "rename_session", connectorId: "fake", sessionId, title: "Parent" }), 2)
+    t.after(() => clearInterval(lists))
+    // The subsession has finished, and the parent has replied to its report.
+    await c.until((m) => {
+      if (m.type !== "sessions") return false
+      const { parent, child } = pick(m)
+      return parent && !parent.state && parent.unread && child && !child.state
+    })
+    clearInterval(lists)
+    for (const m of c.messages.filter((m) => m.type === "sessions")) {
+      const { parent, child } = pick(m)
+      if (child?.state === "running") assert.equal(parent.unread, false)
+    }
+    // No list had both idle before the parent started its reply to the report.
+    const states = c.messages.slice(c.messages.indexOf(idleWhileWorking)).filter((m) => m.type === "sessions").map(pick)
+    const reply = states.findIndex(({ parent }) => parent.state === "running")
+    assert.ok(reply > 0)
+    for (const { child } of states.slice(0, reply)) assert.equal(child.state, "running")
+    c.socket.close()
+  })
+
+  test("a stopped parent starts no turn; the list says its subsession is done", async () => {
+    const c = await open(server)
+    c.send({ type: "new_session", connectorId: "fake" })
+    c.prompt("tango spawn fake 'slow'")
+    await c.said(/Started subsession/)
+    await c.until((m) => m.type === "turn_end")
+    const { sessionId } = await c.until((m) => m.type === "session")
+    c.prompt("slow")
+    await c.said(/chunk 1 /)
+    c.send({ type: "cancel" })
+    await c.until((m) => m.type === "turn_end" && m.stopReason === "cancelled")
+    // From the first list with the parent idle and the subsession at work.
+    const pick = (m) => [m.sessions.find((s) => s.id === sessionId), m.sessions.find((s) => s.parent === sessionId)]
+    c.messages.length = 0
+    c.send({ type: "rename_session", connectorId: "fake", sessionId, title: "Stopped" })
+    await c.until((m) => m.type === "sessions" && !pick(m)[0].state && pick(m)[1].state === "running")
+    await c.until((m) => m.type === "sessions" && !pick(m)[0].state && !pick(m)[1].state)
+    assert.ok(!c.messages.some((m) => m.type === "user_text" && m.text.includes("Subsession report")))
+    c.socket.close()
+  })
+
   test("deleting a session deletes its subsessions", async () => {
     const c = await open(server)
     c.send({ type: "new_session", connectorId: "fake" })

@@ -13,15 +13,7 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-**Interactive replies in the app settings** (user, 2026-12-27): move the toggle from the prompt
-bar's settings dialog to the General page, and hide the dialog's button when the agent has no other
-settings.
-
-- Done so far: implemented on branch `tango/056e2a`; checked in the browser with the fake agent.
-- Next step: the user reviews it; commit and PR when asked.
-- Also asked (user, 2026-12-27): model picker trigger with a brighter model name, greyer effort, no
-  separator or chevron. Done, and the agent
-  picker has the same look.
+Nothing.
 
 ## Next up
 
@@ -39,16 +31,17 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-27: Interactive replies in the app settings and plainer model and agent pickers (user; PR #179; Decisions: "Model and agent pickers"). Checked in the browser with the fake agent. Not checked: Electron, real agents, other themes than Light and Dark for the pickers.
 - 2026-12-27: Bookmarks have a tab on the prompt box, and the subsessions tab shows one state mark (user; PR #178; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent. Not checked: Electron.
 - 2026-12-27: Status items on the prompt box and a flat side panel, no status bar (user; PR #177; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent. Not checked: Electron, Safari, Firefox, touch, scrollbar drag.
 - 2026-12-27: Sessions list rows have more room for titles (user; PR #176). State marks stand before the time, and only the flat themes keep the teal bar on the open row. Checked in the browser with the fake agent in Rounded Light and Light. Not checked: dark themes, Electron.
 - 2026-12-26: A page reload stops nothing (user; PR #175). The server keeps a disconnected tab's working sessions for 30 s for the same tab (`Detached` in `agent-socket.ts`). Checked in the browser with the fake agent. Not checked: real agents, Electron.
-- 2026-12-26: Subsessions: any connector's agent can start a session of any connector (user; PR #174; Decisions: "Subsessions run over Tango's own HTTP route"). Checked in the browser with the fake agent, and with real Claude Code and Kiro CLI. Not checked: OpenCode, Electron, Windows, dark mode.
 
 ## Decisions
 
 Record decisions here so they are not re-discussed. Include the reason.
 
+- **Model and agent pickers** (user, 2026-12-27): no chevron or separator; the name is bright and the effort grey. They keep the hover backdrop: text lighting up would show nothing on a name that is already bright, and the row's other buttons have one.
 - **Subsessions run over Tango's own HTTP route and `tango` command** (user, 2026-12-26): no MCP
   server and no installed skill. A prompt carries only a short note with the names of the user's
   rule tasks; the rest is in a file the agent reads when needed, to keep the prompt small. A

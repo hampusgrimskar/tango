@@ -11,13 +11,13 @@ function connectorsByStart(sessions: SavedSession[]) {
   return [...new Set(oldestFirst.reverse().map((s) => s.connectorId))].reverse()
 }
 
-/** The agents' logos on round white grounds, each overlapping half of the one before: the agent of
+/** The agents' logos on round grounds (white, black in the dark themes), each overlapping half of the one before: the agent of
  * the latest started subsession is on the right, on top. */
 function Logos({ sessions }: { sessions: SavedSession[] }) {
   return (
     <span className="flex shrink-0 items-center -space-x-[9px]" aria-hidden>
       {connectorsByStart(sessions).map((id) => (
-        <span key={id} className="relative flex size-[18px] items-center justify-center rounded-full bg-white ring-1 ring-black/10">
+        <span key={id} className="relative flex size-[18px] items-center justify-center rounded-full bg-white ring-1 ring-black/10 dark:bg-black dark:ring-white/20">
           <AgentIcon connectorId={id} className="size-3" />
         </span>
       ))}

@@ -13,7 +13,12 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-Nothing.
+**Black logo circles in dark mode** (user, 2026-12-27): the connector logos on the subsession status
+keep the white circle in light mode and get a black one in dark mode.
+
+- Done so far: implemented on `tango/056e2a`, checked in the dark themes and two light ones with the
+  fake agent.
+- Next step: the user reviews it; commit and PR when asked.
 
 ## Next up
 

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react"
-import { ChevronDownIcon, StarIcon } from "lucide-react"
+import { StarIcon } from "lucide-react"
 
 import {
   Combobox,
@@ -25,7 +25,7 @@ interface AgentSelectProps {
 // A ghost button, like the prompt bar's icon buttons and the model picker: no border; a background
 // on hover and while the list is open.
 const TRIGGER =
-  "flex h-7 w-fit max-w-48 items-center gap-1.5 rounded-[min(var(--radius-md),12px)] bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground data-popup-open:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 data-readonly:opacity-50 dark:hover:bg-muted/50 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+  "flex h-7 w-fit max-w-48 items-center gap-1.5 rounded-[min(var(--radius-md),12px)] bg-transparent px-2.5 py-2 text-sm whitespace-nowrap transition-colors outline-none select-none hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground data-popup-open:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 data-readonly:opacity-50 dark:hover:bg-muted/50 [&_svg]:pointer-events-none [&_svg]:shrink-0"
 
 /**
  * The agent picker of the prompt bar: a search field, then the agents starred in the settings
@@ -65,12 +65,9 @@ export function AgentSelect({ connectorId, option, readOnly, onChange }: AgentSe
       // Typing highlights the first match, so Enter picks it.
       autoHighlight
     >
-      {/* Base UI's trigger itself, with a chevron of the same size as the model picker's. */}
+      {/* Base UI's trigger itself: no chevron and a bright name, like the model picker. */}
       <ComboboxPrimitive.Trigger aria-label={label} title={label} className={TRIGGER}>
-        <span className={current ? "min-w-0 flex-1 truncate text-left" : "min-w-0 flex-1 truncate text-left text-muted-foreground"}>
-          {current?.name ?? "Default"}
-        </span>
-        <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate text-left text-foreground">{current?.name ?? "Default"}</span>
       </ComboboxPrimitive.Trigger>
       <ComboboxContent side="top" align="end" className="w-72 min-w-(--anchor-width) max-w-80">
         <ComboboxInput showTrigger={false} placeholder="Search agents…" aria-label="Search agents" />

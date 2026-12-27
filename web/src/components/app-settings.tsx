@@ -68,6 +68,9 @@ interface AppSettingsProps {
   onTabChange: (tab: SettingsTab) => void
   connectors: ConnectorInfo[]
   notifications: NotificationSetting
+  /** Interactive replies: buttons, fields and the title. */
+  choices: boolean
+  onChoicesChange: (enabled: boolean) => void
   autoApprove: AutoApproveRules
   onAutoApproveChange: (rules: AutoApproveRules) => void
   /** Each agent's model list and global agent configs, as it last reported them. */
@@ -100,7 +103,13 @@ export function AppSettings(props: AppSettingsProps) {
   const renderPage = (id: SettingsTab) => {
     switch (id) {
       case "general":
-        return <GeneralSettings notifications={props.notifications} />
+        return (
+          <GeneralSettings
+            notifications={props.notifications}
+            choices={props.choices}
+            onChoicesChange={props.onChoicesChange}
+          />
+        )
       case "appearance":
         return <AppearanceSettings />
       case "keybinds":
@@ -277,7 +286,11 @@ function AppearanceSettings() {
   )
 }
 
-function GeneralSettings({ notifications }: { notifications: NotificationSetting }) {
+function GeneralSettings({
+  notifications,
+  choices,
+  onChoicesChange,
+}: Pick<AppSettingsProps, "notifications" | "choices" | "onChoicesChange">) {
   const projectsFolder = useSetting("projectsFolder") ?? DEFAULT_PROJECTS_FOLDER
   const folders = useFolderPicker({
     title: "Projects folder",
@@ -304,6 +317,13 @@ function GeneralSettings({ notifications }: { notifications: NotificationSetting
             disabled={problem !== null}
             onCheckedChange={(on) => (on ? void notifications.enable() : notifications.disable())}
           />
+        </SettingRow>
+        <SettingRow
+          name="Interactive replies"
+          info="Tango tells the agent, with every message, how to ask you to choose between options or type a value, offer quick replies and name the conversation, so they show as buttons and fields."
+          keywords="buttons choices quick replies title"
+        >
+          <Switch aria-label="Interactive replies" checked={choices} onCheckedChange={onChoicesChange} />
         </SettingRow>
         <SettingRow
           name="Projects folder"

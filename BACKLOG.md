@@ -13,7 +13,15 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-Nothing.
+**Interactive replies in the app settings** (user, 2026-12-27): move the toggle from the prompt
+bar's settings dialog to the General page, and hide the dialog's button when the agent has no other
+settings.
+
+- Done so far: implemented on branch `tango/056e2a`; checked in the browser with the fake agent.
+- Next step: the user reviews it; commit and PR when asked.
+- Also asked (user, 2026-12-27): model picker trigger with a brighter model name, greyer effort, no
+  separator or chevron. Done, and the agent
+  picker has the same look.
 
 ## Next up
 
@@ -247,7 +255,7 @@ Record decisions here so they are not re-discussed. Include the reason.
 - **A run of tool calls folds when text follows it** (user, 2026-12-17), not when the whole reply ends: the calls show while they run, the reply then reads cleanly. A failed call no longer opens its group by itself; the folded line says "N failed" in red.
 - **Workspace and account state are around the prompt box and in the sessions panel** (user, 2026-12-27): no status bar (there was a full-width one from 2026-12-17). The session's items are on a tab on the prompt box, so they are hidden while a viewer takes the chat's place; the plan limit is in the sessions panel.
 - `/api/image` answers 204 (not 404) when a named image does not exist: replies often name images that are not there, and each 404 would be a console error that agents take for a bug.
-- **Choices as buttons through a note in every prompt, not a skill or an MCP tool** (user agreed, 2026-12-13): a skill would also apply in the terminal; Kiro keeps MCP tools behind tool search and agent configs with a `tools` list filter them out. The note is sent with every prompt so it stays in view in long sessions and after compaction; it is listed (and can be turned off) in the settings dialog.
+- **Choices as buttons through a note in every prompt, not a skill or an MCP tool** (user agreed, 2026-12-13): a skill would also apply in the terminal; Kiro keeps MCP tools behind tool search and agent configs with a `tools` list filter them out. The note is sent with every prompt so it stays in view in long sessions and after compaction; it can be turned off in the app settings (General).
 - **Conversation overview in an Outline tab, not a rail beside the chat** (user, 2026-12-13): the rail made the chat look busy; the panel has room for the prompt text and the reply's first sentence. Alt+↑/↓ and the pinned prompt stay.
 - **Command cards show the agent's description, the command when opened** (user, 2026-12-13): an obscure command line says little at a glance; "description with the command dim below" was the other option, "description, then command on one line" was rejected.
 - **Discard asks with a second press on the same spot** ("Discard?" / "Delete?"), like Drop in the Stash tab, not a dialog.

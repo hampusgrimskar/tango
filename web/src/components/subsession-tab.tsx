@@ -5,6 +5,7 @@ import { AgentIcon } from "@/components/agent-icon"
 import { SubsessionSummary } from "@/components/subsession-summary"
 import { Spinner } from "@/components/ui/spinner"
 import type { SavedSession } from "@/lib/agent"
+import { useFolded, type TabFold } from "@/lib/fold-tabs"
 import { formatDuration } from "@/lib/tool-groups"
 import { useClock } from "@/lib/use-now"
 import { cn, timeAgo } from "@/lib/utils"
@@ -12,17 +13,23 @@ import { cn, timeAgo } from "@/lib/utils"
 /**
  * A tab that sticks up from behind the prompt box, in a session with subsessions and in those: it
  * lists the other sessions of the family, to open one. In a subsession the main session is on top.
+ * It folds down behind the box while the user reads further up (`fold`), but not while a subsession waits
+ * for them, its list is open or it has the keyboard focus.
  */
 export function SubsessionTab({
   sessions,
   openId,
   onOpen,
+  fold,
 }: {
   sessions: SavedSession[]
   openId: string
   onOpen: (session: SavedSession) => void
+  fold: TabFold
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [keyboard, setKeyboard] = useState(false)
+  const folded = useFolded(fold)
   const root = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   // A press outside it rolls it down again.
@@ -42,6 +49,7 @@ export function SubsessionTab({
   const working = children.filter((s) => s.state === "running")
   const now = useClock(working.length > 0)
   if (!main || children.length === 0) return null
+  const hidden = folded && !expanded && !keyboard && !children.some((s) => s.state === "waiting")
   const since = Math.min(...working.map((s) => s.turnStarted ?? now))
   const show = (session: SavedSession) => {
     setExpanded(false)
@@ -54,7 +62,15 @@ export function SubsessionTab({
     // prompt box comes after it and covers its bottom edge (-mb-3).
     <div
       ref={root}
-      className="relative -mb-3 ml-4 h-9.5"
+      inert={hidden}
+      className={cn(
+        "relative -mb-3 ml-4 h-11.25 min-w-0 flex-1 transition-transform duration-[180ms] ease-out motion-reduce:transition-none",
+        hidden && "translate-y-full"
+      )}
+      onFocus={(event) => setKeyboard(event.target.matches(":focus-visible"))}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setKeyboard(false)
+      }}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !expanded) return
         event.stopPropagation()
@@ -64,8 +80,8 @@ export function SubsessionTab({
     >
       <div
         className={cn(
-          "absolute bottom-0 left-0 max-w-full animate-in overflow-hidden rounded-t-xl border border-b-0 bg-muted text-xs text-muted-foreground transition-[width,translate] duration-300 ease-out [interpolate-size:allow-keywords] slide-in-from-bottom-full motion-reduce:animate-none motion-reduce:transition-none",
-          expanded ? "w-80" : "w-max hover:-translate-y-0.5"
+          "pointer-events-auto absolute bottom-0 left-0 animate-in overflow-hidden rounded-t-xl border border-b-0 bg-muted text-xs text-muted-foreground transition-[width,translate] duration-300 ease-out [interpolate-size:allow-keywords] slide-in-from-bottom-full motion-reduce:animate-none motion-reduce:transition-none",
+          expanded ? "w-80 max-w-[calc(100vw-2rem)]" : "w-max max-w-full hover:-translate-y-0.5"
         )}
       >
         <button
@@ -73,7 +89,7 @@ export function SubsessionTab({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
-          className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 py-1 pr-2.5 pl-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 py-[7px] pr-2.5 pl-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
         >
           <SubsessionSummary sessions={children} />
           {working.length > 0 && (

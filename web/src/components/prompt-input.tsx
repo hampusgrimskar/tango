@@ -6,6 +6,7 @@ import { AgentSelect } from "@/components/agent-select"
 import { ModelSelect } from "@/components/model-select"
 import type { QuotaPool } from "@/lib/quota"
 import { SessionSettings } from "@/components/session-settings"
+import { ContextStatus } from "@/components/status-bar"
 import {
   InputGroup,
   InputGroupAddon,
@@ -22,6 +23,7 @@ import {
   type QueuedMessage,
   type Usage,
 } from "@/lib/agent"
+import type { TabFold } from "@/lib/fold-tabs"
 import { cn } from "@/lib/utils"
 import { IMAGE_TYPES, matchFiles, MAX_IMAGE_BYTES, MAX_IMAGES, readImage, useFiles } from "@/lib/attachments"
 
@@ -48,7 +50,7 @@ interface PromptInputProps {
   pickers: Pickers
   /** The agent's slash commands. */
   commands: Command[]
-  /** How full the context window is: the details are under Settings2 (the ring is above the box). */
+  /** How full the context window is: a ring beside Settings2; the details are under both. */
   usage: Usage | null
   /** Sends /compact (offered with the details); undefined when it cannot run. */
   onCompact?: () => void
@@ -57,7 +59,7 @@ interface PromptInputProps {
   /** Interactive replies: buttons, fields, the title (an app setting, under the cogwheel). */
   choices: boolean
   onChoicesChange: (enabled: boolean) => void
-  /** Whether the Settings2 dialog is open: its button and the context ring above the box open it. */
+  /** Whether the Settings2 dialog is open: its button opens it. */
   settingsOpen: boolean
   onSettingsOpenChange: (open: boolean) => void
   /** Messages waiting for the reply to end. */
@@ -78,6 +80,8 @@ interface PromptInputProps {
   /** Returns false if the prompt could not be sent (the text is then kept). */
   onSubmit: (text: string, images: Image[]) => boolean
   behind?: ReactNode
+  /** Folds the tabs in `behind`: they come back while the pointer or the focus is here. */
+  fold: TabFold
 }
 
 /** Prompt box with the session's settings at the right, next to Send. */
@@ -102,6 +106,7 @@ export function PromptInput({
   onStop,
   onSubmit,
   behind,
+  fold,
 }: PromptInputProps) {
   const [text, setText] = useState("")
   const [images, setImages] = useState<Image[]>([])
@@ -220,17 +225,33 @@ export function PromptInput({
   const agentOption = (pickers.agentOptionId && options?.find((o) => o.id === pickers.agentOptionId)) || null
 
   return (
-    <form onSubmit={submit} className="relative">
+    // Only what shows takes the pointer (classes below): the room beside and between the tabs is the
+    // conversation's.
+    <form
+      onSubmit={submit}
+      className="relative"
+      onPointerEnter={() => fold.set({ hovered: true })}
+      onPointerLeave={() => fold.set({ hovered: false })}
+      onFocus={(event) => {
+        // Coming from outside: moving within, after a scroll folded the tabs, keeps them so.
+        if (!event.currentTarget.contains(event.relatedTarget)) fold.set({ focused: true })
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) fold.set({ focused: false })
+      }}
+    >
       {suggestions.length > 0 && (
-        <SuggestionMenu
-          label={typed === undefined ? "Files" : "Commands"}
-          items={suggestions}
-          index={selected}
-          onPick={pick}
-        />
+        <div className="pointer-events-auto">
+          <SuggestionMenu
+            label={typed === undefined ? "Files" : "Commands"}
+            items={suggestions}
+            index={selected}
+            onPick={pick}
+          />
+        </div>
       )}
       {queue.length > 0 && (
-        <ul aria-label="Queued messages" className="mb-1 flex flex-col gap-1">
+        <ul aria-label="Queued messages" className="pointer-events-auto mb-1 flex flex-col gap-1">
           {queue.map((item) => (
             <li key={item.id} className="flex items-center gap-2 rounded-lg border border-dashed bg-background/80 px-3 py-1 backdrop-blur-sm">
               <span className="shrink-0 text-xs text-muted-foreground">Queued</span>
@@ -266,7 +287,7 @@ export function PromptInput({
         // The outline has its own colour while the box has the focus (--tg-focus).
         className={cn(
           // Slightly see-through: the conversation scrolls on under it (App.tsx).
-          "bg-background/80 backdrop-blur-sm plain:rounded-xl plain:bg-tg-raised/90 plain:shadow-[var(--tg-raised-shadow)] plain:backdrop-blur-md",
+          "pointer-events-auto bg-background/80 backdrop-blur-sm plain:rounded-xl plain:bg-tg-raised/90 plain:shadow-[var(--tg-raised-shadow)] plain:backdrop-blur-md",
           "has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:border-tg-focus has-[[data-slot=input-group-control]:focus-visible]:[&:not(:has([popover]_[data-slot=input-group-control]:focus-visible))]:ring-tg-focus-ring",
           dragging && "border-tg-accent ring-3 ring-tg-accent/25"
         )}
@@ -385,6 +406,7 @@ export function PromptInput({
             open={settingsOpen}
             onOpenChange={onSettingsOpenChange}
           />
+          <ContextStatus usage={usage} onCompact={onCompact} />
           {/* aria-disabled, not disabled: InputGroup dims itself when any child is disabled. */}
           {running && (
             <InputGroupButton

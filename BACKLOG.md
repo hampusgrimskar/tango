@@ -13,7 +13,12 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-Nothing.
+**Sessions list rows** (user, 2026-12-27): state marks right of the title, short times, `tango/` left out
+of branch names (icon kept), no teal bar in the Rounded themes, flat themes keep full-width rows.
+
+- Done so far: built; checked in the browser with the fake agent (Rounded Light and Light). Not
+  checked: dark themes, Electron. Not committed.
+- Next step: the user looks at it, then commit and open a PR.
 
 ## Next up
 

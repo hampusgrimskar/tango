@@ -36,6 +36,7 @@ import { ScrollThumb } from "@/components/scroll-thumb"
 import { Spinner } from "@/components/ui/spinner"
 import { SubsessionSummary } from "@/components/subsession-summary"
 import type { ConnectorInfo, Project, SavedSession } from "@/lib/agent"
+import { subsessionsOf } from "@/lib/subsessions"
 import { formatDuration } from "@/lib/tool-groups"
 import { useClock } from "@/lib/use-now"
 import { cn, shortAge } from "@/lib/utils"
@@ -121,16 +122,6 @@ function MiddleName({ text }: { text: string }) {
       {shown}
     </span>
   )
-}
-
-/** The subsessions of each session, by its id; one whose parent is gone is a session of its own. */
-function subsessionsOf(sessions: SavedSession[]) {
-  const ids = new Set(sessions.map((s) => s.id))
-  const children = new Map<string, SavedSession[]>()
-  for (const s of sessions) {
-    if (s.parent != null && ids.has(s.parent)) children.set(s.parent, [...(children.get(s.parent) ?? []), s])
-  }
-  return children
 }
 
 /**
@@ -796,7 +787,6 @@ export function SessionSidebar({
                         const own = ownState.get(session.id)
                         // Its own reply ended, and only subsessions work: their line has the spinner, not this row.
                         const onSubsessions = session.state === "running" && own !== "running"
-                        const unseen = onSubsessions && session.unread === true
                         const elapsed = session.turnStarted != null ? formatDuration(now - session.turnStarted) : "…"
                         const expanded =
                           toggled[session.id] ?? subsessions.some((s) => s.state === "waiting" || s.id === openId)
@@ -813,7 +803,7 @@ export function SessionSidebar({
                         // Under a project and in Archived, rows are indented from the group's row.
                         const indented = mode !== "static"
                         const waiting = session.state === "waiting"
-                        const finished = (!session.state && session.unread === true) || unseen
+                        const finished = !session.state && session.unread === true
                         // An archive button on every row of Your turn, on hover (left of the ⋯ menu).
                         const canArchive = id === ATTENTION_ID
                         const details = [

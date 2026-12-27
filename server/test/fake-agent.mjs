@@ -79,7 +79,7 @@ let model = "big"
 let effort = "medium"
 let autopilot = "on"
 const EFFORTS = { big: ["low", "medium", "high"], small: [] }
-let cancelled = false // set by session/cancel for the running prompt
+const cancelled = new Set() // sessions whose running prompt session/cancel ended
 let subagentsDeclared = false // the client declared clientCapabilities.subagents
 const cancelledChildren = new Set() // child sessions stopped with session/cancel
 let nextChild = 1
@@ -345,10 +345,10 @@ const app = acp
   })
   .onNotification(acp.methods.agent.session.cancel, ({ params }) => {
     if (params.sessionId.startsWith("child-")) cancelledChildren.add(params.sessionId)
-    else cancelled = true
+    else cancelled.add(params.sessionId)
   })
   .onRequest(acp.methods.agent.session.prompt, async ({ params, client }) => {
-    cancelled = false
+    cancelled.delete(params.sessionId)
     const sent = params.prompt.map((block) => (block.type === "text" ? block.text : "")).join("")
     // Tango's notes on behaviour and the Files panel come with every prompt; the commands below are read without it.
     const text = sent
@@ -490,13 +490,13 @@ const app = acp
         await update(root, { sessionUpdate: "subagent_update", sessionId: child, state: { state: "running" } })
       }
       if (text === "subagent-slow") {
-        for (let i = 1; i <= 400 && !cancelledChildren.has(child) && !cancelled; i++) {
+        for (let i = 1; i <= 400 && !cancelledChildren.has(child) && !cancelled.has(params.sessionId); i++) {
           await update(child, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: `step ${i} ` } })
           await sleep(50)
         }
         await update(root, { sessionUpdate: "subagent_update", sessionId: child, state: { state: "idle", stopReason: "cancelled" } })
         await say("after cancel")
-        return { stopReason: cancelled ? "cancelled" : "end_turn" }
+        return { stopReason: cancelled.has(params.sessionId) ? "cancelled" : "end_turn" }
       }
       for (const on of [child, root]) await message(on, `result-${child}`, child, root, "It is read in config.ts.")
       await update(root, { sessionUpdate: "subagent_update", sessionId: child, state: { state: "idle", stopReason: "end_turn" } })
@@ -744,7 +744,7 @@ const app = acp
 
     if (text === "slow") {
       for (let i = 1; i <= 40; i++) {
-        if (cancelled) return { stopReason: "cancelled" }
+        if (cancelled.has(params.sessionId)) return { stopReason: "cancelled" }
         await say(`chunk ${i} `)
         await sleep(50)
       }
@@ -789,7 +789,7 @@ const app = acp
       } catch {
         outcome = "withdrawn"
       }
-      if (cancelled) return { stopReason: "cancelled" }
+      if (cancelled.has(params.sessionId)) return { stopReason: "cancelled" }
       if (outcome !== "selected allow_once" && outcome !== "selected allow_always") {
         // Like Kiro: the denied call fails, renamed to its bare tool name.
         await client.notify(acp.methods.client.session.update, {

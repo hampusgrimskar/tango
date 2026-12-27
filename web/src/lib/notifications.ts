@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 import type { SavedSession } from "@/lib/agent"
 import { setSetting, useSetting } from "@/lib/settings"
+import { sessionKey, sessionNews, type NewsMemory } from "@/lib/subsessions"
 
 /**
  * Whether to notify: the user's choice in Tango ("on" / "off", none yet; an app setting, see
@@ -38,35 +39,23 @@ export type NotificationSetting = ReturnType<typeof useNotificationSetting>
 
 /**
  * Tells the user, while the window is not in front, when a session's reply is done or its agent
- * waits for an answer (also a session in the background). The title carries a dot until the
- * window is in front again.
+ * waits for an answer (also a session in the background); sessionNews decides which. The title
+ * carries a dot until the window is in front again.
  */
 export function useNotifications(
   sessions: SavedSession[],
   onOpen: (connectorId: string, sessionId: string) => void,
   enabled: boolean
 ) {
-  const before = useRef(new Map<string, SavedSession["state"]>())
+  const memory = useRef<NewsMemory>({ states: new Map(), held: new Set() })
   useEffect(() => {
-    const previous = before.current
-    before.current = new Map(sessions.map((s) => [`${s.connectorId}/${s.id}`, s.state]))
+    const result = sessionNews(memory.current, sessions)
+    memory.current = result.memory
     if (document.hasFocus()) return
-    for (const session of sessions) {
-      const key = `${session.connectorId}/${session.id}`
-      const was = previous.get(key)
-      const message =
-        session.state === "waiting" && was !== "waiting"
-          ? "Waiting for your answer"
-          : session.state === "error" && was === "running"
-            ? "The reply failed"
-            : !session.state && was === "running"
-              ? "The reply is done"
-              : null
-      // A subsession's end is no news: its parent's reply to the report is.
-      if (!message || (session.parent && session.state !== "waiting")) continue
+    for (const { session, message } of result.news) {
       if (!document.title.startsWith("● ")) document.title = `● ${document.title}`
       if (!enabled) continue
-      const notification = new Notification(session.title || "Tango", { body: message, tag: key })
+      const notification = new Notification(session.title || "Tango", { body: message, tag: sessionKey(session) })
       notification.onclick = () => {
         window.focus()
         onOpen(session.connectorId, session.id)

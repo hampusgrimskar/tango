@@ -31,11 +31,11 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-27: The blue "done" dot and the "The reply is done" notification wait for subsessions (user; PR #183). Checked in the browser with the fake agent in Light. Not checked: Electron, real agents, real system notifications.
 - 2026-12-27: Minimal settings pages and subsession rules as a table (user; PR #182; Decisions: "Look of the settings"). Checked in the browser with the fake agent, mostly in Dark. Not checked: Electron, other themes since the outlines went, real model names.
 - 2026-12-27: The subsessions tab shows the count and the spinner (user; PR #181; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent in Dark and Light. Not checked: Electron.
 - 2026-12-27: Black connector logo circles in dark mode, white in light (user; PR #180). Checked in the browser with the fake agent in the dark themes and two light ones. Not checked: Electron.
 - 2026-12-27: Interactive replies in the app settings and plainer model and agent pickers (user; PR #179; Decisions: "Model and agent pickers"). Checked in the browser with the fake agent. Not checked: Electron, real agents, other themes than Light and Dark for the pickers.
-- 2026-12-27: Bookmarks have a tab on the prompt box, and the subsessions tab shows one state mark (user; PR #178; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent. Not checked: Electron.
 
 ## Decisions
 

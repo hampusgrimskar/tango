@@ -6,7 +6,7 @@ import type { RepoInfo } from "@/lib/agent"
 import { cn } from "@/lib/utils"
 
 /**
- * The changes of the conversation's repositories, in the status bar while there are any: "+120 −30". The tooltip has them per
+ * The changes of the conversation's repositories, in the status tab while there are any: "+120 −30". The tooltip has them per
  * repository. A click opens or closes the Git panel.
  */
 export function RepoChip({ repos, open, onToggle }: { repos: RepoInfo[]; open: boolean; onToggle: () => void }) {
@@ -39,7 +39,7 @@ export function RepoChip({ repos, open, onToggle }: { repos: RepoInfo[]; open: b
       {/* Like a menu (light in the light theme, dark in the dark one), not the inverted tooltip. */}
       <TooltipContent
         side="top"
-        align="start"
+        align="end"
         className="max-w-xs bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10"
       >
         {repos.length === 0 ? (

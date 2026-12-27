@@ -8,7 +8,7 @@ import type { Subagent } from "@/lib/agent"
 import { formatBinding, useKeybinds } from "@/lib/keybinds"
 import { cn } from "@/lib/utils"
 
-/** What the side panel can show; one at a time, picked by SideViewButtons or an item of the status bar. */
+/** What the side panel can show; one at a time, picked by SideViewButtons or a status item. */
 export type SideView = "git" | "bookmarks" | "project" | "outline" | "subagent"
 
 const VIEWS: Record<SideView, { name: string; icon: typeof BotIcon }> = {
@@ -30,7 +30,7 @@ export interface SideViewInfo {
 
 /**
  * The side panel's views as icons in its top row: a click shows that view, a click on the one that
- * shows closes the panel. Counts are in the status bar, not here.
+ * shows closes the panel. Counts are in the status tab, not here.
  */
 export function SideViewButtons({
   views,
@@ -92,8 +92,8 @@ export function SideViewButtons({
 
 /**
  * The panel at the right of the window. The view icons (`views`) are in its top row, whose right end
- * TitleBarEnd lies over. In the Rounded themes the box starts under that row, as high as the chat's,
- * and the icons are the box's own first row (user): they switch what it shows.
+ * TitleBarEnd lies over. In the Rounded themes the icons are in a row of their own under it, level
+ * with the top of the chat's box; the panel has no box, like the sessions (user).
  */
 export function SidePanel({ views, children }: { views: ReactNode; children: ReactNode }) {
   return (
@@ -102,8 +102,8 @@ export function SidePanel({ views, children }: { views: ReactNode; children: Rea
         <div className="contents islands:hidden">{views}</div>
         <div className="h-full min-w-0 flex-1 [-webkit-app-region:drag]" />
       </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden islands:rounded-xl islands:border islands:bg-tg-side">
-        <div className="hidden h-10 shrink-0 items-center border-b border-sidebar-border px-1.5 islands:flex">{views}</div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="hidden h-10 shrink-0 items-center px-1.5 islands:flex">{views}</div>
         <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
       </div>
     </aside>

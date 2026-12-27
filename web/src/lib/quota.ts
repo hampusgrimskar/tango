@@ -16,7 +16,7 @@ export interface QuotaPool {
   meters: QuotaMeter[]
 }
 
-/** From this share of a limit on, the status bar shows it in amber with its reset time. */
+/** From this share of a limit on, the app shows it in amber with its reset time. */
 export const QUOTA_WARNING = 80
 
 /** "in 20 min", "at 16:30", "tomorrow at 09:00", "Tue 23:00", "Jan 5". */
@@ -36,7 +36,7 @@ export function resetText(iso: string, now = new Date()) {
   return at.toLocaleDateString([], { month: "short", day: "numeric" })
 }
 
-/** The limit closest to being used up (the status bar shows it), if any. */
+/** The limit closest to being used up (the app shows it), if any. */
 export function highestLimit(pools: QuotaPool[]) {
   const meters = pools.flatMap((pool) => pool.meters)
   return meters.reduce<QuotaMeter | null>(

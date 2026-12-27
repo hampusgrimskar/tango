@@ -17,7 +17,7 @@ import { ProjectPicker } from "@/components/project-picker"
 import { ForkButton } from "@/components/fork-button"
 import { NotificationPrompt } from "@/components/notification-controls"
 import { PlanButton } from "@/components/plan-panel"
-import { BookmarksStatus, ContextStatus, PlaceStatus, QuotaStatus, StatusBar, SubagentsStatus } from "@/components/status-bar"
+import { BookmarksStatus, QuotaStatus, StatusTab } from "@/components/status-bar"
 import { TitleBarEnd, TitleBarStart } from "@/components/title-bar"
 import { ChatHeader } from "@/components/chat-header"
 import { PromptInput } from "@/components/prompt-input"
@@ -55,6 +55,7 @@ import { useAttention, useNotifications, useNotificationSetting } from "@/lib/no
 import { commitMessagePrompt, extractCommitMessage } from "@/lib/commit-message"
 import { groupToolCalls, type GroupEntry } from "@/lib/tool-groups"
 import { useSetting } from "@/lib/settings"
+import { useTabFold } from "@/lib/fold-tabs"
 import { cn, folderName } from "@/lib/utils"
 import { actionForEvent, formatBinding, hasCommandModifier, isEditableTarget, useKeybinds } from "@/lib/keybinds"
 import { Toast, type ToastInfo } from "@/components/toast"
@@ -438,7 +439,7 @@ export function App() {
     }
     setSidePanel({ open: true, view })
   }
-  // Its icon, a shortcut or a status bar item: opens the side panel on that view; pressed again it closes
+  // Its icon, a shortcut or a status item: opens the side panel on that view; pressed again it closes
   // it. The terminal's opens or hides the drawer (its shells keep running).
   const togglePanel = (panel: SideView | "terminal") => {
     if (panel === "terminal") return toggleTerminals()
@@ -639,6 +640,8 @@ export function App() {
   }
   const contentRef = useRef<HTMLDivElement>(null)
   const nav = useConversationNav(conversationRef, contentRef, entries, running)
+  // The tabs on the prompt box fold down behind it while the user reads further up.
+  const tabFold = useTabFold(conversationRef, contentRef, sessionKey)
   // Following new text glides to the end (followEnd); a replayed history jumps.
   const glideRef = useRef<Glide>({ frame: 0, last: 0 })
   const opening = agent.opening
@@ -839,7 +842,7 @@ export function App() {
     <div
       // Read by the top row beside the side panel (HeaderRow in components/title-bar.tsx).
       style={{ "--tg-side-width": sidePanelOpen ? `${sidePanelWidth}px` : "0px" } as CSSProperties}
-      className="flex min-h-0 flex-1 islands:gap-1.5 islands:px-1.5"
+      className="flex min-h-0 flex-1 islands:gap-1.5 islands:px-1.5 islands:pb-1.5"
     >
       {/* The sessions (their toggle lies over the top, TitleBarStart). Slides in and out: the width (and the gap,
           via the margin) animate to 0 while the list slides left; closed, it is inert. */}
@@ -871,6 +874,7 @@ export function App() {
               onNew={agent.newSession}
               onOpen={openSession}
               footer={
+                <>
                 <AppSettings
                   open={appSettingsOpen}
                   onOpenChange={setAppSettingsOpen}
@@ -889,6 +893,10 @@ export function App() {
                   onRequestEfforts={agent.requestEfforts}
                   onSkillRequest={agent.requestSkills}
                 />
+                <div className="mr-4 ml-auto flex min-w-0 islands:mr-0">
+                  <QuotaStatus pools={agent.quota} connector={agent.connector} />
+                </div>
+                </>
               }
               notice={sidebarOpen && <Toast inline toast={toast} onDismiss={() => setToast(null)} />}
               searchKey={keybinds.search ? formatBinding(keybinds.search) : null}
@@ -986,7 +994,7 @@ export function App() {
                 isNew ? "flex-none" : "flex-1",
                 "pr-6",
                 // Room at the end for the prompt box that floats over it.
-                !isNew && "pb-[calc(var(--prompt-h,0px)+1rem)]",
+                !isNew && "pb-[calc(var(--prompt-h,0px)+0.25rem)]",
                 // An opened history replays out of sight; it shows once it sits at its end.
                 settling && "invisible"
               )}
@@ -1088,21 +1096,24 @@ export function App() {
                 "pr-6",
                 // Floats over the end of the conversation (the box around both is its containing block);
                 // clicks between its parts reach the conversation and its scrollbar.
-                !isNew && "pointer-events-none absolute inset-x-0 bottom-3 z-10 pr-[calc(0.75rem+var(--scrollbar-w,0px))] pl-3 *:pointer-events-auto"
+                !isNew && "pointer-events-none absolute inset-x-0 bottom-3 z-10 pr-[calc(0.75rem+var(--scrollbar-w,0px))] pl-3"
               )}
             >
               {/* Over a conversation the box reaches 0.75rem past the chat column on each side. */}
               <div className={cn("mx-auto w-full", isNew ? "max-w-3xl" : "max-w-[calc(48rem+1.5rem)]")}>
                 {notifications.undecided && entries.length > 0 && (
-                  <NotificationPrompt setting={notifications} />
+                  <div className="pointer-events-auto">
+                    <NotificationPrompt setting={notifications} />
+                  </div>
                 )}
-                {/* What the current reply is doing; the workspace and the limits are in the status bar. */}
+                {/* What the current reply is doing; the workspace and the limits are in the status tab and the sessions panel. */}
                 {agent.plan.length > 0 && (
-                  <div className="flex min-w-0 items-center pb-1">
+                  <div className="flex min-w-0 items-center pb-1 *:pointer-events-auto">
                     <PlanButton plan={agent.plan} running={running} />
                   </div>
                 )}
                 <PromptInput
+                  fold={tabFold}
                   commands={agent.commands}
                   usage={contextUsage}
                   quota={agent.quota}
@@ -1133,13 +1144,30 @@ export function App() {
                   onStop={agent.stop}
                   onSubmit={agent.send}
                   behind={
-                    saved && (
-                      <SubsessionTab
-                        sessions={agent.sessions}
-                        openId={saved.id}
-                        onOpen={(s) => openSession(s.connectorId, s.id)}
-                      />
-                    )
+                    // Clipped at the prompt box's top edge, where a folding tab goes; open above and beside.
+                    <div className="flex items-end gap-2 [clip-path:inset(-100vh_-100vw_0_-100vw)]">
+                      {saved && (
+                        <SubsessionTab
+                          fold={tabFold}
+                          sessions={agent.sessions}
+                          openId={saved.id}
+                          onOpen={(s) => openSession(s.connectorId, s.id)}
+                        />
+                      )}
+                      <StatusTab fold={tabFold} keep={newBookmarks > 0}>
+                        {/* The limit is in the sessions panel; while that is closed, here when it is nearly used up. */}
+                        {!sidebarOpen && <QuotaStatus pools={agent.quota} connector={agent.connector} onlyWhenClose />}
+                        <BookmarksStatus
+                          count={agent.bookmarks.length}
+                          unseen={newBookmarks}
+                          open={bookmarksShown}
+                          onToggle={() => togglePanel("bookmarks")}
+                        />
+                        {changedCount > 0 && (
+                          <RepoChip repos={agent.repos} open={sidePanelOpen && sideView === "git"} onToggle={() => togglePanel("git")} />
+                        )}
+                      </StatusTab>
+                    </div>
                   }
                 />
               </div>
@@ -1416,27 +1444,6 @@ export function App() {
         onOpenFolder={agent.openPath}
       />
     </div>
-    <StatusBar left={<QuotaStatus pools={agent.quota} connector={agent.connector} />}>
-      {/* What comes and goes first; what always shows last, at the window's edge. */}
-      <SubagentsStatus working={subagentsWorking} open={sidePanelOpen && sideView === "subagent"} onToggle={() => togglePanel("subagent")} />
-      <BookmarksStatus
-        count={agent.bookmarks.length}
-        unseen={newBookmarks}
-        open={bookmarksShown}
-        onToggle={() => togglePanel("bookmarks")}
-      />
-      {changedCount > 0 && (
-        <RepoChip repos={agent.repos} open={sidePanelOpen && sideView === "git"} onToggle={() => togglePanel("git")} />
-      )}
-      {!isNew && cwd !== null && (
-        <PlaceStatus
-          entries={sessionFolders?.filter((entry) => entry.folder !== ownRoot) ?? null}
-          open={sidePanelOpen && sideView === "project"}
-          onToggle={() => togglePanel("project")}
-        />
-      )}
-      <ContextStatus usage={contextUsage} onCompact={canCompact ? () => agent.send("/compact") : undefined} />
-    </StatusBar>
     </div>
     </FolderContext>
     </AutoApproveContext>

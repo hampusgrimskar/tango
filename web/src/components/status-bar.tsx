@@ -1,71 +1,78 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
-import { BookmarkIcon, BotIcon, LayersIcon } from "lucide-react"
+import { BookmarkIcon } from "lucide-react"
 
 import { AgentIcon } from "@/components/agent-icon"
 import { tokens } from "@/components/plan-panel"
 import { QuotaDetails, UsageDetails } from "@/components/usage-details"
-import type { ProjectFolder, Usage } from "@/lib/agent"
+import type { Usage } from "@/lib/agent"
+import { useFolded, type TabFold } from "@/lib/fold-tabs"
 import { highestLimit, QUOTA_WARNING, resetText, type QuotaPool } from "@/lib/quota"
-import { ownWorktrees } from "@/lib/terminal-places"
 import { cn } from "@/lib/utils"
 
-/** The look of every item in the bar. */
+/** The look of every status item. */
 export const STATUS_ITEM =
-  "inline-flex h-6 min-w-0 items-center gap-1 rounded-[calc(var(--radius)-3px)] px-1.5 text-xs text-muted-foreground tabular-nums outline-none transition-colors hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 dark:hover:bg-muted/50"
+  "inline-flex h-6 min-w-0 items-center gap-1 rounded-[calc(var(--radius)-3px)] px-1.5 text-xs text-muted-foreground tabular-nums outline-none transition-colors hover:bg-foreground/5 hover:text-foreground aria-expanded:bg-foreground/5 aria-expanded:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
 
 /** The context ring is in the text colour from this much on, where the sessions list shows the number. */
 const CONTEXT_NEAR = 70
 
 /**
- * The bar along the bottom of the window. The account's plan limit is at the left end (`left`), the
- * session's items at the right end: the ones that always show (project, context window) last, so
- * they stay in place while the others come and go on their left. Things about the current reply (the plan, the notification prompt) stay above the
- * prompt box.
+ * The session's items (bookmarks, changes), in a tab that sticks up from behind the prompt box, at its
+ * right end. Not shown while it has none. It folds down behind the box while the user reads further up
+ * (`fold`), unless it has something that needs them (`keep`) or the keyboard focus.
  */
-export function StatusBar({ left, children }: { left: ReactNode; children: ReactNode }) {
+export function StatusTab({ fold, keep, children }: { fold: TabFold; keep: boolean; children: ReactNode }) {
+  const [keyboard, setKeyboard] = useState(false)
+  const folded = useFolded(fold) && !keep && !keyboard
   return (
-    <footer
+    // Not positioned: the subsessions' list rolls up over it, and the prompt box covers its bottom edge.
+    <div
+      role="group"
       aria-label="Status"
-      className="flex h-7 shrink-0 items-center gap-1 border-t border-sidebar-border bg-tg-bar px-2 islands:border-t-0 text-xs text-muted-foreground"
+      inert={folded}
+      onFocus={(event) => setKeyboard(event.target.matches(":focus-visible"))}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setKeyboard(false)
+      }}
+      className={cn(
+        "pointer-events-auto -mb-3 mr-4 ml-auto flex h-11.25 shrink-0 items-start gap-0.5 rounded-t-xl border border-b-0 bg-muted px-1 pt-1 text-xs text-muted-foreground empty:hidden [&>button]:rounded-lg [&>button]:px-1.5",
+        "transition-transform duration-[180ms] ease-out motion-reduce:transition-none",
+        folded && "translate-y-full"
+      )}
     >
-      {left}
-      <div className="ml-auto flex min-w-0 items-center gap-1">{children}</div>
-    </footer>
-  )
-}
-
-/** The number of subagents at work; a click opens or closes the Subagents view. */
-export function SubagentsStatus({ working, open, onToggle }: { working: number; open: boolean; onToggle: () => void }) {
-  if (working === 0) return null
-  const label = `${working} subagent${working === 1 ? "" : "s"} working`
-  return (
-    <button type="button" title={label} aria-label={`${label}. Show them`} aria-expanded={open} onClick={onToggle} className={cn(STATUS_ITEM, "shrink-0")}>
-      <BotIcon className="size-3.5" aria-hidden />
-      {working}
-    </button>
+      {children}
+    </div>
   )
 }
 
 /**
- * The number of bookmarks, with a dot while the agent has added some the user has not seen; a click
- * opens or closes the Bookmarks view.
+ * The number of bookmarks in a badge on their icon, amber while the agent has added some the user has
+ * not seen; a click opens or closes the Bookmarks view.
  */
 export function BookmarksStatus({ count, unseen, open, onToggle }: { count: number; unseen: number; open: boolean; onToggle: () => void }) {
   if (count === 0) return null
   const label = `${count} bookmark${count === 1 ? "" : "s"}${unseen > 0 ? `, ${unseen} new` : ""}`
   return (
     <button type="button" title={label} aria-label={`${label}. Show them`} aria-expanded={open} onClick={onToggle} className={cn(STATUS_ITEM, "shrink-0")}>
-      <span className="relative">
+      {/* Room at the right for the badge. */}
+      <span className="relative mr-1.5">
         <BookmarkIcon className="size-3.5" aria-hidden />
-        {unseen > 0 && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-tg-attention" />}
+        <span
+          aria-hidden
+          className={cn(
+            "absolute -top-1.5 left-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-[10px] leading-none font-medium",
+            unseen > 0 ? "bg-tg-attention text-black" : "bg-foreground/10 text-foreground"
+          )}
+        >
+          {count}
+        </span>
       </span>
-      {count}
     </button>
   )
 }
 
-/** An item that opens its details above the bar. */
+/** An item that opens its details above it. */
 function StatusPopover({
   label,
   title,
@@ -77,7 +84,7 @@ function StatusPopover({
   label: string
   title: string
   className?: string
-  /** The end of the bar the item is at. */
+  /** The end of its row the item is at. */
   align?: "start" | "end"
   trigger: ReactNode
   children: ReactNode
@@ -120,55 +127,25 @@ function Ring({ percent }: { percent: number }) {
 }
 
 /**
- * Opens the Project view, and says where the session works (user): after that view's icon, the number of
- * the project's repositories and folders, in amber when other sessions may change any of them (as in the
- * Project view). No number until the folders are known. A click opens or closes the Project view.
- */
-export function PlaceStatus({
-  entries,
-  open,
-  onToggle,
-}: {
-  /** The project's folders, without the one Tango made for itself; null until they are known. */
-  entries: ProjectFolder[] | null
-  open: boolean
-  onToggle: () => void
-}) {
-  // A plain folder with repositories under it counts as those.
-  const places = entries?.filter(
-    (entry) => entry.repo || entry.nested || !entries.some((other) => other.nested && other.folder === entry.folder)
-  )
-  const separate = ownWorktrees(places ?? [])
-  const own = places?.filter((entry) => separate.has(entry.folder)).length ?? 0
-  const shared = (places?.length ?? 0) - own
-  const title = places
-    ? `Repositories and folders: ${own} in worktrees of this session, ${shared} that other sessions may change too`
-    : "Project"
-  return (
-    <button
-      type="button"
-      title={title}
-      aria-label={`${title}. Show the Project view`}
-      aria-expanded={open}
-      onClick={onToggle}
-      className={cn(STATUS_ITEM, "shrink-0")}
-    >
-      <LayersIcon className="size-3.5 shrink-0" aria-hidden />
-      {places && <span className={shared > 0 ? "text-tg-attention-text" : undefined}>{places.length}</span>}
-    </button>
-  )
-}
-
-/**
  * The plan limit closest to being used up, after the icon of the connector it belongs to: "5-hour limit 62%". In the text colour and with its reset
- * time from QUOTA_WARNING on, red when reached. A click shows every limit.
+ * time from QUOTA_WARNING on, red when reached. A click shows every limit. With `onlyWhenClose` it shows
+ * from QUOTA_WARNING on only, without the reset time.
  */
-export function QuotaStatus({ pools, connector }: { pools: QuotaPool[]; connector?: { id: string; name: string } }) {
+export function QuotaStatus({
+  pools,
+  connector,
+  onlyWhenClose,
+}: {
+  pools: QuotaPool[]
+  connector?: { id: string; name: string }
+  onlyWhenClose?: boolean
+}) {
   const meter = highestLimit(pools)
   if (!meter) return null
   const used = Math.min(100, Math.max(0, Math.round(meter.usedPercent ?? 0)))
   const reached = meter.status === "exceeded" || used >= 100
   const close = reached || used >= QUOTA_WARNING
+  if (onlyWhenClose && !close) return null
   const reset = meter.resetsAt ? resetText(meter.resetsAt) : ""
   const value = reached ? "reached" : `${used}%`
   return (
@@ -176,12 +153,18 @@ export function QuotaStatus({ pools, connector }: { pools: QuotaPool[]; connecto
       label={`${connector ? `${connector.name}, ` : ""}${meter.label}: ${reached ? "reached" : `${used}% used`}${reset ? `, resets ${reset}` : ""}. Show all limits`}
       title="Plan limits"
       align="start"
-      className={reached ? "text-destructive hover:text-destructive aria-expanded:text-destructive" : close ? "text-foreground" : undefined}
+      // Gives way in a narrow sessions panel.
+      className={cn(
+        "shrink",
+        reached ? "text-destructive hover:text-destructive aria-expanded:text-destructive" : close && "text-foreground"
+      )}
       trigger={
         <>
           {connector && <AgentIcon connectorId={connector.id} className="size-3.5" />}
-          {meter.label} {value}
-          {close && reset && <span className="text-muted-foreground">· resets {reset}</span>}
+          <span className="min-w-0 truncate">
+            {meter.label} {value}
+            {close && reset && !onlyWhenClose && <span className="text-muted-foreground"> · resets {reset}</span>}
+          </span>
         </>
       }
     >

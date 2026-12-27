@@ -10,11 +10,11 @@ const nameOf = (path: string) => path.split("/").filter(Boolean).pop() || path
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/"
 
 /**
- * The side panel's Bookmarks view: the files and folders of the conversation that the agent (a
- * ```bookmarks block) or the user bookmarked. A file opens in the viewer; a folder expands into a
- * plain list of what is in it, to open files from.
+ * The files and folders of the conversation that the agent (a ```bookmarks block) or the user
+ * bookmarked. A file opens in the viewer; a folder expands into a plain list of what is in it, to
+ * open files from.
  */
-export function BookmarksPanel({
+export function BookmarksList({
   bookmarks,
   listings,
   onList,
@@ -71,17 +71,13 @@ export function BookmarksPanel({
   }
 
   return (
-    <section aria-label="Bookmarks" className="flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <header className="flex h-8 shrink-0 items-center gap-2 border-b pr-1 pl-3">
-        <span className="min-w-0 flex-1 truncate font-medium">Bookmarks</span>
-      </header>
-      <ul aria-label="Bookmarked files and folders" className="min-h-0 flex-1 overflow-y-auto py-1 text-sm">
+    <ul aria-label="Bookmarked files and folders" className="max-h-60 overflow-y-auto border-t p-1">
         {bookmarks.map((bookmark) => (
           <Row
             key={bookmark.path}
             path={bookmark.path}
             label={nameOf(bookmark.path)}
-            detail={folderOf(bookmark.path)}
+            detail={nameOf(folderOf(bookmark.path))}
             dir={bookmark.dir}
             depth={0}
             open={expanded.has(bookmark.path)}
@@ -93,8 +89,7 @@ export function BookmarksPanel({
             {bookmark.dir && expanded.has(bookmark.path) && rows(bookmark.path, 1)}
           </Row>
         ))}
-      </ul>
-    </section>
+    </ul>
   )
 }
 
@@ -114,7 +109,7 @@ function Row({
 }: {
   path: string
   label: string
-  /** Beside the name, muted: the folder of a bookmark. */
+  /** Beside the name, muted: the name of the folder a bookmark is in (the tooltip has the whole path). */
   detail?: string
   dir: boolean
   depth: number
@@ -129,7 +124,7 @@ function Row({
   const Icon = dir ? (open ? FolderOpenIcon : FolderIcon) : FileIcon
   return (
     <li>
-      <div className={cn("group/row flex h-8 min-w-0 items-center pr-1 hover:bg-tg-side-hover", shown && "bg-tg-side-selected")}>
+      <div className={cn("group/row flex h-7 min-w-0 items-center rounded-md pr-1 text-tg-text-2 hover:bg-foreground/5", shown && "bg-foreground/10")}>
         <button
           type="button"
           aria-expanded={dir ? open : undefined}
@@ -137,7 +132,7 @@ function Row({
           title={path}
           onClick={dir ? onToggle : onOpen}
           className="flex h-full min-w-0 flex-1 items-center gap-1 pr-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-          style={{ paddingLeft: 8 + depth * 14 }}
+          style={{ paddingLeft: 4 + depth * 14 }}
         >
           {dir ? (
             <ChevronRightIcon

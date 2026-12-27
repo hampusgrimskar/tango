@@ -1,4 +1,4 @@
-import { BookmarkIcon, BotIcon, GitBranchIcon, LayersIcon, TableOfContentsIcon } from "lucide-react"
+import { BotIcon, GitBranchIcon, LayersIcon, TableOfContentsIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { SubagentStatus, SubagentStatusIcon, subagentTitle } from "@/components/subagent-card"
@@ -9,11 +9,10 @@ import { formatBinding, useKeybinds } from "@/lib/keybinds"
 import { cn } from "@/lib/utils"
 
 /** What the side panel can show; one at a time, picked by SideViewButtons or a status item. */
-export type SideView = "git" | "bookmarks" | "project" | "outline" | "subagent"
+export type SideView = "git" | "project" | "outline" | "subagent"
 
 const VIEWS: Record<SideView, { name: string; icon: typeof BotIcon }> = {
   git: { name: "Git", icon: GitBranchIcon },
-  bookmarks: { name: "Bookmarks", icon: BookmarkIcon },
   project: { name: "Project", icon: LayersIcon },
   outline: { name: "Outline", icon: TableOfContentsIcon },
   subagent: { name: "Subagents", icon: BotIcon },
@@ -48,8 +47,8 @@ export function SideViewButtons({
     <div role="group" aria-label="Side panel views" className="flex items-center gap-0.5">
       {views.map(({ id, hint, dot }) => {
         const { name, icon: Icon } = VIEWS[id]
-        // The Project and Bookmarks views have no shortcut.
-        const binding = id === "project" || id === "bookmarks" ? null : keys[id]
+        // The Project view has no shortcut.
+        const binding = id === "project" ? null : keys[id]
         return (
           <Tooltip key={id}>
             <TooltipTrigger

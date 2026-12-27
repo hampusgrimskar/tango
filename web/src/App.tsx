@@ -17,14 +17,14 @@ import { ProjectPicker } from "@/components/project-picker"
 import { ForkButton } from "@/components/fork-button"
 import { NotificationPrompt } from "@/components/notification-controls"
 import { PlanButton } from "@/components/plan-panel"
-import { BookmarksStatus, QuotaStatus, StatusTab } from "@/components/status-bar"
+import { QuotaStatus, StatusTab } from "@/components/status-bar"
 import { TitleBarEnd, TitleBarStart } from "@/components/title-bar"
 import { ChatHeader } from "@/components/chat-header"
 import { PromptInput } from "@/components/prompt-input"
 import { RepoChip } from "@/components/repo-chip"
 import { RepoList } from "@/components/repo-list"
 import { ProjectPanel } from "@/components/project-panel"
-import { BookmarksPanel } from "@/components/bookmarks-panel"
+import { BookmarksTab } from "@/components/bookmarks-tab"
 import { SidePanel, SideViewButtons, SubagentList, type SideView, type SideViewInfo } from "@/components/side-panel"
 import { ResizeHandle, SplitHandle, useStoredSplit } from "@/components/resize-handle"
 import { NO_VIEWS, addTerminal, removeTerminal, startTerminals, viewerKey, type DiffSource, type ViewState, type Viewer } from "@/lib/views"
@@ -74,7 +74,7 @@ const MIN_COLUMN = 280
 /** Where the side panel's state (open, view) and width are kept for the window. */
 const SIDE_PANEL_KEY = "tango.sidePanel"
 const SIDE_WIDTH_KEY = "tango.sidePanelWidth"
-const SIDE_VIEWS: SideView[] = ["git", "bookmarks", "project", "outline", "subagent"]
+const SIDE_VIEWS: SideView[] = ["git", "project", "outline", "subagent"]
 
 function readSidePanel(): { open: boolean; view: SideView } {
   try {
@@ -409,17 +409,11 @@ export function App() {
   const [showUnchangedRepos, setShowUnchangedRepos] = useState(false)
   const [sidePanelWidth, setSidePanelWidth] = useState(() => clampSideWidth(Number(localStorage.getItem(SIDE_WIDTH_KEY)) || 360))
   const [resizingSide, setResizingSide] = useState(false)
-  // The views it offers now: Git with a repository, Bookmarks with bookmarks, Outline with prompts,
-  // Subagents with subagents.
+  // The views it offers now: Git with a repository, Outline with prompts, Subagents with subagents.
   const subagentsWorking = subagentList.filter(isSubagentActive).length
-  // Bookmarks the agent added since the user last saw the Bookmarks tab: a dot on its icon.
-  const newBookmarks = agent.bookmarks.filter((b) => b.new).length
   const sideViews: SideViewInfo[] = [
     ...(hasRepo
       ? [{ id: "git" as const, hint: changedCount > 0 ? `${changedCount} changed file${changedCount === 1 ? "" : "s"} · history · stash` : "Changes, history and stash" }]
-      : []),
-    ...(agent.bookmarks.length > 0
-      ? [{ id: "bookmarks" as const, hint: newBookmarks > 0 ? `${newBookmarks} new from the agent` : "Files and folders to open again", dot: newBookmarks > 0 }]
       : []),
     ...(cwd !== null ? [{ id: "project" as const, hint: "The project's folders and repositories" }] : []),
     ...(hasPrompts ? [{ id: "outline" as const, hint: "The prompts of this conversation (Alt+↑ / ↓)" }] : []),
@@ -446,26 +440,23 @@ export function App() {
     if (sidePanelOpen && sideView === panel) return setSidePanel((p) => ({ ...p, open: false }))
     openSideView(panel)
   }
-  // A path clicked in a reply or a folder picked in the search: it is a bookmark now, and the
-  // Bookmarks tab shows; a file opens in the viewer too, a folder opens in the tab.
+  // A path clicked in a reply or a folder picked in the search: it is a bookmark now. A file opens in
+  // the viewer, a folder in the Bookmarks tab's list.
   const [revealedFolder, setRevealedFolder] = useState<{ path: string; n: number } | null>(null)
+  const revealCount = useRef(0)
+  const forgetRevealed = useCallback(() => setRevealedFolder(null), [])
   useEffect(() =>
     agent.onPathOpened((result) => {
       if (result.error || !result.resolved) {
         setToast({ id: ++toastCount.current, text: result.error ?? `Could not open ${result.path}` })
         return
       }
-      setSidePanel({ open: true, view: "bookmarks" })
-      if (!result.dir) openFile(result.resolved)
-      else setRevealedFolder((prev) => ({ path: result.resolved!, n: (prev?.n ?? 0) + 1 }))
+      if (!result.dir) return openFile(result.resolved)
+      // The list is on the prompt box, which a viewer in the chat's place hides.
+      if (covered) setViewer(null)
+      setRevealedFolder({ path: result.resolved, n: ++revealCount.current })
     })
   )
-  // The Bookmarks tab on screen: its new bookmarks are seen (also those that come while it is).
-  const { seenBookmarks } = agent
-  const bookmarksShown = sidePanelOpen && sideView === "bookmarks"
-  useEffect(() => {
-    if (bookmarksShown && newBookmarks > 0) seenBookmarks()
-  }, [bookmarksShown, newBookmarks, seenBookmarks])
   // Side by side with the chat, or in its place. Without room for both, side by side makes room:
   // the sessions list closes, and the side panel too if that was not enough (once the list has slid
   // away).
@@ -1146,23 +1137,33 @@ export function App() {
                   behind={
                     // Clipped at the prompt box's top edge, where a folding tab goes; open above and beside.
                     <div className="flex items-end gap-2 [clip-path:inset(-100vh_-100vw_0_-100vw)]">
-                      {saved && (
-                        <SubsessionTab
+                      <div className="ml-4 flex min-w-0 items-end gap-1">
+                        {saved && (
+                          <SubsessionTab
+                            fold={tabFold}
+                            sessions={agent.sessions}
+                            openId={saved.id}
+                            onOpen={(s) => openSession(s.connectorId, s.id)}
+                          />
+                        )}
+                        <BookmarksTab
+                          // Another conversation: its list is rolled down.
+                          key={sessionKey}
                           fold={tabFold}
-                          sessions={agent.sessions}
-                          openId={saved.id}
-                          onOpen={(s) => openSession(s.connectorId, s.id)}
+                          bookmarks={agent.bookmarks}
+                          listings={agent.dirListings}
+                          onList={agent.requestDir}
+                          onOpen={openFile}
+                          shown={shownFile}
+                          onRemove={(path) => agent.setBookmarked(path, false)}
+                          onSeen={agent.seenBookmarks}
+                          reveal={revealedFolder}
+                          onRevealed={forgetRevealed}
                         />
-                      )}
-                      <StatusTab fold={tabFold} keep={newBookmarks > 0}>
+                      </div>
+                      <StatusTab fold={tabFold}>
                         {/* The limit is in the sessions panel; while that is closed, here when it is nearly used up. */}
                         {!sidebarOpen && <QuotaStatus pools={agent.quota} connector={agent.connector} onlyWhenClose />}
-                        <BookmarksStatus
-                          count={agent.bookmarks.length}
-                          unseen={newBookmarks}
-                          open={bookmarksShown}
-                          onToggle={() => togglePanel("bookmarks")}
-                        />
                         {changedCount > 0 && (
                           <RepoChip repos={agent.repos} open={sidePanelOpen && sideView === "git"} onToggle={() => togglePanel("git")} />
                         )}
@@ -1248,7 +1249,7 @@ export function App() {
           />
         </div>
       </div>
-      {/* The side panel: Git, Bookmarks, Project, Outline and Subagents, one at a time. Slides in and out like
+      {/* The side panel: Git, Project, Outline and Subagents, one at a time. Slides in and out like
           the sessions; its left edge is dragged to resize it. */}
       <div
         inert={!sidePanelOpen}
@@ -1342,17 +1343,6 @@ export function App() {
               ) : (
                 <p className="p-3 text-xs text-muted-foreground">No git repository in this folder.</p>
               ))}
-            {sideView === "bookmarks" && (
-              <BookmarksPanel
-                bookmarks={agent.bookmarks}
-                listings={agent.dirListings}
-                onList={agent.requestDir}
-                onOpen={openFile}
-                shown={shownFile}
-                onRemove={(path) => agent.setBookmarked(path, false)}
-                reveal={revealedFolder}
-              />
-            )}
             {sideView === "project" && (
               <ProjectPanel
                 project={project}

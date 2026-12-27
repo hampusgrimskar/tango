@@ -38,7 +38,7 @@ import { SubsessionSummary } from "@/components/subsession-summary"
 import type { ConnectorInfo, Project, SavedSession } from "@/lib/agent"
 import { formatDuration } from "@/lib/tool-groups"
 import { useClock } from "@/lib/use-now"
-import { cn, timeAgo } from "@/lib/utils"
+import { cn, shortAge } from "@/lib/utils"
 
 interface SessionSidebarProps {
   sessions: SavedSession[]
@@ -164,18 +164,30 @@ export function yourTurn(sessions: SavedSession[]) {
     .sort((a, b) => rank(a) - rank(b) || b.updatedAt.localeCompare(a.updatedAt))
 }
 
+/** A session's state, before its time: working, waiting for the user, failed, finished and not opened. */
+function StateMark({ state, finished }: { state: SavedSession["state"]; finished?: boolean }) {
+  if (state === "running")
+    return <Spinner className="size-3.5 shrink-0 text-tg-accent motion-reduce:animate-none" aria-hidden />
+  const color =
+    state === "waiting" ? "bg-tg-attention" : state === "error" ? "bg-tg-diff-del" : finished ? "bg-tg-done" : null
+  return color && <span aria-hidden className={cn("size-2 shrink-0 rounded-full", color)} />
+}
+
 /** The line under a session's row that says how many subsessions it has, and unfolds them. */
 function SubsessionLine({
   sessions,
   expanded,
   onToggle,
   time,
+  indented,
 }: {
   sessions: SavedSession[]
   expanded: boolean
   onToggle: () => void
   /** How long they have worked, when only they do. */
   time: string | null
+  /** The session's row is indented (under a project, or in Archived). */
+  indented: boolean
 }) {
   const working = sessions.some((s) => s.state === "running")
   return (
@@ -183,7 +195,10 @@ function SubsessionLine({
       type="button"
       aria-expanded={expanded}
       onClick={onToggle}
-      className="flex w-full min-w-0 items-center gap-1.5 py-1.5 pr-4 pl-10 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset islands:rounded-md islands:pr-2 islands:pl-8"
+      className={cn(
+        "flex w-full min-w-0 items-center gap-1.5 py-1.5 pr-4 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset islands:rounded-md islands:pr-3",
+        indented ? "pl-10 islands:pl-9" : "pl-4 islands:pl-3"
+      )}
     >
       <SubsessionSummary sessions={sessions} />
       {/* Right of the words: it is a subsession that is waited for. */}
@@ -209,7 +224,9 @@ function SubsessionList({
   onOpen,
   onRename,
   onDelete,
+  indented,
 }: {
+  indented: boolean
   sessions: SavedSession[]
   connectors: ConnectorInfo[]
   openId: string | undefined
@@ -235,30 +252,22 @@ function SubsessionList({
               disabled={disabled}
               onClick={() => onOpen(session)}
               className={cn(
-                "flex h-7 w-full min-w-0 items-center gap-2 px-4 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50 islands:rounded-md islands:px-2",
+                "flex h-7 w-full min-w-0 items-center gap-2 pr-4 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50 islands:rounded-md islands:pr-3",
+                indented ? "pl-12 islands:pl-11" : "pl-6 islands:pl-5",
                 // A shade darker than the card around it.
                 isCurrent ? "bg-foreground/[0.07] font-medium text-tg-text" : "text-tg-text-2 group-hover/sub:bg-foreground/[0.04]"
               )}
             >
-              {/* The column of the parent's state mark. */}
-              <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
-                {session.state === "running" ? (
-                  <Spinner className="size-3.5 text-tg-accent motion-reduce:animate-none" aria-hidden />
-                ) : session.state === "waiting" ? (
-                  <span className="size-2 rounded-full bg-tg-attention" />
-                ) : session.state === "error" ? (
-                  <span className="size-2 rounded-full bg-tg-diff-del" />
-                ) : null}
-              </span>
               <AgentIcon connectorId={session.connectorId} className="size-3.5 shrink-0" />
               <span className="sr-only">{agentName},</span>
               <span className="min-w-0 flex-1 truncate">{title}</span>
               <span
                 className={cn(
-                  "shrink-0 font-normal tabular-nums text-muted-foreground group-hover/sub:invisible group-focus-within/sub:invisible",
+                  "flex shrink-0 items-center gap-1.5 font-normal tabular-nums text-muted-foreground group-hover/sub:invisible group-focus-within/sub:invisible",
                   menuFor === session.id && "invisible"
                 )}
               >
+                <StateMark state={session.state} />
                 {session.state === "running" ? (
                   session.turnStarted != null ? formatDuration(now - session.turnStarted) : "…"
                 ) : session.state === "waiting" ? (
@@ -266,7 +275,7 @@ function SubsessionList({
                 ) : session.state === "error" ? (
                   <span className="text-tg-diff-del">Failed</span>
                 ) : (
-                  timeAgo(session.updatedAt, now)
+                  shortAge(session.updatedAt, now)
                 )}
               </span>
             </button>
@@ -660,7 +669,7 @@ export function SessionSidebar({
             >
               <h2 className={cn("text-xs", mode !== "accordion" && "pb-1", mode === "accordion" && "group/project relative", mode === "static" ? "font-medium text-tg-text-faint" : "text-muted-foreground")}>
                 {mode === "static" ? (
-                  <span className="group/head flex h-6 w-full min-w-0 items-center gap-1.5 px-4 islands:px-2">
+                  <span className="group/head relative flex h-6 w-full min-w-0 items-center px-4 islands:px-3">
                     <button
                       type="button"
                       aria-expanded={!isFolded}
@@ -676,13 +685,18 @@ export function SessionSidebar({
                           !isFolded && "rotate-90 opacity-0 group-hover/head:opacity-100 group-focus-within/head:opacity-100"
                         )}
                       />
-                      <span className="ml-auto flex shrink-0 items-center gap-1.5 tabular-nums">
+                      <span
+                        className={cn(
+                          "ml-auto flex shrink-0 items-center gap-1.5 tabular-nums",
+                          id === ATTENTION_ID && "group-focus-within/head:pr-6 group-hover/head:pr-6 group-has-[[data-popup-open]]/head:pr-6"
+                        )}
+                      >
                         {isFolded ? mark : id === ATTENTION_ID && waitingCount > 0 && <span aria-hidden className="size-2 rounded-full bg-tg-attention" />}
                         {/* Projects counts its sessions only while folded. */}
                         {(isFolded || id !== PROJECTS_ID) && items.length}
                       </span>
                     </button>
-                    <span className="flex shrink-0 items-center">
+                    <span className="absolute right-3 flex items-center opacity-0 group-focus-within/head:opacity-100 group-hover/head:opacity-100 has-[[data-popup-open]]:opacity-100 islands:right-2">
                       {id === ATTENTION_ID && (
                         <DropdownMenu>
                           <DropdownMenuTrigger
@@ -794,8 +808,10 @@ export function SessionSidebar({
                         const isCurrent = session.id === openId
                         // A session in Working or Requires attention is also under its project: each row has its own menu.
                         const key = `${id}\u0000${session.connectorId}/${session.id}`
-                        // The open row is grey with a teal bar on its left edge; one waiting for an answer
-                        // is faintly amber; hover (and an open menu) is grey.
+                        // The open row is grey, in the flat themes with a teal bar on its left edge; hover
+                        // (and an open menu) is grey.
+                        // Under a project and in Archived, rows are indented from the group's row.
+                        const indented = mode !== "static"
                         const waiting = session.state === "waiting"
                         const finished = (!session.state && session.unread === true) || unseen
                         // An archive button on every row of Your turn, on hover (left of the ⋯ menu).
@@ -812,7 +828,12 @@ export function SessionSidebar({
                           ) : null,
                           // These groups mix projects: say which one.
                           showProject && !waiting ? (
-                            <span key="project" title={session.cwd} className="flex min-w-0 max-w-28 items-center">
+                            <span
+                              key="project"
+                              title={session.cwd}
+                              // Beside a branch, a long name leaves the branch room.
+                              className={cn("flex min-w-0 items-center", session.branch && !DEFAULT_BRANCHES.has(session.branch) && "max-w-28")}
+                            >
                               <span className="sr-only">project</span>
                               <span className="truncate">{placeName(session.cwd)}</span>
                             </span>
@@ -821,7 +842,8 @@ export function SessionSidebar({
                             <span key="branch" title={`Branch ${session.branch} at the end of the last turn`} className="flex min-w-0 items-center gap-1">
                               <GitBranchIcon className="size-3 shrink-0" aria-hidden />
                               <span className="sr-only">branch</span>
-                              <span className="truncate font-mono">{session.branch}</span>
+                              {/* A branch Tango made for a worktree: its id says enough. */}
+                              <span className="truncate">{session.branch.replace(/^tango\//, "")}</span>
                             </span>
                           ) : null,
                         ].filter((detail) => detail !== null)
@@ -839,7 +861,7 @@ export function SessionSidebar({
                             )}
                           >
                             {(isCurrent || subsessions.some((s) => s.id === openId)) && (
-                              <span aria-hidden className="pointer-events-none absolute inset-y-2 left-0.5 w-[3px] rounded-full bg-tg-accent ambient:inset-y-1.5 ambient:left-0 ambient:rounded-[0_3px_3px_0]" />
+                              <span aria-hidden className="pointer-events-none absolute inset-y-2 left-0.5 w-[3px] rounded-full bg-tg-accent ambient:inset-y-1.5 ambient:left-0 ambient:rounded-[0_3px_3px_0] islands:hidden" />
                             )}
                           <div className="group relative">
                             <button
@@ -852,27 +874,13 @@ export function SessionSidebar({
                                 onOpen(session.connectorId, session.id)
                               }}
                               className={cn(
-                                "flex w-full min-w-0 items-start gap-2 px-4 py-1.5 text-left outline-none islands:rounded-md islands:px-2 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
+                                "flex w-full min-w-0 py-1.5 pr-4 text-left outline-none islands:rounded-md islands:pr-3 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50",
+                                indented ? "pl-10 islands:pl-9" : "pl-4 islands:pl-3"
                               )}
                             >
-                              {/* Its state left of the title: the teal spinner while it works, a pulsing
-                                  amber dot while it waits for the user, a blue dot when it finished out of
-                                  sight, a red dot when it failed; else nothing. The agent's logo is in the
-                                  line below. */}
-                              <span aria-hidden className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
-                                {session.state === "running" && !onSubsessions ? (
-                                  <Spinner className="size-3.5 text-tg-accent motion-reduce:animate-none" aria-hidden />
-                                ) : session.state === "waiting" ? (
-                                  <span className="size-2 rounded-full bg-tg-attention" />
-                                ) : session.state === "error" ? (
-                                  <span className="size-2 rounded-full bg-tg-diff-del" />
-                                ) : finished ? (
-                                  <span className="size-2 rounded-full bg-tg-done" />
-                                ) : null}
-                              </span>
                               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                                {/* The title, and at its end how long it has worked, else its last activity;
-                                    the buttons take that place on hover. */}
+                                {/* The title, and at its end its state (StateMark) and how long it has
+                                    worked, else its last activity; the buttons take that place on hover. */}
                                 <span
                                   className={cn(
                                     "flex min-w-0 items-baseline gap-2",
@@ -896,18 +904,20 @@ export function SessionSidebar({
                                   </span>
                                   <span
                                     className={cn(
-                                      "shrink-0 text-xs tabular-nums text-muted-foreground",
+                                      "flex shrink-0 items-center gap-1.5 self-center text-xs tabular-nums text-muted-foreground",
                                       !disabled && "group-focus-within:hidden group-hover:hidden",
                                       menuFor === key && "hidden"
                                     )}
                                   >
+                                    {/* While only subsessions work, their line has the spinner. */}
+                                    <StateMark state={onSubsessions ? undefined : session.state} finished={finished} />
                                     {session.state === "running" && !onSubsessions ? (
                                       <>
                                         <span className="sr-only">Working </span>
                                         {elapsed}
                                       </>
                                     ) : (
-                                      timeAgo(session.updatedAt, now)
+                                      shortAge(session.updatedAt, now)
                                     )}
                                   </span>
                                 </span>
@@ -1010,11 +1020,13 @@ export function SessionSidebar({
                               expanded={expanded}
                               onToggle={() => setToggled({ ...toggled, [session.id]: !expanded })}
                               time={onSubsessions ? elapsed : null}
+                              indented={indented}
                             />
                           )}
                           {subsessions.length > 0 && expanded && (
                             <SubsessionList
                               sessions={subsessions}
+                              indented={indented}
                               connectors={connectors}
                               openId={openId}
                               disabled={disabled}
@@ -1038,7 +1050,7 @@ export function SessionSidebar({
                       <button
                         type="button"
                         onClick={() => setTurnAll(!turnAll)}
-                        className="w-full px-4 py-1.5 pl-10 text-left text-xs font-medium text-tg-accent-text outline-none hover:underline plain:text-muted-foreground plain:hover:text-foreground plain:hover:no-underline focus-visible:ring-2 focus-visible:ring-ring/50 islands:rounded-md islands:pl-8"
+                        className="w-full px-4 py-1.5 text-left text-xs font-medium text-tg-accent-text outline-none hover:underline plain:text-muted-foreground plain:hover:text-foreground plain:hover:no-underline focus-visible:ring-2 focus-visible:ring-ring/50 islands:rounded-md islands:px-3"
                       >
                         {turnAll ? "Show less" : `Show ${needsYou.length - TURN_COUNT} more`}
                       </button>

@@ -14,3 +14,8 @@ export function timeAgo(iso: string, now: number) {
   if (minutes < 7 * 24 * 60) return `${Math.floor(minutes / (24 * 60))} d ago`
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" })
 }
+
+/** timeAgo for the sessions list, where the title needs the room: "45m", "2h", "4d". */
+export function shortAge(iso: string, now: number) {
+  return timeAgo(iso, now).replace(/ (min|h|d) ago$/, (_, unit) => (unit === "min" ? "m" : unit))
+}

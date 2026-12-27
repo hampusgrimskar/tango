@@ -13,12 +13,7 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-**Black logo circles in dark mode** (user, 2026-12-27): the connector logos on the subsession status
-keep the white circle in light mode and get a black one in dark mode.
-
-- Done so far: implemented on `tango/056e2a`, checked in the dark themes and two light ones with the
-  fake agent.
-- Next step: the user reviews it; commit and PR when asked.
+Nothing.
 
 ## Next up
 
@@ -36,11 +31,11 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-27: Black connector logo circles in dark mode, white in light (user; PR #180). Checked in the browser with the fake agent in the dark themes and two light ones. Not checked: Electron.
 - 2026-12-27: Interactive replies in the app settings and plainer model and agent pickers (user; PR #179; Decisions: "Model and agent pickers"). Checked in the browser with the fake agent. Not checked: Electron, real agents, other themes than Light and Dark for the pickers.
 - 2026-12-27: Bookmarks have a tab on the prompt box, and the subsessions tab shows one state mark (user; PR #178; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent. Not checked: Electron.
 - 2026-12-27: Status items on the prompt box and a flat side panel, no status bar (user; PR #177; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent. Not checked: Electron, Safari, Firefox, touch, scrollbar drag.
 - 2026-12-27: Sessions list rows have more room for titles (user; PR #176). State marks stand before the time, and only the flat themes keep the teal bar on the open row. Checked in the browser with the fake agent in Rounded Light and Light. Not checked: dark themes, Electron.
-- 2026-12-26: A page reload stops nothing (user; PR #175). The server keeps a disconnected tab's working sessions for 30 s for the same tab (`Detached` in `agent-socket.ts`). Checked in the browser with the fake agent. Not checked: real agents, Electron.
 
 ## Decisions
 

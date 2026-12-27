@@ -59,7 +59,7 @@ export function PromptTab({
         "relative -mb-3 h-11.25 ease-out [interpolate-size:allow-keywords] transition-[width,translate] [transition-duration:300ms,180ms] motion-reduce:transition-none",
         // Open, it takes its width in the row, so the tab beside it moves over and stays in reach.
         // With too little room, the list is what gets narrower.
-        expanded ? "w-80 min-w-40 shrink" : "w-max shrink-0",
+        expanded ? "w-80 min-w-48 shrink" : "w-max shrink-0",
         hidden && "translate-y-full"
       )}
       onFocus={(event) => setKeyboard(event.target.matches(":focus-visible"))}
@@ -76,6 +76,8 @@ export function PromptTab({
       {/* The tab itself lies over the row, to grow upwards; this gives the row its width. */}
       <div aria-hidden className={cn(header, "invisible h-0 overflow-hidden border-x text-xs")}>
         {summary}
+        {/* The button's spacer: its gap counts too, else the summary is cut off. */}
+        <span className="flex-1" />
         {chevron}
       </div>
       <div

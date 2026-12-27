@@ -1,7 +1,4 @@
-import { CheckIcon, XIcon } from "lucide-react"
-
 import { AgentIcon } from "@/components/agent-icon"
-import { Spinner } from "@/components/ui/spinner"
 import type { SavedSession } from "@/lib/agent"
 
 /** The connectors of `sessions`, each once, ordered by when it last started one (the latest last). */
@@ -36,28 +33,6 @@ function useWords(sessions: SavedSession[]) {
   const text =
     state === "waiting" ? summary(waiting, state) : state === "working" ? summary(working, state) : state === "failed" ? summary(failed, state) : `${sessions.length} done`
   return { state, text } as const
-}
-
-/** The logos of the agents of `sessions` and one mark for what they do (the tab on the prompt box). */
-export function SubsessionIcons({ sessions }: { sessions: SavedSession[] }) {
-  const { state, text } = useWords(sessions)
-  return (
-    <>
-      <Logos sessions={sessions} />
-      <span className="flex size-3.5 shrink-0 items-center justify-center" title={`Subsessions: ${text}`}>
-        {state === "waiting" ? (
-          <span className="size-2 rounded-full bg-tg-attention" />
-        ) : state === "working" ? (
-          <Spinner className="size-3 text-tg-accent motion-reduce:animate-none" aria-hidden />
-        ) : state === "failed" ? (
-          <XIcon className="size-3.5 text-tg-diff-del" aria-hidden />
-        ) : (
-          <CheckIcon className="size-3.5" aria-hidden />
-        )}
-        <span className="sr-only">Subsessions: {text}</span>
-      </span>
-    </>
-  )
 }
 
 /** The logos of the agents of `sessions` and what they do: "1 of 2 working". */

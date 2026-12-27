@@ -56,9 +56,6 @@ interface PromptInputProps {
   onCompact?: () => void
   /** The plan's limits, under the cogwheel (the warning is in the row above the box). */
   quota: QuotaPool[]
-  /** Interactive replies: buttons, fields, the title (an app setting, under the cogwheel). */
-  choices: boolean
-  onChoicesChange: (enabled: boolean) => void
   /** Whether the Settings2 dialog is open: its button opens it. */
   settingsOpen: boolean
   onSettingsOpenChange: (open: boolean) => void
@@ -91,8 +88,6 @@ export function PromptInput({
   usage,
   onCompact,
   quota,
-  choices,
-  onChoicesChange,
   settingsOpen,
   onSettingsOpenChange,
   queue,
@@ -401,8 +396,6 @@ export function PromptInput({
             usage={usage}
             onCompact={onCompact}
             quota={quota}
-            choices={choices}
-            onChoicesChange={onChoicesChange}
             open={settingsOpen}
             onOpenChange={onSettingsOpenChange}
           />

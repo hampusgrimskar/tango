@@ -873,6 +873,8 @@ export function App() {
                   onTabChange={setAppSettingsTab}
                   connectors={agent.connectors}
                   notifications={notifications}
+                  choices={agent.choices}
+                  onChoicesChange={agent.setChoices}
                   autoApprove={agent.autoApprove}
                   onAutoApproveChange={agent.setAutoApprove}
                   models={agent.models}
@@ -1108,8 +1110,6 @@ export function App() {
                   commands={agent.commands}
                   usage={contextUsage}
                   quota={agent.quota}
-                  choices={agent.choices}
-                  onChoicesChange={agent.setChoices}
                   settingsOpen={settingsOpen}
                   onSettingsOpenChange={setSettingsOpen}
                   onCompact={canCompact ? () => agent.send("/compact") : undefined}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { ChevronDownIcon, StarIcon } from "lucide-react"
+import { StarIcon } from "lucide-react"
 
 import {
   DropdownMenu,
@@ -32,9 +32,9 @@ interface ModelSelectProps {
 }
 
 // A ghost button, like the prompt bar's icon buttons (Button variant "ghost", size "sm"): no border;
-// a background on hover and while the menu is open.
+// a background on hover and while the menu is open. No chevron: the brighter model name marks it.
 const TRIGGER =
-  "flex h-7 w-fit max-w-72 items-center gap-1.5 rounded-[min(var(--radius-md),12px)] bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-disabled:opacity-50 dark:hover:bg-muted/50 [&_svg]:pointer-events-none [&_svg]:shrink-0"
+  "flex h-7 w-fit max-w-72 items-center gap-1.5 rounded-[min(var(--radius-md),12px)] bg-transparent px-2.5 py-2 text-sm whitespace-nowrap transition-colors outline-none select-none hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-disabled:opacity-50 dark:hover:bg-muted/50 [&_svg]:pointer-events-none [&_svg]:shrink-0"
 
 const nameOf = (option: ConfigOption | null) =>
   option?.choices.find((c) => c.id === option.currentId)?.name ?? null
@@ -48,7 +48,7 @@ const STAR_ROW = "pr-12 [&>[data-slot=dropdown-menu-radio-item-indicator]]:right
 const STAR = "absolute right-2.5 size-3 fill-tg-star text-tg-star"
 
 /**
- * The model and effort picker of the prompt bar, one button ("claude-sonnet-5.5 | High") with both
+ * The model and effort picker of the prompt bar, one button (the model name, then the effort in grey) with both
  * lists in its menu. The models starred in the settings come first, marked with a star, with the
  * current one; "Show more models…" lists the others too. Without stars all models are listed.
  * Picking a model keeps the menu open (the effort levels may change with it), picking an effort
@@ -121,14 +121,11 @@ export function ModelSelect({
       >
         {/* Which agent the conversation uses: its logo, before its model. */}
         {connectorId && <AgentIcon connectorId={connectorId} className="size-3.5 shrink-0" />}
-        <span className="min-w-0 truncate">{nameOf(model) ?? (model ? "Default" : effortName)}</span>
-        {model && effortName && (
-          <>
-            <span aria-hidden className="h-3.5 w-px shrink-0 bg-border" />
-            <span className="shrink-0 text-muted-foreground">{effortName}</span>
-          </>
-        )}
-        <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground" />
+        {/* The first name is bright, also an effort on its own; the prompt bar's text is grey. */}
+        <span className="min-w-0 truncate text-foreground">
+          {nameOf(model) ?? (model ? "Default" : effortName)}
+        </span>
+        {model && effortName && <span className="shrink-0 text-muted-foreground">{effortName}</span>}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" side="top" className="max-h-96 w-auto min-w-56 max-w-80">
         {model && (

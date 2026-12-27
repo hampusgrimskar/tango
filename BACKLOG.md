@@ -31,16 +31,17 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-27: Interactive replies in the app settings and plainer model and agent pickers (user; PR #179; Decisions: "Model and agent pickers"). Checked in the browser with the fake agent. Not checked: Electron, real agents, other themes than Light and Dark for the pickers.
 - 2026-12-27: Bookmarks have a tab on the prompt box, and the subsessions tab shows one state mark (user; PR #178; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent. Not checked: Electron.
 - 2026-12-27: Status items on the prompt box and a flat side panel, no status bar (user; PR #177; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent. Not checked: Electron, Safari, Firefox, touch, scrollbar drag.
 - 2026-12-27: Sessions list rows have more room for titles (user; PR #176). State marks stand before the time, and only the flat themes keep the teal bar on the open row. Checked in the browser with the fake agent in Rounded Light and Light. Not checked: dark themes, Electron.
 - 2026-12-26: A page reload stops nothing (user; PR #175). The server keeps a disconnected tab's working sessions for 30 s for the same tab (`Detached` in `agent-socket.ts`). Checked in the browser with the fake agent. Not checked: real agents, Electron.
-- 2026-12-26: Subsessions: any connector's agent can start a session of any connector (user; PR #174; Decisions: "Subsessions run over Tango's own HTTP route"). Checked in the browser with the fake agent, and with real Claude Code and Kiro CLI. Not checked: OpenCode, Electron, Windows, dark mode.
 
 ## Decisions
 
 Record decisions here so they are not re-discussed. Include the reason.
 
+- **Model and agent pickers** (user, 2026-12-27): no chevron or separator; the name is bright and the effort grey. They keep the hover backdrop: text lighting up would show nothing on a name that is already bright, and the row's other buttons have one.
 - **Subsessions run over Tango's own HTTP route and `tango` command** (user, 2026-12-26): no MCP
   server and no installed skill. A prompt carries only a short note with the names of the user's
   rule tasks; the rest is in a file the agent reads when needed, to keep the prompt small. A
@@ -247,7 +248,7 @@ Record decisions here so they are not re-discussed. Include the reason.
 - **A run of tool calls folds when text follows it** (user, 2026-12-17), not when the whole reply ends: the calls show while they run, the reply then reads cleanly. A failed call no longer opens its group by itself; the folded line says "N failed" in red.
 - **Workspace and account state are around the prompt box and in the sessions panel** (user, 2026-12-27): no status bar (there was a full-width one from 2026-12-17). The session's items are on a tab on the prompt box, so they are hidden while a viewer takes the chat's place; the plan limit is in the sessions panel.
 - `/api/image` answers 204 (not 404) when a named image does not exist: replies often name images that are not there, and each 404 would be a console error that agents take for a bug.
-- **Choices as buttons through a note in every prompt, not a skill or an MCP tool** (user agreed, 2026-12-13): a skill would also apply in the terminal; Kiro keeps MCP tools behind tool search and agent configs with a `tools` list filter them out. The note is sent with every prompt so it stays in view in long sessions and after compaction; it is listed (and can be turned off) in the settings dialog.
+- **Choices as buttons through a note in every prompt, not a skill or an MCP tool** (user agreed, 2026-12-13): a skill would also apply in the terminal; Kiro keeps MCP tools behind tool search and agent configs with a `tools` list filter them out. The note is sent with every prompt so it stays in view in long sessions and after compaction; it can be turned off in the app settings (General).
 - **Conversation overview in an Outline tab, not a rail beside the chat** (user, 2026-12-13): the rail made the chat look busy; the panel has room for the prompt text and the reply's first sentence. Alt+↑/↓ and the pinned prompt stay.
 - **Command cards show the agent's description, the command when opened** (user, 2026-12-13): an obscure command line says little at a glance; "description with the command dim below" was the other option, "description, then command on one line" was rejected.
 - **Discard asks with a second press on the same spot** ("Discard?" / "Delete?"), like Drop in the Stash tab, not a dialog.

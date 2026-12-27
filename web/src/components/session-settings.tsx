@@ -31,16 +31,13 @@ interface SessionSettingsProps {
   onCompact?: () => void
   /** The plan's limits, below the context window. */
   quota: QuotaPool[]
-  /** Interactive replies (buttons, fields, the title): an app setting for all conversations, at the bottom. */
-  choices: boolean
-  onChoicesChange: (enabled: boolean) => void
-  /** Whether the dialog is open, when the prompt bar opens it too (the context ring); else its own. */
+  /** Whether the dialog is open, when the caller keeps that; else its own. */
   open?: boolean
   onOpenChange?: (open: boolean) => void
 }
 
 /**
- * Cogwheel button for the prompt bar that opens the agent's other settings (Mode, Fast mode,
+ * Sliders button for the prompt bar that opens the agent's other settings (Mode, Fast mode,
  * Agent, ...). A change applies at once to the current conversation.
  */
 export function SessionSettings({
@@ -51,8 +48,6 @@ export function SessionSettings({
   usage,
   onCompact,
   quota,
-  choices,
-  onChoicesChange,
   open: openProp,
   onOpenChange,
 }: SessionSettingsProps) {
@@ -62,6 +57,8 @@ export function SessionSettings({
     setOwnOpen(next)
     onOpenChange?.(next)
   }
+  if (options.length === 0) return null
+
   const hasQuota = quota.some((pool) => pool.meters.length > 0)
 
   // The tooltip tells the current values without opening the dialog.
@@ -129,29 +126,6 @@ export function SessionSettings({
                 />
               </div>
             ))}
-          </div>
-          <hr className="border-border" />
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              <div className="font-medium">Interactive replies</div>
-              <div className="text-muted-foreground text-xs">
-                Tango tells the agent, with every message, how to ask you to choose between
-                options or type a value, offer quick replies and name the conversation, so they
-                show as buttons and fields. For all conversations.
-              </div>
-            </div>
-            <ChoiceSelect
-              label="Interactive replies"
-              choices={[
-                { id: "on", name: "On" },
-                { id: "off", name: "Off" },
-              ]}
-              value={choices ? "on" : "off"}
-              placeholder="On"
-              readOnly={false}
-              onChange={(value) => onChoicesChange(value === "on")}
-              className="w-44 max-w-none shrink-0 justify-between"
-            />
           </div>
         </DialogContent>
       </Dialog>

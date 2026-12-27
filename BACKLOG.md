@@ -3,7 +3,7 @@
 The single source of truth for where this project stands. Read it at the start of every
 session and update it before you finish (see "Start here: BACKLOG.md" in AGENTS.md).
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 ## Project goal
 
@@ -13,12 +13,7 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-**Sessions list rows** (user, 2026-12-27): state marks right of the title, short times, `tango/` left out
-of branch names (icon kept), no teal bar in the Rounded themes, flat themes keep full-width rows.
-
-- Done so far: built; checked in the browser with the fake agent (Rounded Light and Light). Not
-  checked: dark themes, Electron. Not committed.
-- Next step: the user looks at it, then commit and open a PR.
+Nothing.
 
 ## Next up
 
@@ -36,11 +31,11 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-27: Sessions list rows have more room for titles (user; PR #176). State marks stand before the time, and only the flat themes keep the teal bar on the open row. Checked in the browser with the fake agent in Rounded Light and Light. Not checked: dark themes, Electron.
 - 2026-12-26: A page reload stops nothing (user; PR #175). The server keeps a disconnected tab's working sessions for 30 s for the same tab (`Detached` in `agent-socket.ts`). Checked in the browser with the fake agent. Not checked: real agents, Electron.
 - 2026-12-26: Subsessions: any connector's agent can start a session of any connector (user; PR #174; Decisions: "Subsessions run over Tango's own HTTP route"). Checked in the browser with the fake agent, and with real Claude Code and Kiro CLI. Not checked: OpenCode, Electron, Windows, dark mode.
 - 2026-12-25: Repository list in the Git view and a styling pass on the Git panel (user; PR #173). The picked row has brighter text only, no chevron; every row's branch switches without picking it; a repository with changes is picked first. Checked in the browser with the fake agent. Not checked: Electron, other themes, Windows and Linux.
 - 2026-12-25: Side panel toggle and a status bar that shows state (user; PR #172; Decisions: "One toggle for the side panel"). Checked in the browser with the fake agent. Not checked: Electron, Windows and Linux, several repositories.
-- 2026-12-25: Project as a breadcrumb above the chat (user; PR #171; Decisions: "The project's name stands before the session's title"). A click opens the project in the sessions list (`reveal` in `session-sidebar.tsx`). Checked in the browser with the fake agent. Not checked: Electron, dark mode, scrolling down a long list.
 
 ## Decisions
 
@@ -85,8 +80,8 @@ Record decisions here so they are not re-discussed. Include the reason.
   accent fills one button per view and shows only in the places the guide lists. Amber marks
   waiting (pulsing dot in the logo's place, hand, amber words, approval borders, title and dock
   badge), the Outline's turn markers, the second commit graph lane and the favourite stars
-  (`--tg-star`). In the sidebar a session's state takes its logo's place (plain spinner, pulsing
-  amber dot, "done" dot, red "failed" dot); idle shows nothing there. The agent's logo is not in
+  (`--tg-star`). In the sidebar a session's state stands before its time (plain spinner, amber
+  dot, "done" dot, red "failed" dot; user, 2026-12-27); idle shows nothing there. The agent's logo is not in
   the rows (user, 2026-12-20: "Picker only"); it sits before the model name in the composer's
   model picker, and the rows name the agent in their tooltip. The reply preview is gone from the
   rows. A token that fails 4.5:1 for body text or button labels is changed in the token file, not

@@ -6,6 +6,9 @@ import { Input } from "@/components/ui/input"
 import { useSearching, useSettingMatch } from "@/lib/settings-search"
 import { cn } from "@/lib/utils"
 
+/** A text field or picker on a settings page has no outline. */
+export const FILLED_FIELD = "border-transparent bg-muted dark:bg-muted"
+
 /** An i that explains a setting on hover, click or tap. For what the name does not say. */
 export function Info({ about, children }: { about: string; children: ReactNode }) {
   return (
@@ -50,7 +53,7 @@ export function SettingsPage({ title, info, children }: { title: string; info?: 
   )
 }
 
-/** A box of settings, one per line, with an optional heading. */
+/** A list of settings, one per line with a line between, with an optional heading. */
 export function SettingsGroup({ title, info, children }: { title?: string; info?: string; children: ReactNode }) {
   const searching = useSearching()
   return (
@@ -61,7 +64,7 @@ export function SettingsGroup({ title, info, children }: { title?: string; info?
           {info && <Info about={title}>{info}</Info>}
         </div>
       )}
-      <div className="divide-y rounded-lg border">{children}</div>
+      <div className="divide-y">{children}</div>
     </div>
   )
 }
@@ -85,7 +88,7 @@ export function SettingRow({
   const matches = useSettingMatch()
   if (!matches(`${name} ${keywords}`, info)) return null
   return (
-    <div data-setting className="flex min-h-11 items-center gap-3 px-3 py-1.5">
+    <div data-setting className="flex min-h-11 items-center gap-3 py-1.5">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1">
           <span className="truncate" title={name}>
@@ -115,7 +118,7 @@ export function ListBar({
   if (useSearching()) return null
   return (
     <div className="mb-3 flex items-center gap-2">
-      <Input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
+      <Input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} className={FILLED_FIELD} />
       {children}
     </div>
   )

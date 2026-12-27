@@ -31,16 +31,17 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-27: Minimal settings pages and subsession rules as a table (user; PR #182; Decisions: "Look of the settings"). Checked in the browser with the fake agent, mostly in Dark. Not checked: Electron, other themes since the outlines went, real model names.
 - 2026-12-27: The subsessions tab shows the count and the spinner (user; PR #181; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent in Dark and Light. Not checked: Electron.
 - 2026-12-27: Black connector logo circles in dark mode, white in light (user; PR #180). Checked in the browser with the fake agent in the dark themes and two light ones. Not checked: Electron.
 - 2026-12-27: Interactive replies in the app settings and plainer model and agent pickers (user; PR #179; Decisions: "Model and agent pickers"). Checked in the browser with the fake agent. Not checked: Electron, real agents, other themes than Light and Dark for the pickers.
 - 2026-12-27: Bookmarks have a tab on the prompt box, and the subsessions tab shows one state mark (user; PR #178; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent. Not checked: Electron.
-- 2026-12-27: Status items on the prompt box and a flat side panel, no status bar (user; PR #177; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent. Not checked: Electron, Safari, Firefox, touch, scrollbar drag.
 
 ## Decisions
 
 Record decisions here so they are not re-discussed. Include the reason.
 
+- **Look of the settings** (user, 2026-12-27): no outlined boxes; thin lines between rows. A subsession rule is one row, without its own on/off switch and without an "Everything else" row, which would be untrue: without a rule the agent decides. The whole app has `antialiased` (thinner text on macOS); font weights stay.
 - **Model and agent pickers** (user, 2026-12-27): no chevron or separator; the name is bright and the effort grey. They keep the hover backdrop: text lighting up would show nothing on a name that is already bright, and the row's other buttons have one.
 - **Subsessions run over Tango's own HTTP route and `tango` command** (user, 2026-12-26): no MCP
   server and no installed skill. A prompt carries only a short note with the names of the user's

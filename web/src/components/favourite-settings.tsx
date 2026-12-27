@@ -80,7 +80,7 @@ export function FavouriteSettings({ kind, connectors, lists, listRefresh, onRefr
   const shown = list?.choices.some((c) => includes(c, filter))
   return (
     <SettingsPage title={text.title} info={text.info}>
-      <div role="group" aria-label="Connector" className="mb-3 flex w-fit max-w-full flex-wrap gap-0.5 rounded-lg border p-0.5">
+      <div role="group" aria-label="Connector" className="mb-3 flex w-fit max-w-full flex-wrap gap-0.5">
         {connectors.map((c) => (
           <button
             key={c.id}
@@ -106,7 +106,7 @@ export function FavouriteSettings({ kind, connectors, lists, listRefresh, onRefr
         placeholder={list ? `Filter ${list.choices.length} ${text.noun}` : `Filter ${text.noun}`}
       >
         <Button
-          variant="outline"
+          variant="secondary"
           disabled={working}
           onClick={() => onRefresh(connector.id)}
           title={`${updated ? `Updated ${updated}. ` : ""}Starts ${connector.name} briefly to ask for its models and agents.`}
@@ -173,7 +173,7 @@ function FavouriteList({
           aria-pressed={on}
           onClick={() => toggle(connectorId, item.id)}
           title={item.description}
-          className="flex min-h-9 w-full items-center gap-2.5 px-3 text-left outline-none first:rounded-t-lg last:rounded-b-lg hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          className="flex min-h-9 w-full items-center gap-2.5 rounded-md px-2 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
         >
           <StarIcon
             aria-hidden

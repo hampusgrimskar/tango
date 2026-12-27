@@ -16,7 +16,7 @@ import { ChoiceSelect } from "@/components/choice-select"
 import { FavouriteSettings } from "@/components/favourite-settings"
 import { useFolderPicker } from "@/components/folder-picker"
 import { KeybindSettings } from "@/components/keybind-settings"
-import { SettingRow, SettingsGroup, SettingsPage } from "@/components/settings-parts"
+import { FILLED_FIELD, SettingRow, SettingsGroup, SettingsPage } from "@/components/settings-parts"
 import { SkillSettings } from "@/components/skill-settings"
 import { SubsessionSettings } from "@/components/subsession-settings"
 import { useTheme, type Theme } from "@/components/theme-provider"
@@ -187,7 +187,7 @@ export function AppSettings(props: AppSettingsProps) {
               }}
               placeholder="Search settings"
               aria-label="Search settings"
-              className="max-sm:w-[calc(100%-2rem)]"
+              className={cn(FILLED_FIELD, "max-sm:w-[calc(100%-2rem)]")}
             />
             <nav aria-label="Settings" className="flex min-h-0 gap-1 overflow-auto sm:flex-1 sm:flex-col sm:gap-3">
               {GROUPS.map((group) => (
@@ -267,7 +267,7 @@ function AppearanceSettings() {
             placeholder="System"
             readOnly={false}
             onChange={(value) => setTheme(value as Theme)}
-            className="w-44 max-w-none shrink-0 justify-between"
+            className={cn(FILLED_FIELD, "w-44 max-w-none shrink-0 justify-between")}
           />
         </SettingRow>
         <SettingRow name="Code font size" info="In diffs and in the code blocks of replies. The default is 12 px.">
@@ -278,7 +278,7 @@ function AppearanceSettings() {
             placeholder="12 px"
             readOnly={false}
             onChange={(value) => setSetting("codeSize", Number(value))}
-            className="w-44 max-w-none shrink-0 justify-between"
+            className={cn(FILLED_FIELD, "w-44 max-w-none shrink-0 justify-between")}
           />
         </SettingRow>
       </SettingsGroup>
@@ -345,7 +345,7 @@ function GeneralSettings({
             </Button>
           )}
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             // The folder may not exist yet (it is made with the first project): start at home then.
             onClick={() => folders.pick("~", (path) => setSetting("projectsFolder", path))}

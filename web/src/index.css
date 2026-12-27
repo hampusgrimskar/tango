@@ -774,7 +774,8 @@ html[class*="theme-tango-"] body { background: transparent; }
     @apply bg-background text-foreground;
     }
   html {
-    @apply font-sans;
+    /* antialiased: macOS otherwise thickens text, most of all light text on dark. */
+    @apply font-sans antialiased;
     }
   /* Native scrollbars and form controls follow the theme (otherwise dark mode gets white
      scrollbar tracks), and scrollbars are thin with a theme-colored thumb. */

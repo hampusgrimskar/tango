@@ -64,7 +64,7 @@ export function SkillSettings({
     >
       <ListBar value={filter} onChange={setFilter} placeholder={list ? `Filter ${list.skills.length} skills` : "Filter skills"}>
         <Button
-          variant="outline"
+          variant="secondary"
           title="Add a folder with a SKILL.md"
           onClick={() => folders.pick("~", (path) => onRequest({ type: "import_skill", path }))}
         >
@@ -88,7 +88,7 @@ export function SkillSettings({
             const owner = connectors.find((c) => skill.connectors[c.id]?.state === "own")
             const confirming = asking?.name === skill.name ? asking.type : null
             return (
-              <div key={skill.name} data-setting className="flex flex-col gap-1.5 px-3 py-1.5">
+              <div key={skill.name} data-setting className="flex flex-col gap-1.5 py-1.5">
                 <div className="flex min-h-8 items-center gap-3">
                   <div className="flex min-w-0 flex-1 items-center gap-1">
                     <span className="truncate" title={skill.file}>
@@ -177,7 +177,7 @@ export function SkillSettings({
                       Cancel
                     </Button>
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="xs"
                       onClick={() => {
                         if (confirming === "delete_skill") onRequest({ type: "delete_skill", name: skill.name })

@@ -114,7 +114,7 @@ export function KeybindSettings() {
                   <RotateCcwIcon />
                 </Button>
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   aria-label={`${action.name} key: ${binding ? formatBinding(binding) : "none"}. Click to change.`}
                   aria-pressed={isRecording}

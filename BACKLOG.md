@@ -13,7 +13,11 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-Nothing.
+**Count on the subsessions tab** (user, 2026-12-27): the tab shows the count as on the session rows
+instead of a lone checkmark, and keeps the spinner.
+
+- Done so far: implemented on `tango/056e2a`; checked in Dark and Light with the fake agent.
+- Next step: the user reviews it; commit and PR when asked.
 
 ## Next up
 
@@ -111,7 +115,7 @@ Record decisions here so they are not re-discussed. Include the reason.
 - **Git panel tabs are icons** (user, 2026-12-15, after seeing them in a narrow panel): commit, clock and box icons with the count beside them and the name in a tooltip.
 - **The Git panel is for repos only** (user, 2026-12-15): Commit / History / Stash per repo. Files
   outside git had a Files panel until 2026-12-23 (see "Bookmarks replace the Files tab").
-- **What shows around the prompt box** (user, 2026-12-27): at the left end, a tab for subsessions (the agents' logos and one mark: spinner, check, "x", or an amber dot while one waits; no count or duration) and one for bookmarks (icon and count, amber while some are unseen), each rolling up into its list; the side panel has no Bookmarks view. At the right end, a tab with "+x −y" (only when there are changes, without the number of repos). The context ring is in the box, beside the settings. The plan limit with the connector's icon is beside the settings in the sessions panel, because it is the account's (while that panel is closed, on the tab only when the limit is nearly used up). No subagents or project item: the side panel has both views. No branch icon or name: the branch picker is in the Git view's header. Not shown: the mode, "No changes", "worktree" or "checkout" in words. The tabs fold down behind the box when the user scrolls more than 80 px up, and come back within 24 px of the end or while the prompt box is hovered or gets the focus (user's spec, 2026-12-27). A tab stays while it needs the user (unseen bookmarks, a waiting subsession), its list is open or it has the keyboard focus.
+- **What shows around the prompt box** (user, 2026-12-27): at the left end, a tab for subsessions (the agents' logos and the count as on the session rows, such as "2 done", with a spinner while one works; no duration) and one for bookmarks (icon and count, amber while some are unseen), each rolling up into its list; the side panel has no Bookmarks view. At the right end, a tab with "+x −y" (only when there are changes, without the number of repos). The context ring is in the box, beside the settings. The plan limit with the connector's icon is beside the settings in the sessions panel, because it is the account's (while that panel is closed, on the tab only when the limit is nearly used up). No subagents or project item: the side panel has both views. No branch icon or name: the branch picker is in the Git view's header. Not shown: the mode, "No changes", "worktree" or "checkout" in words. The tabs fold down behind the box when the user scrolls more than 80 px up, and come back within 24 px of the end or while the prompt box is hovered or gets the focus (user's spec, 2026-12-27). A tab stays while it needs the user (unseen bookmarks, a waiting subsession), its list is open or it has the keyboard focus.
 
 - **Prompt notes are Markdown files in `server/prompts/`** (user, 2026-12-16): `behaviour.md` (writing rules, shell descriptions, mermaid / html blocks) and `bookmarks-note.md` go with every prompt except slash commands, `interactive-replies.md` only while Interactive replies is on.
 - **Third-party credit lives in the source comment only** (2026-12-14, user): the pstack writing rules carry their credit and full MIT text in the leading comment of `server/prompts/behaviour.md`; no `THIRD_PARTY_NOTICES.md`. MIT only needs the notice with the copied text, and tsc keeps the comment in `server/dist`, so the packaged app has it too.

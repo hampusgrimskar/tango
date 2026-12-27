@@ -3,7 +3,7 @@ import { useState } from "react"
 
 import { AgentIcon } from "@/components/agent-icon"
 import { PromptTab } from "@/components/prompt-tab"
-import { SubsessionIcons } from "@/components/subsession-summary"
+import { SubsessionSummary } from "@/components/subsession-summary"
 import { Spinner } from "@/components/ui/spinner"
 import type { SavedSession } from "@/lib/agent"
 import type { TabFold } from "@/lib/fold-tabs"
@@ -45,7 +45,15 @@ export function SubsessionTab({
       keep={children.some((s) => s.state === "waiting")}
       expanded={expanded}
       onExpandedChange={setExpanded}
-      summary={<SubsessionIcons sessions={children} />}
+      summary={
+        <>
+          <SubsessionSummary sessions={children} />
+          {/* Right of the words, as in the sessions list; also while another one waits or has failed. */}
+          {children.some((s) => s.state === "running") && (
+            <Spinner className="size-3 shrink-0 text-tg-accent motion-reduce:animate-none" aria-hidden />
+          )}
+        </>
+      }
     >
       <ul aria-label="Other sessions" className="max-h-60 overflow-y-auto border-t p-1">
         {main.id !== openId && (

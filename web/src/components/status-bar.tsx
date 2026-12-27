@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react"
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
-import { BookmarkIcon } from "lucide-react"
 
 import { AgentIcon } from "@/components/agent-icon"
 import { tokens } from "@/components/plan-panel"
@@ -18,13 +17,13 @@ export const STATUS_ITEM =
 const CONTEXT_NEAR = 70
 
 /**
- * The session's items (bookmarks, changes), in a tab that sticks up from behind the prompt box, at its
+ * The session's changes (and a plan limit that is nearly used up), in a tab that sticks up from behind the prompt box, at its
  * right end. Not shown while it has none. It folds down behind the box while the user reads further up
- * (`fold`), unless it has something that needs them (`keep`) or the keyboard focus.
+ * (`fold`), unless it has the keyboard focus.
  */
-export function StatusTab({ fold, keep, children }: { fold: TabFold; keep: boolean; children: ReactNode }) {
+export function StatusTab({ fold, children }: { fold: TabFold; children: ReactNode }) {
   const [keyboard, setKeyboard] = useState(false)
-  const folded = useFolded(fold) && !keep && !keyboard
+  const folded = useFolded(fold) && !keyboard
   return (
     // Not positioned: the subsessions' list rolls up over it, and the prompt box covers its bottom edge.
     <div
@@ -43,32 +42,6 @@ export function StatusTab({ fold, keep, children }: { fold: TabFold; keep: boole
     >
       {children}
     </div>
-  )
-}
-
-/**
- * The number of bookmarks in a badge on their icon, amber while the agent has added some the user has
- * not seen; a click opens or closes the Bookmarks view.
- */
-export function BookmarksStatus({ count, unseen, open, onToggle }: { count: number; unseen: number; open: boolean; onToggle: () => void }) {
-  if (count === 0) return null
-  const label = `${count} bookmark${count === 1 ? "" : "s"}${unseen > 0 ? `, ${unseen} new` : ""}`
-  return (
-    <button type="button" title={label} aria-label={`${label}. Show them`} aria-expanded={open} onClick={onToggle} className={cn(STATUS_ITEM, "shrink-0")}>
-      {/* Room at the right for the badge. */}
-      <span className="relative mr-1.5">
-        <BookmarkIcon className="size-3.5" aria-hidden />
-        <span
-          aria-hidden
-          className={cn(
-            "absolute -top-1.5 left-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 text-[10px] leading-none font-medium",
-            unseen > 0 ? "bg-tg-attention text-black" : "bg-foreground/10 text-foreground"
-          )}
-        >
-          {count}
-        </span>
-      </span>
-    </button>
   )
 }
 

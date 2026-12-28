@@ -17,6 +17,8 @@ import type { ChoiceList, ConfigOption, ConnectorInfo } from "@/lib/agent"
 import { useFavouriteModels } from "@/lib/favourite-models"
 
 interface ModelSelectProps {
+  /** The profile whose stars show; without one the first profile. */
+  profileId?: string
   connectorId: string | null
   /** The session's model option and its effort option; either may be missing. */
   model: ConfigOption | null
@@ -63,8 +65,9 @@ export function ModelSelect({
   connectors,
   models,
   onSwitch,
+  profileId,
 }: ModelSelectProps) {
-  const { favourites } = useFavouriteModels()
+  const { favourites } = useFavouriteModels(profileId)
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
   const starred = (connectorId && favourites[connectorId]) || []

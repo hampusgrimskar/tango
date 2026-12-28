@@ -15,10 +15,6 @@ export type StoredKeybinds = Record<string, string>
 export interface AppSettings {
   theme?: "system" | "light" | "dark" | "rounded-dark" | "rounded-light" | "darcula" | "rounded-darcula" | ExtraThemeId
   notifications?: "on" | "off"
-  /** Starred models by connector id. */
-  favouriteModels?: Record<string, string[]>
-  /** Starred agent configs by connector id. */
-  favouriteAgents?: Record<string, string[]>
   interactiveReplies?: boolean
   /** The agent chosen last, for the next conversation. */
   lastConnector?: string
@@ -55,16 +51,6 @@ const CACHE: { [K in Key]-?: { storageKey: string; read: (text: string) => AppSe
     storageKey: "tango:notifications",
     read: (text) => (text === "on" || text === "off" ? text : undefined),
     write: (value) => value,
-  },
-  favouriteModels: {
-    storageKey: "tango.favourite-models",
-    read: (text) => readFavourites(parseJson(text)),
-    write: (value) => JSON.stringify(value),
-  },
-  favouriteAgents: {
-    storageKey: "tango.favourite-agents",
-    read: (text) => readFavourites(parseJson(text)),
-    write: (value) => JSON.stringify(value),
   },
   interactiveReplies: {
     storageKey: "tango.choices",
@@ -106,16 +92,6 @@ function parseJson(text: string): unknown {
   }
 }
 
-function readFavourites(value: unknown): Record<string, string[]> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
-  const result: Record<string, string[]> = {}
-  for (const [id, models] of Object.entries(value)) {
-    const ids = Array.isArray(models) ? models.filter((m): m is string => typeof m === "string") : []
-    if (ids.length > 0) result[id] = ids
-  }
-  return result
-}
-
 function readStrings(value: unknown): Record<string, string> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
   return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
@@ -124,7 +100,6 @@ function readStrings(value: unknown): Record<string, string> | undefined {
 /** One setting from text in its cache form, or from the server's JSON value. */
 function readValue<K extends Key>(key: K, value: unknown): AppSettings[K] {
   if (value === undefined || value === null) return undefined
-  if (key === "favouriteModels" || key === "favouriteAgents") return readFavourites(value) as AppSettings[K]
   if (key === "keybinds") return readStrings(value) as AppSettings[K]
   if (key === "interactiveReplies") return (typeof value === "boolean" ? value : undefined) as AppSettings[K]
   if (key === "codeSize") return (typeof value === "number" ? CACHE.codeSize.read(String(value)) : undefined) as AppSettings[K]

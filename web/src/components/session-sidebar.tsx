@@ -31,11 +31,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { ProjectBadge } from "@/components/project-badge"
 import { Input } from "@/components/ui/input"
 import { ScrollThumb } from "@/components/scroll-thumb"
 import { Spinner } from "@/components/ui/spinner"
 import { SubsessionSummary } from "@/components/subsession-summary"
 import type { ConnectorInfo, Project, SavedSession } from "@/lib/agent"
+import { useProfiles } from "@/lib/profiles"
 import { subsessionsOf } from "@/lib/subsessions"
 import { formatDuration } from "@/lib/tool-groups"
 import { useClock } from "@/lib/use-now"
@@ -55,6 +57,8 @@ interface SessionSidebarProps {
   disabled: boolean
   onNew: () => void
   onOpen: (connectorId: string, sessionId: string) => void
+  /** "Edit profiles..." in a project's profile menu: opens the settings at that profile. */
+  onEditProfiles: (profileId: string) => void
   /** At the bottom left, e.g. the app settings button. */
   footer: ReactNode
   /** Above the footer, e.g. the "Archived · Undo" toast. */
@@ -379,6 +383,7 @@ export function SessionSidebar({
   disabled,
   onNew,
   onOpen,
+  onEditProfiles,
   footer,
   notice,
   searchKey,
@@ -388,6 +393,9 @@ export function SessionSidebar({
   reveal,
 }: SessionSidebarProps) {
   const [search, setSearch] = useState("")
+  const profileState = useProfiles()
+  /** With one profile the projects show no badge. */
+  const multi = profileState.profiles.length > 1
   const listRef = useRef<HTMLDivElement>(null)
   const now = useClock(sessions.some((s) => s.state === "running"))
   /** Groups folded; a search shows them all. */
@@ -527,7 +535,10 @@ export function SessionSidebar({
     mode: "accordion" as const,
     label: placeName(folder),
     hint: folder,
-    icon: pinned.includes(folder) ? (
+    icon: multi ? (
+      // Room for the profile badge, which is a button beside the row's.
+      <span className="size-4 shrink-0" aria-hidden />
+    ) : pinned.includes(folder) ? (
       <PinIcon className="size-3.5 shrink-0" aria-hidden />
     ) : (
       <FolderIcon className="size-3.5 shrink-0" aria-hidden />
@@ -744,17 +755,39 @@ export function SessionSidebar({
                       aria-hidden
                     />
                     {/* A project's icon is covered by the pin button (below) on hover. */}
-                    <span className={cn("flex", mode === "accordion" && id !== OTHER_ID && "group-hover/project:invisible group-has-[[data-pin]:focus-visible]/project:invisible")}>
+                    <span className={cn("flex", mode === "accordion" && id !== OTHER_ID && !multi && "group-hover/project:invisible group-has-[[data-pin]:focus-visible]/project:invisible")}>
                       {icon}
                     </span>
                     {mode === "accordion" && id !== OTHER_ID ? <MiddleName text={label} /> : <span className="truncate">{label}</span>}
-                    {isFolded && (
-                      <span className="ml-auto flex shrink-0 items-center gap-1.5 tabular-nums">
-                        {mark}
-                        {items.length}
+                    {multi && mode === "accordion" && id !== OTHER_ID ? (
+                      <span className="ml-auto flex shrink-0 items-center gap-1 tabular-nums">
+                        <span className="flex size-5 items-center justify-center group-hover/project:invisible group-has-[[data-pin]:focus-visible]/project:invisible">
+                          {pinned.includes(id) && <PinIcon className="size-3 text-tg-text-faint opacity-60" aria-hidden />}
+                        </span>
+                        <span className="flex w-5 items-center justify-end gap-1.5">
+                          {isFolded && mark}
+                          {isFolded && items.length}
+                        </span>
                       </span>
+                    ) : (
+                      isFolded && (
+                        <span className="ml-auto flex shrink-0 items-center gap-1.5 tabular-nums">
+                          {mark}
+                          {items.length}
+                        </span>
+                      )
                     )}
                   </button>
+                )}
+                {multi && mode === "accordion" && id !== OTHER_ID && (
+                  <ProjectBadge
+                    folder={id}
+                    label={label}
+                    sessions={sessions.filter((x) => x.cwd === id && x.archived !== true)}
+                    connectors={connectors}
+                    onEdit={onEditProfiles}
+                    className={cn("absolute top-1/2 -translate-y-1/2", indent ? "left-[48px] islands:left-[40px]" : "left-[32px] islands:left-[24px]")}
+                  />
                 )}
                 {mode === "accordion" && id !== OTHER_ID && (
                   <button
@@ -765,7 +798,11 @@ export function SessionSidebar({
                     onClick={() => togglePin(id)}
                     className={cn(
                       "absolute top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground opacity-0 outline-none hover:bg-sidebar-border/60 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/project:opacity-100",
-                      indent ? "left-[48px] islands:left-[40px]" : "left-[32px] islands:left-[24px]"
+                      multi
+                        ? "right-[40px] islands:right-[32px]"
+                        : indent
+                          ? "left-[48px] islands:left-[40px]"
+                          : "left-[32px] islands:left-[24px]"
                     )}
                   >
                     {pinned.includes(id) ? <PinOffIcon className="size-3.5" aria-hidden /> : <PinIcon className="size-3.5" aria-hidden />}

@@ -1,5 +1,5 @@
 import { ChevronRightIcon } from "lucide-react"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 
 import { HeaderRow } from "@/components/title-bar"
 import { Input } from "@/components/ui/input"
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 /** The chat's top row: the project, a subsession's parent, and the session's name (a double click renames it). */
 export function ChatHeader({
   project,
+  badge,
   onShowProject,
   parent,
   title,
@@ -16,6 +17,8 @@ export function ChatHeader({
 }: {
   /** The name of the session's project; null on a new session, whose screen has the picker. */
   project: string | null
+  /** The project's profile badge with its menu; none with one profile. */
+  badge?: ReactNode
   /** Opens the project in the sessions list. */
   onShowProject: () => void
   /** In a subsession: the session whose agent started it. */
@@ -36,6 +39,7 @@ export function ChatHeader({
     <HeaderRow start={start} end={end} className="gap-1">
       {project !== null && (
         <span className="flex max-w-2/5 shrink-0 items-center gap-1 text-muted-foreground">
+          {badge}
           <button
             type="button"
             title={`Show ${project} in the sessions`}

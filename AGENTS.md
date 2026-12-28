@@ -53,19 +53,30 @@ How the server runs connectors (`server/src/acp-session.ts`):
 - `startServer({ warmAgents: true })` (set in `server/src/main.ts` and `desktop/src/main.ts`, off in
   tests) starts the process of each connector that a profile allows once the server listens, and makes
   and deletes one session on it, because an agent's first session is its slowest.
-- `profiles.json` (`profile-store.ts`) has the subsession tasks (name and instructions), the
-  subsession switch and the auto-approve rules once for all profiles, and per profile a switch per
-  connector, a model with effort for new sessions (`standard`) and one per task. A task without its
-  own uses the one for new sessions. In the settings group Orchestration, the page Model profiles has
-  the connector switches and `standard` as "Default model"; the page Subsession rules has the
-  subsession switch and a table of the tasks with a column per profile.
+- `profiles.json` (`profile-store.ts`) has the `profiles` and the `projects` (the profile of each
+  project's root). A profile owns all agent settings: a switch per connector, a model with effort for
+  new sessions (`standard`), its own subsession tasks (name, instructions and an optional model `pick`),
+  its subsession switch, its auto-approve rules, and its starred models and agent configs
+  (`favouriteModels`, `favouriteAgents`). A task without a `pick` uses `standard`. Skills and the
+  look of the app are not in a profile; they stay in `settings.json`.
+- A new profile (`add_profile`) has every connector on, the `standard` of the first profile, subsessions
+  off, and no tasks, rules or stars. `import_tasks` copies tasks of other profiles into one as new
+  tasks (new ids). A task whose connector is off in the target, or whose model is not offered, gets the
+  target's `standard`. A name the target has gets " (2)", or the next free number. Tasks are changed
+  with `add_task`, `update_task` and `remove_task`, each with a `profileId`.
+- A `profiles.json` in the old shape (shared `tasks`, `subsessions` and `autoApprove`, a pick per task
+  id in each profile) is upgraded when it is read, and written once in the new shape: each profile gets
+  a copy of the shared tasks with its own picks, the shared switch and rules, and the stars of
+  `settings.json`. The old fields of `settings.json` are only read for this and for the first start.
+- Permission requests are answered with the auto-approve rules of the session's project's profile
+  (`askPermission`). A subsession is allowed or refused by the same profile's switch.
 - A connector that is off in a profile is blocked in its projects; the models do not matter for that. One
   that the file does not have yet is off in a profile with another one that is off, else on (`isOn`).
 - The first profile is that of every project without a chosen one (`profileFor`), so it is never
   deleted. A chosen profile that is not there any more blocks; the first one does not take its place.
 - A change of the profiles is one message and one write (`CHANGES`). Turning a connector off also
   moves the model for new sessions that used it to the first connector that is on, and clears the
-  task models that used it. A change that blocks sessions is answered with a question
+  task models of that profile that used it. A change that blocks sessions is answered with a question
   (`profile_saved`), and made when it is sent again with `confirmed`.
 - A new session starts with the model and effort of its project's profile (`startNew`,
   `applyStandard`), not with the connector used last. A model that is not offered any more gives the

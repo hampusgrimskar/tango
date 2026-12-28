@@ -41,11 +41,15 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 Record decisions here so they are not re-discussed. Include the reason.
 
-- **Model profiles** (user, 2026-12-28): a profile belongs to a project, not to a session, so work projects never
-  use a connector that is not allowed there. Only the connector switches block. Tasks are shared by all profiles
-  and each profile picks a model per task, in one table. No shared levels (Fast, Balanced, Strong): profiles may
-  use other model families, and one had to look up what a level meant. Skills, starred models and agents,
-  permissions and the app's look are the same for all profiles.
+- **Model profiles** (user, 2026-12-28, changed 2026-12-29): a profile belongs to a project, not to a session, so
+  work projects never use a connector that is not allowed there. Only the connector switches block. A profile owns
+  everything under Agents in the settings: connectors, default model, starred models and agents, permissions, and
+  its own subsession tasks and switch. Tasks are copied between profiles with Import. A new profile starts empty.
+  Skills stay shared: they are links in each connector's own folder, which one process serves for all sessions.
+  With more than one profile, a profile badge (initial on a tint of its color) replaces the folder icon in the
+  project list and sits before the project name in the header; both open the same menu. The prompt bar shows no
+  profile. No shared levels (Fast, Balanced, Strong): profiles may use other
+  model families, and one had to look up what a level meant.
 - **Look of the settings** (user, 2026-12-27): no outlined boxes; thin lines between rows. A subsession rule is one row, without its own on/off switch and without an "Everything else" row, which would be untrue: without a rule the agent decides. The whole app has `antialiased` (thinner text on macOS); font weights stay.
 - **Model and agent pickers** (user, 2026-12-27): no chevron or separator; the name is bright and the effort grey. They keep the hover backdrop: text lighting up would show nothing on a name that is already bright, and the row's other buttons have one.
 - **Subsessions run over Tango's own HTTP route and `tango` command** (user, 2026-12-26): no MCP

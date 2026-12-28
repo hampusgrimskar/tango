@@ -15,11 +15,12 @@ import { Detached, handleAgentSocket } from "./agent-socket.js"
 import { SessionStore } from "./session-store.js"
 import { ChoiceCache, DEFAULT_AGENTS_FILE, DEFAULT_MODELS_FILE } from "./model-cache.js"
 import { DEFAULT_OPTIONS_FILE, SessionOptionsStore } from "./session-options-store.js"
-import { SettingsStore } from "./settings-store.js"
+import { DEFAULT_SETTINGS_FILE, SettingsStore } from "./settings-store.js"
 import { SubsessionHub } from "./subsessions.js"
 import { DATA_DIR } from "./data-dir.js"
 import { TranscriptStore } from "./transcript-store.js"
 import { ProjectStore } from "./project-store.js"
+import { allowedSomewhere, ProfileStore, rulesOf, type ProfileState } from "./profile-store.js"
 import { removeOrphanWorktrees } from "./worktrees.js"
 import { warmRepos } from "./warm-repos.js"
 import { handleTerminalSocket } from "./terminal.js"
@@ -27,6 +28,7 @@ import { DEFAULT_CONNECTORS, type Connector } from "./connectors.js"
 import { SKILLS_DIR, SkillStore } from "./skills.js"
 import { DirectoryError, listDirectories, listFiles } from "./dirs.js"
 import { sendImage } from "./images.js"
+import { Work } from "./work.js"
 import { DEFAULT_HISTORY_ROOTS, searchContent, type HistoryRoots } from "./search.js"
 
 export { DEFAULT_CONNECTORS, type Connector } from "./connectors.js"
@@ -61,6 +63,8 @@ export interface ServerOptions {
   homeDir?: string
   /** Where the app settings are kept. Defaults to ~/.tango/settings.json. */
   settingsFile?: string
+  /** Where the profiles are kept. Defaults to profiles.json beside the settings file. */
+  profilesFile?: string
   /** Where the sessions' transcripts are kept. Defaults to ~/.tango/transcripts. */
   transcriptsDir?: string
   /** Where the projects are kept, and where empty projects get their folder. Default ~/.tango. */
@@ -89,6 +93,9 @@ export interface ServerOptions {
 
 /** The agents start at the latest this long after the server, also when git is slow. */
 const WARM_AGENTS_AFTER_MS = 1500
+
+/** Closing the server waits this long at most for what it still does. */
+const CLOSE_WAIT_MS = 5000
 
 export interface RunningServer {
   port: number
@@ -320,10 +327,19 @@ export async function startServer(
   const agentCache = new ChoiceCache(options.agentsFile ?? DEFAULT_AGENTS_FILE)
   const optionsStore = new SessionOptionsStore(options.optionsFile ?? DEFAULT_OPTIONS_FILE)
   const settingsStore = new SettingsStore(options.settingsFile)
+  const profileStore = new ProfileStore(
+    connectors,
+    settingsStore,
+    options.profilesFile ?? path.join(path.dirname(options.settingsFile ?? DEFAULT_SETTINGS_FILE), "profiles.json")
+  )
   const transcriptStore = new TranscriptStore(options.transcriptsDir)
-  const projectStore = new ProjectStore(options.projectsFile, options.projectsDir)
+  const projectStore = new ProjectStore(options.projectsFile, options.projectsDir, () =>
+    // Profiles that cannot be read allow nothing: then no list is lost either.
+    profileStore.get().then(({ profiles }) => profiles.some((p) => p.connectors.length < connectors.length), () => true)
+  )
   // One process per connector for all connections' sessions (where the agent can share one).
   const processes = new AgentProcesses()
+  const work = new Work()
   const skillStore = new SkillStore(
     async () => {
       const folder = (await settingsStore.get()).projectsFolder
@@ -335,19 +351,38 @@ export async function startServer(
     connectors,
     options.homeDir
   )
+  /** The profiles as last known here. */
+  let profiles: ProfileState | null = null
   // Before any connection's listener: they wait for the restart started here.
   skillStore.subscribe((changed) => {
     for (const connector of connectors) {
       if (!connector.skills?.restartOnChange || !changed.includes(connector.id)) continue
-      void processes.restart(connector, options.homeDir ?? os.homedir()).catch((error) =>
+      // One that no profile allows any more only loses its old process.
+      const start = profiles === null || allowedSomewhere(profiles, connector.id)
+      void processes.restart(connector, options.homeDir ?? os.homedir(), start).catch((error) =>
         console.error(`Could not start ${connector.name} again:`, error instanceof Error ? error.message : error)
       )
     }
   })
-  const writeSubsessionFiles = (rules = [] as Parameters<SubsessionHub["write"]>[1]) =>
-    hub.write(connectors, rules).catch((error) => console.error("Could not write the subsession files:", error))
-  settingsStore.subscribe((settings) => void writeSubsessionFiles(settings.subsessionRules))
-  await writeSubsessionFiles((await settingsStore.get()).subsessionRules)
+  const writeSubsessionFiles = async (state: ProfileState) => {
+    profiles = state
+    const written = hub.write(connectors, async () => {
+      const offered = await modelCache.all()
+      return state.profiles.map((p) => ({ ...p, rules: rulesOf(state, p, offered) }))
+    })
+    // Tracked, since a list of models may still change while the server closes.
+    work.track(written, "Could not write the subsession files")
+    await written.catch(() => {})
+  }
+  // A model may be offered no more, or again.
+  modelCache.subscribe(() => void (profiles && writeSubsessionFiles(profiles)))
+  profileStore.subscribe((state) => {
+    void writeSubsessionFiles(state)
+    for (const connector of connectors) if (!allowedSomewhere(state, connector.id)) processes.stop(connector.id)
+  })
+  await profileStore.init()
+  await projectStore.init()
+  await profileStore.get().then(writeSubsessionFiles, (error: unknown) => console.error(error instanceof Error ? error.message : error))
   // Pages that lost their connection while a session worked.
   const detached = new Detached(options.reattachMs)
   wss.on("connection", (socket, req: IncomingMessage) => {
@@ -364,7 +399,9 @@ export async function startServer(
         settingsStore,
         transcriptStore,
         projectStore,
+        profileStore,
         processes,
+        work,
         skillStore,
         subsessions: hub,
         ...(options.homeDir ? { homeDir: options.homeDir } : {}),
@@ -399,19 +436,22 @@ export async function startServer(
   hub.port = actualPort
   // Only once listening: a server that could not take its port starts no agents.
   if (options.warmAgents) {
-    void turnDone.then(() => {
+    void turnDone.then(async () => {
+      const state = await profileStore.get()
       if (closed) return
       const home = options.homeDir ?? os.homedir()
-      for (const connector of connectors) {
+      for (const connector of connectors.filter((c) => allowedSomewhere(state, c.id))) {
         void processes.warm(connector, home).catch((error) =>
           console.error(`Could not start ${connector.name} ahead:`, error instanceof Error ? error.message : error)
         )
       }
-    })
+    }).catch((error) => console.error("Could not start the agents ahead:", error))
   }
   // Worktrees left by a crash, or by a server that stopped before it removed them.
   if (options.cleanWorktrees) {
     void (async () => {
+      // Which ones are used is not known then.
+      if (await sessionStore.damaged()) return
       const used = new Set((await sessionStore.list()).flatMap((s) => (s.worktree ? [s.worktree.id] : [])))
       const folder = (await settingsStore.get()).projectsFolder
       const home = options.homeDir ?? os.homedir()
@@ -429,11 +469,15 @@ export async function startServer(
       new Promise((resolve) => {
         closed = true
         detached.stop()
+        // Heard by the connections first: they end what they run.
+        const gone = [...wss.clients].map((client) => new Promise((ended) => client.once("close", ended)))
         for (const client of [...wss.clients, ...termWss.clients]) client.terminate()
-        processes.closeAll()
+        work.track(Promise.all(gone), "Could not close a connection")
+        work.track(processes.closeAll(), "Could not stop the agents")
         wss.close()
         termWss.close()
-        server.close(() => resolve())
+        // What they still write is written before the server counts as closed.
+        server.close(() => void work.done(CLOSE_WAIT_MS).then(resolve))
       }),
   }
 }

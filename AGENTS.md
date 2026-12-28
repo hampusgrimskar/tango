@@ -51,8 +51,46 @@ How the server runs connectors (`server/src/acp-session.ts`):
 - A process that exits is dropped from the pool; the next session starts a new one. Every session
   of that process fails with it.
 - `startServer({ warmAgents: true })` (set in `server/src/main.ts` and `desktop/src/main.ts`, off in
-  tests) starts each connector's process once the server listens, and makes and deletes one session
-  on it, because an agent's first session is its slowest.
+  tests) starts the process of each connector that a profile allows once the server listens, and makes
+  and deletes one session on it, because an agent's first session is its slowest.
+- `profiles.json` (`profile-store.ts`) has the subsession tasks (name and instructions), the
+  subsession switch and the auto-approve rules once for all profiles, and per profile a switch per
+  connector, a model with effort for new sessions (`standard`) and one per task. A task without its
+  own uses the one for new sessions. In the settings group Orchestration, the page Model profiles has
+  the connector switches and `standard` as "Default model"; the page Subsession rules has the
+  subsession switch and a table of the tasks with a column per profile.
+- A connector that is off in a profile is blocked in its projects; the models do not matter for that. One
+  that the file does not have yet is off in a profile with another one that is off, else on (`isOn`).
+- The first profile is that of every project without a chosen one (`profileFor`), so it is never
+  deleted. A chosen profile that is not there any more blocks; the first one does not take its place.
+- A change of the profiles is one message and one write (`CHANGES`). Turning a connector off also
+  moves the model for new sessions that used it to the first connector that is on, and clears the
+  task models that used it. A change that blocks sessions is answered with a question
+  (`profile_saved`), and made when it is sent again with `confirmed`.
+- A new session starts with the model and effort of its project's profile (`startNew`,
+  `applyStandard`), not with the connector used last. A model that is not offered any more gives the
+  default one of the same connector, also for subsessions (`rulesOf`).
+- Only the server decides what a project may use. Every `AgentSession` has a guard (`refusal` in
+  `agent-socket.ts`), asked right before anything is given to its agent: the start of a process,
+  `session/new`, `session/load`, prompts, forks, settings. A new kind of request must go through
+  `ask` in `acp-session.ts`. The other checks only refuse before something else changes.
+- The guard also compares the session's folders with those of every other project (root, linked
+  folders, worktrees), by device and inode (`folder-guard.ts`). A folder belongs to the innermost
+  project around it, and only that one's profile counts. A folder around folders of other projects needs
+  all of them to allow the connector, and the same folder in two projects needs both. For a linked folder,
+  the innermost project around it counts too. A folder in Tango's worktrees folder that no session has
+  is refused.
+- When the profiles or the projects' folders change, each connection closes the sessions that are not
+  allowed any more (`followProfiles`, `block`); their transcripts stay. Processes of a connector that
+  no profile allows are stopped.
+- `profiles.json` is made once, at the first start of the server (`profiles.json.made` records it).
+  A file that is gone, or has one entry that cannot be read, allows nothing and is never overwritten.
+- `projects.json` (`projects.json.made`) is treated the same once a profile has a connector that is off.
+  A `sessions.json` that cannot be read is copied to `sessions.json.damaged-<time>` before it is written
+  again, and no worktrees are cleaned up then.
+- Each profile has its own instructions file for subsessions (`subsessions-<profile id>.md`), since
+  sessions of several profiles run at the same time. It is written again when a task, a model
+  or a connector's list of models changes.
 - Settings the pickers show do not wait for a process: Tango stores each connector's last settings
   (`session-options-store.ts`) and each saved session's own, shows those at once and applies them to
   the agent's session when it is up.

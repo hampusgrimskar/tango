@@ -14,7 +14,9 @@ import {
   Trash2Icon,
 } from "lucide-react"
 
+import { ChoiceSelect } from "@/components/choice-select"
 import { useFolderPicker } from "@/components/folder-picker"
+import { ProfileDot } from "@/components/profile-menu"
 import { ProjectFoldersDialog } from "@/components/project-folders-dialog"
 import { Button } from "@/components/ui/button"
 import {
@@ -28,6 +30,7 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import type { Project, SavedSession } from "@/lib/agent"
+import { useProfiles } from "@/lib/profiles"
 import { DEFAULT_PROJECTS_FOLDER, useSetting } from "@/lib/settings"
 import { cn, folderName } from "@/lib/utils"
 
@@ -63,7 +66,7 @@ interface ProjectPickerProps {
    * A new project with a folder of its own, worked in once made: from an existing folder (linked),
    * or blank (a work folder made in `location` and linked).
    */
-  onCreate: (name: string, link: { folder: string } | { location: string }) => void
+  onCreate: (name: string, link: { folder: string } | { location: string }, profileId?: string) => void
   /** A folder the user trusts joins a project, or leaves it. */
   onAddFolder: (id: string, path: string) => void
   onRemoveFolder: (id: string, path: string) => void
@@ -102,6 +105,15 @@ export function ProjectPicker({
   const [creating, setCreating] = useState<
     { kind: "blank"; name: string; location: string } | { kind: "existing"; name: string; folder: string | null } | null
   >(null)
+  /** The new project's profile: the user has to choose one when there are several. */
+  const [profileId, setProfileId] = useState<string | null>(null)
+  const { profiles } = useProfiles()
+  const profileNeeded = profiles.length > 1
+  const profileDot = (id: string | null) => {
+    const profile = profiles.find((p) => p.id === id)
+    return profile && <ProfileDot color={profile.color} />
+  }
+  if (!creating && profileId) setProfileId(null)
   /** The project being renamed (with its new name), or asked to be deleted. */
   const [renaming, setRenaming] = useState<{ project: Project; name: string } | null>(null)
   const [deleting, setDeleting] = useState<Project | null>(null)
@@ -176,15 +188,15 @@ export function ProjectPicker({
       ? `${creating.location.replace(/\/$/, "")}/${creating.name.trim().replace(/[/\\:]+/g, "-").replace(/^\.+/, "-")}`
       : null
   const canCreate =
-    creating !== null && nameOf(creating) !== "" && (creating.kind === "blank" || creating.folder !== null)
+    creating !== null && nameOf(creating) !== "" && (profileId !== null || !profileNeeded) && (creating.kind === "blank" || creating.folder !== null)
   const create = (event?: FormEvent) => {
     event?.preventDefault()
     if (!creating || !canCreate) return
     const name = nameOf(creating)
     if (creating.kind === "blank") {
       localStorage.setItem(LOCATION_KEY, creating.location)
-      onCreate(name, { location: creating.location })
-    } else onCreate(name, { folder: creating.folder! })
+      onCreate(name, { location: creating.location }, profileId ?? undefined)
+    } else onCreate(name, { folder: creating.folder! }, profileId ?? undefined)
     setCreating(null)
     setChoosing(false)
   }
@@ -461,6 +473,22 @@ export function ProjectPicker({
                     <p className="truncate font-mono text-xs text-muted-foreground">Makes {shortPath(target)}</p>
                   )}
                 </>
+              )}
+              {profileNeeded && (
+                <div className="flex flex-col gap-1 text-sm">
+                  <span className="font-medium">Profile</span>
+                  <ChoiceSelect
+                    label="Profile"
+                    choices={profiles}
+                    value={profileId}
+                    placeholder="Choose a profile"
+                    icon={profileDot(profileId)}
+                    choiceIcon={profileDot}
+                    readOnly={false}
+                    onChange={setProfileId}
+                    className="w-full max-w-none data-[size=sm]:h-8"
+                  />
+                </div>
               )}
               {/* Enter in the name field creates it. */}
               <button type="submit" hidden />

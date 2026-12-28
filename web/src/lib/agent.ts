@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { token, wsUrl } from "@/lib/api"
-import { AUTO_ANSWER, NO_RULES, type AutoApproveRules } from "@/lib/auto-approve"
+import { AUTO_ANSWER } from "@/lib/auto-approve"
 import { commitMessageNotice } from "@/lib/commit-message"
 import { resetText, type QuotaPool } from "@/lib/quota"
+import { applyServerProfiles, profileChangeAnswered, setProfilesSender, type ProfileQuestion, type ProfileState } from "@/lib/profiles"
 import { applyServerSettings, getSetting, setSetting, setSettingsSender, useSetting } from "@/lib/settings"
 
 // Mirrors the /ws messages in server/src/agent-socket.ts.
@@ -149,10 +150,11 @@ export interface SavedSession {
   turnStarted?: number | null
 }
 
-/** An archived session kept its worktrees (they had changes or unpushed commits), for a toast. */
-export interface WorktreeNotice {
+/** For a toast: an archived session kept its worktrees (`branch`: they had changes or unpushed commits), or a change of the profiles was refused. */
+export interface ServerNotice {
   /** A new one replaces the one before. */
   id: number
+  branch?: boolean
   text: string
 }
 let noticeCount = 0
@@ -513,9 +515,14 @@ export interface DiscardInfo {
 }
 
 type ServerMessage =
-  | { type: "hello"; connectors: ConnectorInfo[]; cwd: string; settings?: unknown; reattached?: boolean }
+  | { type: "hello"; connectors: ConnectorInfo[]; cwd: string; settings?: unknown; profiles: ProfileState | null; profilesError?: string; reattached?: boolean }
   /** The app settings, after a window changed them (lib/settings.ts). */
   | { type: "settings"; settings: unknown }
+  /** The profiles, after a window changed them, and the answer to a change made here (lib/profiles.ts). */
+  | ({ type: "profiles" } & ProfileState)
+  | { type: "profile_saved"; request: number; error?: string; question?: ProfileQuestion }
+  /** The conversation has no agent: its project's profile does not allow the connector, or is not there any more. */
+  | { type: "session_blocked"; message: string }
   | ({ type: "skills" } & SkillList)
   | ({ type: "session" } & SessionInfo)
   | { type: "sessions"; sessions: SavedSession[] }
@@ -571,7 +578,8 @@ type ServerMessage =
   /** The conversation moved to another agent here: a divider (stored with the conversation). */
   | { type: "agent_switched"; connectorId: string; name: string }
   /** After a switch of agent: the session on screen is this one of another connector ("session" follows). */
-  | { type: "connector_changed"; connectorId: string; sessionId: string }
+  /** sessionId null: a new session, which its project's profile gives another connector. */
+  | { type: "connector_changed"; connectorId: string; sessionId: string | null }
   /** How a replayed permission request was answered (when a session is shown again). */
   | { type: "permission_answered"; id: string; optionId: string; auto?: boolean }
   /** connectorId: that connector could not start. */
@@ -581,7 +589,7 @@ type ServerMessage =
   /** Each agent's settings as its session last reported them, by connector id. */
   | { type: "remembered"; connectors: Record<string, Remembered> }
   /** After "conversation" of a saved session: its settings, before its agent has loaded it. */
-  | { type: "session_settings"; connectorId: string; sessionId: string; settings: Remembered | null }
+  | { type: "session_settings"; connectorId: string; sessionId: string | null; settings: Remembered | null }
   | { type: "agents"; agents: Record<string, ChoiceList> }
   | { type: "lists_refreshed"; connectorId: string; error?: string }
 
@@ -670,7 +678,6 @@ const INPUT_ANSWER = "<tango-context>The user typed this answer in the field you
 
 /** Interactive replies are on until the user turns them off (lib/reply-blocks.ts). */
 const choicesOn = () => getSetting("interactiveReplies") ?? true
-const autoApproveRules = () => getSetting("autoApprove") ?? NO_RULES
 
 function withoutKey<T>(record: Record<string, T>, key: string) {
   if (!(key in record)) return record
@@ -838,7 +845,8 @@ export function useAgent() {
   const [remembered, setRemembered] = useState<Record<string, Remembered>>({})
   /**
    * While a saved session loads: its own settings as Tango last saw them (null: none are known).
-   * undefined when no saved session is loading. The agent's own come with the "session" message.
+   * For a new session: what the server expects it to start with. undefined when none is loading.
+   * The agent's own come with the "session" message.
    */
   const [savedSettings, setSavedSettings] = useState<Remembered | null | undefined>(undefined)
   /**
@@ -855,25 +863,28 @@ export function useAgent() {
    * change). False after a connector failed to start: a folder change then brings no session.
    */
   const hasSessionRef = useRef(false)
-  /** The connector whose fresh session still gets the first favourite model (see "session"). */
-  const favouriteDueRef = useRef<string | null>(null)
+  /** The models whose effort levels were asked for (requestEfforts). */
+  const askedEfforts = useRef(new Set<string>())
   /** Waiting for the server to start a session or apply a change. */
   const [pending, setPending] = useState(false)
   /** A saved session is being opened: its history follows (the conversation is not new). */
+  /** The saved session on screen that has no agent, because its project's profile does not allow it. */
+  const [blockedSessionId, setBlockedSessionId] = useState<string | null>(null)
+  /** Why the server starts no agent here (also for a new session); null when it does. */
+  const [blockedReason, setBlockedReason] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
   /** Why a connector could not start, by connector id; cleared when it starts. */
   const [startErrors, setStartErrors] = useState<Record<string, string>>({})
   /** New sessions start in new git worktrees of the project's repositories (the server's choice, per connection). */
   const [worktreeMode, setWorktreeMode] = useState(false)
   /** The server's latest word on a session's worktrees (after an archive, or a removal), for a toast. */
-  const [worktreeNotice, setWorktreeNotice] = useState<WorktreeNotice | null>(null)
+  const [serverNotice, setServerNotice] = useState<ServerNotice | null>(null)
   /** The agent's working directory, as reported by the server. */
   const [cwd, setCwdState] = useState<string | null>(null)
   // Whether prompts tell the agent about the blocks that show as buttons, fields and a title
   // (server: choicesNote), and the user's rules for approving permission requests without asking
   // (the server applies them). Both are app settings (lib/settings.ts).
   const choices = useSetting("interactiveReplies") ?? true
-  const autoApprove = useSetting("autoApprove") ?? NO_RULES
   /** Git branch of the working directory (short hash when detached); null outside a repo. */
   const [gitBranch, setGitBranch] = useState<string | null>(null)
   /** Local branches of the repository, to switch to. */
@@ -988,7 +999,6 @@ export function useAgent() {
   /** Selects a connector and starts its session, so its models and settings are known. */
   const selectConnector = useCallback((id: string) => {
     chooseConnector(id)
-    favouriteDueRef.current = id
     if (post({ type: "start", connectorId: id })) setPending(true)
   }, [])
 
@@ -1033,7 +1043,7 @@ export function useAgent() {
           // The settings of settings.json first: the agent to start with is one of them.
           applyServerSettings(message.settings, true)
           post({ type: "set_choices", enabled: choicesOn() })
-          post({ type: "set_auto_approve", ...autoApproveRules() })
+          applyServerProfiles(message.profiles, true, message.profilesError)
           setConnectors(message.connectors)
           setCwdState(message.cwd)
           // A new connection starts without worktrees.
@@ -1064,9 +1074,11 @@ export function useAgent() {
             knownSubagents.clear()
             if (before.cwd && before.cwd !== message.cwd) post({ type: "set_cwd", path: before.cwd })
           }
-          const last = before ? connectorIdRef.current : getSetting("lastConnector")
-          const first = message.connectors.find((c) => c.id === last) ?? message.connectors[0]
-          if (first) selectConnector(first.id)
+          // The server starts it with the model of the project's profile ("connector_changed").
+          hasSessionRef.current = false
+          setSession(null)
+          setSavedSettings(null)
+          if (post({ type: "start" })) setPending(true)
           break
         }
         case "session": {
@@ -1080,20 +1092,10 @@ export function useAgent() {
             setEntries((prev) => [...prev, { role: "notice", text: CUT_OFF_NOTICE }])
           }
           setSession({ connectorId, sessionId, options, images })
+          setBlockedReason(null)
           setShownSessionId(sessionId)
           setSavedSettings(undefined)
           setSwitchingTo((prev) => (prev?.connectorId === connectorId ? null : prev))
-          if (favouriteDueRef.current === connectorId) {
-            // A fresh session starts with the agent's own default model; if that is not a
-            // favourite, use the first favourite the agent offers. The answer comes as "session".
-            favouriteDueRef.current = null
-            const model = options.find((o) => o.category === "model")
-            const favourites = getSetting("favouriteModels")?.[connectorId] ?? []
-            if (model && !favourites.includes(model.currentId ?? "")) {
-              const pick = favourites.find((id) => model.choices.some((c) => c.id === id))
-              if (pick) post({ type: "set_option", optionId: model.id, value: pick })
-            }
-          }
           setPending(false)
           setOpening(false)
           setStartErrors((prev) => withoutKey(prev, connectorId))
@@ -1171,8 +1173,9 @@ export function useAgent() {
           setWorktreeMode(message.enabled)
           break
         case "worktree_check":
-          setWorktreeNotice({
+          setServerNotice({
             id: ++noticeCount,
+            branch: true,
             text: `Kept the worktrees of ${message.branch}: ${message.problems.join(", ")}`,
           })
           break
@@ -1333,10 +1336,12 @@ export function useAgent() {
               : null
           setSession(null)
           setShownSessionId(message.sessionId ?? null)
+          setBlockedSessionId(null)
+          setBlockedReason(null)
           // The folders of the one that follows come with it: it may have other worktrees.
           setProjectFolderList(null)
-          // A saved session's own settings follow ("session_settings"); a new one has none yet.
-          setSavedSettings(message.sessionId ? null : undefined)
+          // What it starts with follows ("session_settings").
+          setSavedSettings(null)
           setPending(true)
           setOpening(message.sessionId !== null)
           setEntries([])
@@ -1369,9 +1374,9 @@ export function useAgent() {
           connectorIdRef.current = message.connectorId
           hasSessionRef.current = false
           setConnectorId(message.connectorId)
-          setSetting("lastConnector", message.connectorId)
+          if (message.sessionId !== null) setSetting("lastConnector", message.connectorId)
           setStartErrors((prev) => withoutKey(prev, message.connectorId))
-          current = { connectorId: message.connectorId, sessionId: message.sessionId }
+          current = message.sessionId === null ? null : { connectorId: message.connectorId, sessionId: message.sessionId }
           setPending(true)
           setUsage(null)
           setPlan([])
@@ -1569,15 +1574,29 @@ export function useAgent() {
           break
         case "settings": {
           // Changed in another window, or the echo of a change here.
-          const before = { choices: choicesOn(), rules: JSON.stringify(autoApproveRules()) }
+          const before = choicesOn()
           applyServerSettings(message.settings)
-          if (choicesOn() !== before.choices) post({ type: "set_choices", enabled: choicesOn() })
-          if (JSON.stringify(autoApproveRules()) !== before.rules) {
-            post({ type: "set_auto_approve", ...autoApproveRules() })
-          }
+          if (choicesOn() !== before) post({ type: "set_choices", enabled: choicesOn() })
           break
         }
+        case "profiles":
+          applyServerProfiles(message)
+          break
+        case "profile_saved":
+          profileChangeAnswered(message.request, message.question ?? null)
+          if (message.error) setServerNotice({ id: ++noticeCount, text: message.error })
+          break
+        case "session_blocked":
+          setSession(null)
+          setBlockedSessionId(current?.sessionId ?? null)
+          setBlockedReason(message.message)
+          setSavedSettings((prev) => prev ?? undefined)
+          setPending(false)
+          setOpening(false)
+          break
         case "efforts":
+          // Asked again the next time: its connector may be allowed by then.
+          if (message.error) askedEfforts.current.delete(`${message.connectorId}\n${message.model}`)
           setEfforts((prev) => ({ ...prev, [`${message.connectorId}\n${message.model}`]: message.efforts }))
           break
         case "skills":
@@ -1670,18 +1689,19 @@ export function useAgent() {
     connect()
     // App settings changed on this page are stored by the server (lib/settings.ts).
     setSettingsSender((settings) => post({ type: "set_settings", settings }))
+    setProfilesSender(post)
     return () => {
       disposed = true
       setSettingsSender(null)
+      setProfilesSender(null)
       clearTimeout(retry)
       socket.close()
     }
-  }, [selectConnector])
+  }, [])
 
   const connector = connectors.find((c) => c.id === connectorId)
 
-  /** Asks for a model's effort levels (the subsession rules), once. */
-  const askedEfforts = useRef(new Set<string>())
+  /** Asks for a model's effort levels (the models of the profiles), once. */
   const requestEfforts = useCallback((connectorId: string, model: string) => {
     const key = `${connectorId}\n${model}`
     if (askedEfforts.current.has(key)) return
@@ -1691,11 +1711,6 @@ export function useAgent() {
   const setChoices = useCallback((enabled: boolean) => {
     setSetting("interactiveReplies", enabled)
     post({ type: "set_choices", enabled })
-  }, [])
-
-  const setAutoApprove = useCallback((rules: AutoApproveRules) => {
-    setSetting("autoApprove", rules)
-    post({ type: "set_auto_approve", ...rules })
   }, [])
 
   const send = useCallback(
@@ -1780,9 +1795,9 @@ export function useAgent() {
     setSubagents((prev) => inSubagents(prev, answer))
   }, [])
 
-  /** Starts a new conversation with the same option values. */
+  /** Starts a new conversation, with the model of the project's profile; the other option values stay. */
   const newSession = useCallback(() => {
-    if (connectorIdRef.current) post({ type: "new_session", connectorId: connectorIdRef.current })
+    post({ type: "new_session" })
   }, [])
 
   /**
@@ -2000,8 +2015,8 @@ export function useAgent() {
    * `folder` is linked. Blank: `location`, where its work folder <location>/<name> is made and
    * linked.
    */
-  const createProject = useCallback((name: string, link: { folder: string } | { location: string }) => {
-    post({ type: "create_project", name, ...link, open: true })
+  const createProject = useCallback((name: string, link: { folder: string } | { location: string }, profileId?: string) => {
+    post({ type: "create_project", name, ...link, profileId, open: true })
   }, [])
 
   /**
@@ -2031,7 +2046,7 @@ export function useAgent() {
     startErrors,
     worktreeMode,
     setWorktree,
-    worktreeNotice,
+    serverNotice,
     setOption,
     answerPermission,
     cwd,
@@ -2106,6 +2121,8 @@ export function useAgent() {
     efforts,
     requestEfforts,
     requestSkills,
+    blockedSessionId,
+    blockedReason,
     conversation,
     changesSeen,
     sessions,
@@ -2133,8 +2150,5 @@ export function useAgent() {
     /** Choices blocks as buttons, and the instructions for them in every prompt. */
     choices,
     setChoices,
-    /** The rules for approving permission requests without asking, and their setter. */
-    autoApprove,
-    setAutoApprove,
   }
 }

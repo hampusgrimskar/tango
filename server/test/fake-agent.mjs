@@ -7,6 +7,12 @@
 // every 50 ms for 2 s. `session/cancel` ends the running prompt with stopReason "cancelled".
 // "tango <args>" asks to run Tango's subsession command with them, runs it and replies with its
 // output; a subsession's report is answered with "got report <status>[ joined]: <body>".
+// "deaf" never answers, not even a cancel.
+// "later <prompt>" waits 400 ms and then does <prompt>.
+// "show note" replies with the note about subsessions that came with the prompt.
+// --log=<file>: adds a line of JSON to the file for the start of the process ({ method: "start", cwd })
+// and for every message it receives ({ method, params }), before it does anything with it.
+// --slow-new=<ms>: answers session/new only after this long.
 // "tools" runs a shell tool the way Kiro reports it (tool_call, streamed output, then completed
 // with rawOutput and exit status 1). "think" sends reasoning (agent_thought_chunk) before its reply.
 // Offers two agents (ACP modes) and two models; with --plain it offers neither.
@@ -32,15 +38,19 @@
 // --fork=kiro (with --v3): forks like Kiro V3, at the id each prompt's message gets live
 // (`user_message_id_assigned`), never named in a replay; the fork keeps the ids.
 import { exec } from "node:child_process"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { Readable, Writable } from "node:stream"
 // The unstable entry point: it knows session/fork and cursor_update.
 import * as acp from "@agentclientprotocol/sdk/unstable"
 
 const plain = process.argv.includes("--plain")
+const log = process.argv.find((a) => a.startsWith("--log="))?.slice("--log=".length)
+const received = (message) => log && appendFileSync(log, JSON.stringify({ at: Date.now(), ...message }) + "\n")
+received({ method: "start", cwd: process.cwd(), pid: process.pid })
 // --slow-start=<ms>: answers initialize only after this long (like Kiro, which takes seconds).
 const slowStart = Number(process.argv.find((a) => a.startsWith("--slow-start="))?.slice("--slow-start=".length) ?? 0)
+const slowNew = Number(process.argv.find((a) => a.startsWith("--slow-new="))?.slice("--slow-new=".length) ?? 0)
 // --v3: like Kiro CLI V3, agents/models/effort as standard config options (session/set_config_option,
 // config_option_update) instead of modes/models/Kiro metadata. Also like V3, saves sessions
 // (in --store=<file>, default .fake-agent-sessions.json in its working directory) for
@@ -155,6 +165,7 @@ const app = acp
     }
   })
   .onRequest(acp.methods.agent.session.new, async ({ params, client }) => {
+    if (slowNew) await new Promise((resolve) => setTimeout(resolve, slowNew))
     const sessionId = v3 ? `v3-${process.pid}-${nextSession++}` : `s${nextSession++}`
     if (params.additionalDirectories?.length) extraDirs.set(sessionId, params.additionalDirectories)
     if (canClose) sessionCwds.set(sessionId, params.cwd)
@@ -351,11 +362,15 @@ const app = acp
     cancelled.delete(params.sessionId)
     const sent = params.prompt.map((block) => (block.type === "text" ? block.text : "")).join("")
     // Tango's notes on behaviour and the Files panel come with every prompt; the commands below are read without it.
-    const text = sent
+    let text = sent
       .replace(/<tango-context>(?:How to work and reply|Tango, the app)[\s\S]*?<\/tango-context>\n\n/g, "")
       .replace(/<tango-context>(?:To run another agent|Do these tasks in a subsession)[\s\S]*?<\/tango-context>\n\n/, "")
       // The note about the title comes after the user's text (titleNote in agent-socket.ts).
       .replace(/\n\n<tango-context>This conversation (?:has no name yet|is named )[\s\S]*?<\/tango-context>$/, "")
+    if (text.startsWith("later ")) {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      text = text.slice("later ".length)
+    }
     if (text === "files-note") {
       await client.notify(acp.methods.client.session.update, {
         sessionId: params.sessionId,
@@ -392,8 +407,13 @@ const app = acp
       return { stopReason: "end_turn" }
     }
 
+    if (text === "show note") {
+      await say(/<tango-context>[^<]* first\. Your session key is \S+?\.<\/tango-context>/.exec(sent)?.[0] ?? "no subsession note")
+      return { stopReason: "end_turn" }
+    }
+
     if (text.startsWith("tango ")) {
-      const note = /read (\S+)subsessions\.md first\. Your session key is (\S+)\.</.exec(sent)
+      const note = /read (\S+)subsessions-[\w-]+\.md first\. Your session key is (\S+)\.</.exec(sent)
       if (!note) {
         await say("no subsession note")
         return { stopReason: "end_turn" }
@@ -751,6 +771,7 @@ const app = acp
       return { stopReason: "end_turn" }
     }
     if (text === "crash") process.exit(3)
+    if (text === "deaf") await new Promise(() => {})
     // Like Kiro, metadata during every prompt (before the reply).
     if (!plain) await client.notify("_kiro.dev/metadata", metadata(params.sessionId))
 
@@ -850,4 +871,11 @@ const app = acp
     return { stopReason: "end_turn" }
   })
 
-app.connect(acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)))
+const stream = acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin))
+const logged = new TransformStream({
+  transform(message, controller) {
+    if (message.method) received({ method: message.method, params: message.params })
+    controller.enqueue(message)
+  },
+})
+app.connect({ writable: stream.writable, readable: stream.readable.pipeThrough(logged) })

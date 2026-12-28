@@ -4,10 +4,10 @@
  * about one connection: the session keys, the command and instructions files, the notes.
  */
 import { randomBytes } from "node:crypto"
-import { chmod, mkdir, writeFile } from "node:fs/promises"
+import { chmod, mkdir, readdir, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 
-/** A rule of the user (the settings dialog): which agent does a task. */
+/** A task and the agent that does it: for the instructions, and in the settings from before there were profiles. */
 export interface SubsessionRule {
   /** When it applies, in the user's words ("code review"). */
   task: string
@@ -55,12 +55,14 @@ export class SubsessionHub {
   private writing: Promise<unknown> = Promise.resolve()
   /** The command agents run. */
   readonly command: string
-  /** The instructions they read. */
-  readonly doc: string
 
   constructor(private readonly dir: string) {
     this.command = path.join(dir, process.platform === "win32" ? "tango.cmd" : "tango")
-    this.doc = path.join(dir, "subsessions.md")
+  }
+
+  /** The instructions that agents in the projects of a profile read. */
+  doc(profileId: string) {
+    return path.join(this.dir, `subsessions-${profileId}.md`)
   }
 
   register(owner: SubsessionOwner) {
@@ -77,9 +79,13 @@ export class SubsessionHub {
     return this.owners.get(key)
   }
 
-  /** Writes the command and the instructions (again when the rules changed). */
-  write(connectors: Array<{ id: string; name: string }>, rules: SubsessionRule[]) {
+  /** Writes the command and each profile's instructions (again when a profile changed): only its own connectors and tasks. */
+  write(
+    connectors: Array<{ id: string; name: string }>,
+    of: () => Promise<Array<{ id: string; connectors: string[]; rules: SubsessionRule[] }>>
+  ) {
     const write = async () => {
+      const profiles = await of()
       await mkdir(this.dir, { recursive: true, mode: 0o700 })
       const script = path.resolve(import.meta.dirname, "../bin/tango.mjs")
       // ELECTRON_RUN_AS_NODE: in the app, process.execPath is Electron (ignored by Node).
@@ -89,7 +95,15 @@ export class SubsessionHub {
           : `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${quote(process.execPath)} ${quote(script)} "$@"\n`
       await writeFile(this.command, launcher)
       await chmod(this.command, 0o700)
-      await writeFile(this.doc, instructions(this.command, connectors, rules))
+      const docs = new Set(profiles.map((p) => this.doc(p.id)))
+      for (const { id, connectors: allowed, rules } of profiles) {
+        await writeFile(this.doc(id), instructions(this.command, connectors.filter((c) => allowed.includes(c.id)), rules))
+      }
+      // Of deleted profiles. Not subsessions.md: agents of an older Tango that still runs read it.
+      for (const name of await readdir(this.dir)) {
+        const file = path.join(this.dir, name)
+        if (/^subsessions-.+\.md$/.test(name) && !docs.has(file)) await rm(file, { force: true })
+      }
     }
     const done = this.writing.then(write, write)
     this.writing = done.catch(() => {})
@@ -140,14 +154,14 @@ ${
 
 const plain = (text: string) => text.replaceAll("<", "‹")
 
-/** The note put before a prompt: the session's key, and the tasks the user has rules for. */
-export function subsessionNote(hub: SubsessionHub, key: string, rules: SubsessionRule[]) {
-  const tasks = rules.map((r) => plain(r.task.trim().replace(/\s+/g, " "))).filter(Boolean)
+/** The note put before a prompt: the instructions file, the session's key, and the names of the user's tasks. */
+export function subsessionNote(doc: string, key: string, names: string[]) {
+  const tasks = names.map((name) => plain(name.trim().replace(/\s+/g, " "))).filter(Boolean)
   const when =
     tasks.length === 0
       ? "To run another agent in a subsession,"
       : `Do these tasks in a subsession: ${tasks.join("; ")}. Before you start any subsession,`
-  return `<tango-context>${when} read ${hub.doc} first. Your session key is ${key}.</tango-context>\n\n`
+  return `<tango-context>${when} read ${doc} first. Your session key is ${key}.</tango-context>\n\n`
 }
 
 export type ReportStatus = "done" | "stopped" | "failed" | "closed"

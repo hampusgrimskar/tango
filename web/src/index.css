@@ -198,6 +198,14 @@
     /* Favourite stars (model and agent pickers, settings), in their own amber. */
     --tg-star: #FBBF24;
 
+    /* The colours a profile can have (lib/profiles.ts): only its dot. */
+    --tg-profile-blue: #2F6FE0;
+    --tg-profile-amber: #D08700;
+    --tg-profile-green: #3B9150;
+    --tg-profile-teal: #12908E;
+    --tg-profile-violet: #8050E0;
+    --tg-profile-pink: #D6458F;
+
     /* Behind dialogs. */
     --tg-scrim: rgba(28, 28, 30, 0.12);
 
@@ -312,6 +320,13 @@
     --tg-attention: #F2A541;
     --tg-attention-bg: rgba(242, 165, 65, 0.14);
     --tg-attention-text: #F5B866;
+
+    --tg-profile-blue: #6B9BFF;
+    --tg-profile-amber: #F0B04F;
+    --tg-profile-green: #6CC37A;
+    --tg-profile-teal: #4CC5C0;
+    --tg-profile-violet: #A98BFA;
+    --tg-profile-pink: #F07EB5;
 
     --tg-scrim: rgba(0, 0, 0, 0.45);
 

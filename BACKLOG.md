@@ -13,17 +13,7 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-**Model profiles and orchestration** (user, 2026-12-28): every project has one profile, picked in the header
-(else the first, named Default), and may only use the connectors that are on in it. In settings, the group
-Orchestration holds Model profiles (the profiles with their connector switches and default model) and Subsession rules: a table with
-a row per task, shared by all profiles, and a column per profile with the model for that task. An empty cell uses
-the profile's default model, which new sessions start with too. There are no levels.
-- Done so far: built in server and web, uncommitted on `tango/b01220`; typecheck, lint and the profile tests
-  pass; both pages checked in the browser with fake agents. In `agent-socket.test.mjs` the Kiro fork test fails as
-  before.
-- Next step: the user tries it (their `~/.tango/profiles.json` with levels has to be set aside first, ask them),
-  then commit, merge `master`, and try it with real agents. The user stopped the second review of the blocking
-  before it was done, and wants no Opus subsessions now, only Sonnet on low.
+Nothing.
 
 ## Next up
 
@@ -41,16 +31,21 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-28: Model profiles: connectors and models per project (user; PR #184; Decisions: "Model profiles"). Checked in the browser with fake agents and by the user with real Kiro CLI. Not checked: OpenCode with a real agent, Windows, Linux; the second review of the blocking was stopped before it was done.
 - 2026-12-27: The blue "done" dot and the "The reply is done" notification wait for subsessions (user; PR #183). Checked in the browser with the fake agent in Light. Not checked: Electron, real agents, real system notifications.
 - 2026-12-27: Minimal settings pages and subsession rules as a table (user; PR #182; Decisions: "Look of the settings"). Checked in the browser with the fake agent, mostly in Dark. Not checked: Electron, other themes since the outlines went, real model names.
 - 2026-12-27: The subsessions tab shows the count and the spinner (user; PR #181; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent in Dark and Light. Not checked: Electron.
 - 2026-12-27: Black connector logo circles in dark mode, white in light (user; PR #180). Checked in the browser with the fake agent in the dark themes and two light ones. Not checked: Electron.
-- 2026-12-27: Interactive replies in the app settings and plainer model and agent pickers (user; PR #179; Decisions: "Model and agent pickers"). Checked in the browser with the fake agent. Not checked: Electron, real agents, other themes than Light and Dark for the pickers.
 
 ## Decisions
 
 Record decisions here so they are not re-discussed. Include the reason.
 
+- **Model profiles** (user, 2026-12-28): a profile belongs to a project, not to a session, so work projects never
+  use a connector that is not allowed there. Only the connector switches block. Tasks are shared by all profiles
+  and each profile picks a model per task, in one table. No shared levels (Fast, Balanced, Strong): profiles may
+  use other model families, and one had to look up what a level meant. Skills, starred models and agents,
+  permissions and the app's look are the same for all profiles.
 - **Look of the settings** (user, 2026-12-27): no outlined boxes; thin lines between rows. A subsession rule is one row, without its own on/off switch and without an "Everything else" row, which would be untrue: without a rule the agent decides. The whole app has `antialiased` (thinner text on macOS); font weights stay.
 - **Model and agent pickers** (user, 2026-12-27): no chevron or separator; the name is bright and the effort grey. They keep the hover backdrop: text lighting up would show nothing on a name that is already bright, and the row's other buttons have one.
 - **Subsessions run over Tango's own HTTP route and `tango` command** (user, 2026-12-26): no MCP

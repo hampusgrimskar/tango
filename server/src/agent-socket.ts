@@ -313,9 +313,11 @@ import {
  *                                              branch when its last turn ended, contextPercent =
  *                                              how full its context window was last, each null if
  *                                              unknown; unread = a turn ended while another session
- *                                              was on screen, and it has not been opened since; archived = the user archived it; turnStarted = when its running reply started (ms), else null;
+ *                                              was on screen, and it has not been opened since (false while one of its
+ *                                              subsessions works); archived = the user archived it; turnStarted = when its running reply started (ms), else null;
  *                                              state =
- *                                              "running" while it replies, "waiting" while it
+ *                                              "running" while it replies (a subsession: until its
+ *                                              parent has its report), "waiting" while it
  *                                              waits for a permission answer, "error" when its
  *                                              last turn failed, else null); after
  *                                              hello, the first prompt, each turn, permission
@@ -2082,8 +2084,17 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       return 0
     })
     if (made > 0) await sendProjects()
+    const slotOf = (s: StoredSession) => live.find((l) => holds(l, s.connectorId, s.sessionId))
+    // Subsessions whose parent has not got their report yet: they still work, also when their own
+    // turn is over (their slot may even be closed). So no list has both idle just before the
+    // parent's reply to the report starts.
+    const onTask = live.flatMap((l) => [...(l.tasks ?? [])])
+    const taskOf = (s: StoredSession) => onTask.find((l) => holds(l, s.connectorId, s.sessionId))
+    const working = (s: StoredSession) => taskOf(s) ?? (slotOf(s)?.busy ? slotOf(s) : undefined)
+    // The parents of the subsessions that work now (also for the user, without a task).
+    const waitedFor = new Set(stored.filter(working).map((s) => s.parent))
     const sessions = stored.map((s) => {
-      const slot = live.find((l) => holds(l, s.connectorId, s.sessionId))
+      const slot = slotOf(s)
       return {
         connectorId: s.connectorId,
         id: uiId(s),
@@ -2093,14 +2104,15 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         preview: s.preview ?? null,
         branch: s.branch ?? null,
         contextPercent: s.usage?.percent ?? null,
-        unread: s.unread === true,
+        // Not done while a subsession works; stored as it is, so the mark shows afterwards.
+        unread: s.unread === true && !waitedFor.has(uiId(s)),
         parent: s.parent ?? null,
         started: s.started ?? null,
         archived: s.archived === true,
-        turnStarted: slot?.busy ? slot.turnStarted : null,
-        // Live sessions: replying, or waiting for the user's answer to a permission request; else
+        turnStarted: working(s)?.turnStarted ?? null,
+        // Live sessions: working, or waiting for the user's answer to a permission request; else
         // "error" when its last turn failed.
-        state: slot?.asks.size ? "waiting" : slot?.busy ? "running" : s.failed ? "error" : null,
+        state: slot?.asks.size ? "waiting" : working(s) ? "running" : s.failed ? "error" : null,
       }
     })
     send({ type: "sessions", sessions })
@@ -2954,6 +2966,8 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       if (slot.task === undefined) parent.tasks?.delete(slot)
       ;(parent.reports ??= []).push(reportNote(ended, text))
       await sendReports(parent)
+      // A stopped parent starts no turn: the list must still say its subsession is done.
+      await sendSessions()
     }
     work.track(report(), "Could not report a subsession")
   }

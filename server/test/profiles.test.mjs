@@ -16,17 +16,34 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 /** The tasks of the tests. */
 const TASKS = [{ id: "find", name: "find it" }, { id: "fix", name: "fix it", instructions: "Test it" }]
 /** Models of these connectors: the first one's for new sessions and "find it", the last one's for "fix it". */
-const models = (first, last = first) => ({ standard: { connectorId: first }, tasks: { find: { connectorId: first }, fix: { connectorId: last } } })
+const models = (first, last = first) => ({ standard: { connectorId: first }, tasks: picks({ find: { connectorId: first }, fix: { connectorId: last } }) })
+/** TASKS with these models by id. */
+const picks = (by) => TASKS.map((task) => ({ ...task, pick: by[task.id] }))
 /** Which connectors are on. */
 const on = (...ids) => ({ claude: ids.includes("claude"), kiro: ids.includes("kiro") })
 /** A profile with these connectors on. */
-const profile = (id, connectors, more = {}) => ({ id, name: id[0].toUpperCase() + id.slice(1), color: "blue", connectors: on(...connectors), ...models(...connectors), ...more })
+const profile = (id, connectors, more = {}) => ({
+  id, name: id[0].toUpperCase() + id.slice(1), color: "blue", connectors: on(...connectors), subsessions: true,
+  autoApprove: { kinds: [], mcp: {} }, favouriteModels: {}, favouriteAgents: {}, ...models(...connectors), ...more,
+})
 const WORK = profile("work", ["kiro"])
-const HOME = profile("home", ["claude"], { tasks: { find: { connectorId: "claude", model: "small" }, fix: { connectorId: "claude", model: "big", effort: "high" } } })
-/** profiles.json: these profiles, and other values of what they share. */
+const HOME = profile("home", ["claude"], {
+  tasks: picks({ find: { connectorId: "claude", model: "small" }, fix: { connectorId: "claude", model: "big", effort: "high" } }),
+})
+/** profiles.json: these profiles, and other values beside them. */
 const file = (at, profiles, projects = {}, shared = {}) =>
   JSON.stringify({
-    tasks: TASKS, subsessions: true, autoApprove: { kinds: [], mcp: {} }, profiles,
+    profiles,
+    projects: Object.fromEntries(Object.entries(projects).map(([name, id]) => [at(name), id])),
+    ...shared,
+  })
+/** profiles.json in the shape from before every profile had its own tasks, switch, rules and stars. */
+const oldFile = (at, profiles, projects = {}, shared = {}) =>
+  JSON.stringify({
+    tasks: TASKS, subsessions: true, autoApprove: { kinds: [], mcp: {} },
+    profiles: profiles.map(({ subsessions, autoApprove, favouriteModels, favouriteAgents, tasks, ...p }) => ({
+      ...p, tasks: Object.fromEntries(tasks.filter((task) => task.pick).map((task) => [task.id, task.pick])),
+    })),
     projects: Object.fromEntries(Object.entries(projects).map(([name, id]) => [at(name), id])),
     ...shared,
   })
@@ -180,18 +197,20 @@ describe("profiles", { concurrency: 4 }, () => {
       rule("changes", "sonnet", "medium"), rule("design", "opus", "medium"),
       rule("bugs", "opus", "high"), rule("speed", "opus", "high"), rule("review", "opus", "high"),
     ]
-    const s = await setup(t, { settings: { autoApprove, subsessions: false, subsessionRules: rules, lastConnector: "kiro" } })
-    const { tasks, profiles, ...shared } = await s.stored()
-    assert.deepEqual(shared, { subsessions: false, autoApprove, projects: {} })
+    const s = await setup(t, { settings: { autoApprove, subsessions: false, subsessionRules: rules, lastConnector: "kiro", favouriteModels: { kiro: ["m"] } } })
+    const { profiles, ...shared } = await s.stored()
+    assert.deepEqual(shared, { projects: {} })
     assert.equal(profiles.length, 1)
-    const { id, color, tasks: picks, ...first } = profiles[0]
+    const { id, color, tasks, ...first } = profiles[0]
     assert.ok(id && color)
-    assert.deepEqual(first, { name: "Default", connectors: on("claude", "kiro"), standard: { connectorId: "kiro" } })
+    assert.deepEqual(first, {
+      name: "Default", connectors: on("claude", "kiro"), standard: { connectorId: "kiro" },
+      subsessions: false, autoApprove, favouriteModels: { kiro: ["m"] }, favouriteAgents: {},
+    })
     assert.deepEqual(
-      tasks.map((task) => [task.name, task.instructions, picks[task.id]]),
+      tasks.map((task) => [task.name, task.instructions, task.pick]),
       rules.map(({ task, instructions, ...pick }) => [task, instructions, pick])
     )
-    assert.equal(Object.keys(picks).length, rules.length)
     // Only the first start does: a later one keeps the profiles.
     const c = await s.open()
     await c.change({ type: "update_profile", id, changes: { name: "Mine" } })
@@ -201,8 +220,8 @@ describe("profiles", { concurrency: 4 }, () => {
 
   test("the first start gives a task of a connector that is gone, or a rule without a model, no model of its own", async (t) => {
     const read = async (settings) => {
-      const { tasks, profiles } = await (await setup(t, { settings })).stored()
-      return { standard: profiles[0].standard, tasks: tasks.map((task) => [task.name, profiles[0].tasks[task.id] ?? null]) }
+      const { profiles } = await (await setup(t, { settings })).stored()
+      return { standard: profiles[0].standard, tasks: profiles[0].tasks.map((task) => [task.name, task.pick ?? null]) }
     }
     assert.deepEqual(await read({}), { standard: { connectorId: "claude" }, tasks: [] })
     const few = await read({ lastConnector: "gone", subsessionRules: [{ task: "a", connectorId: "kiro" }, { task: "b", connectorId: "gone", model: "x" }] })
@@ -242,19 +261,23 @@ describe("profiles", { concurrency: 4 }, () => {
     assert.deepEqual((await s.stored()).projects, {})
   })
 
-  test("a new profile has every connector on, the model for new sessions of the first one and no task models", async (t) => {
+  test("a new profile has every connector on, the model for new sessions of the first one, and no tasks, rules or stars", async (t) => {
     const s = await setup(t, { state: [HOME], projects: { two: "home" } })
     const c = await s.open()
     assert.equal(await c.change({ type: "add_profile", id: "work", name: "Work" }), "saved")
     const [first, work] = (await s.stored()).profiles
     assert.deepEqual(work.connectors, on("claude", "kiro"))
-    assert.deepEqual([work.standard, work.tasks], [first.standard, {}])
+    assert.deepEqual(
+      [work.standard, work.tasks, work.subsessions, work.autoApprove, work.favouriteModels, work.favouriteAgents],
+      [first.standard, [], false, { kinds: [], mcp: {} }, {}, {}]
+    )
     // Projects can have it at once, with what is off in the first one.
     assert.equal(await c.change(assign("work", "one", s.at)), "saved")
     await c.work("one", "kiro", "hi")
     await c.said(/echo: hi/)
     // Its models are its own.
-    await c.change({ type: "update_profile", id: "work", changes: { tasks: { find: { connectorId: "kiro" } } } })
+    await c.change({ type: "add_task", profileId: "work", id: "find" })
+    await c.change({ type: "update_task", profileId: "work", id: "find", changes: { pick: { connectorId: "kiro" } } })
     assert.deepEqual((await s.stored()).profiles[0].tasks, HOME.tasks)
     assert.match(await c.change({ type: "set_project_profile", root: "/not/a/project", id: "work" }), /Unknown project/)
   })
@@ -291,7 +314,9 @@ describe("profiles", { concurrency: 4 }, () => {
 
   test("turning a connector off moves the model for new sessions and clears its task models, in one change", async (t) => {
     const s = await setup(t, {
-      state: [HOME, profile("both", ["claude"], { connectors: on("claude", "kiro"), tasks: { find: { connectorId: "claude", model: "small" }, fix: { connectorId: "kiro", model: "big", effort: "high" } } })],
+      state: [HOME, profile("both", ["claude"], {
+        connectors: on("claude", "kiro"), tasks: picks({ find: { connectorId: "claude", model: "small" }, fix: { connectorId: "kiro", model: "big", effort: "high" } }),
+      })],
       projects: { one: "both" },
     })
     const c = await s.open()
@@ -303,15 +328,17 @@ describe("profiles", { concurrency: 4 }, () => {
     assert.deepEqual(c.messages().filter((m) => m.type === "profiles").length, 1)
     const kiro = { connectorId: "kiro" }
     const after = { ...(await both()) }
-    assert.deepEqual([after.connectors, after.standard, after.tasks], [on("kiro"), kiro, { fix: { connectorId: "kiro", model: "big", effort: "high" } }])
+    assert.deepEqual([after.connectors, after.standard, after.tasks], [on("kiro"), kiro, [TASKS[0], { ...TASKS[1], pick: { connectorId: "kiro", model: "big", effort: "high" } }]])
     // The other profile keeps its own.
     assert.deepEqual((await s.stored()).profiles[0], HOME)
     // Refused: the last one that is on, and a model of one that is off or unknown. Nothing changes.
     assert.match(await change({ connectors: { kiro: false } }), /Both needs a connector that is on/)
-    for (const changes of [{ standard: { connectorId: "claude" } }, { tasks: { find: { connectorId: "claude", model: "small" } } }]) assert.match(await change(changes), /is off in Both/)
+    assert.match(await change({ standard: { connectorId: "claude" } }), /is off in Both/)
+    const task = (changes) => c.change({ type: "update_task", profileId: "both", id: "find", changes })
+    assert.match(await task({ pick: { connectorId: "claude", model: "small" } }), /is off in Both/)
     for (const standard of [{ connectorId: "unknown" }, { model: "big" }, null, "kiro"]) assert.match(await change({ standard }), /Expected a model/)
     for (const connectors of [{ unknown: true }, { claude: "yes" }, {}, null]) assert.match(await change({ connectors }), /Expected connectors/)
-    assert.match(await change({ tasks: { nothing: kiro } }), /task no longer exists/)
+    assert.match(await c.change({ type: "update_task", profileId: "both", id: "nothing", changes: {} }), /task no longer exists/)
     assert.deepEqual(await both(), after)
     // A new session has the connector that is left, also when the page names the other one.
     c.send({ type: "start" })
@@ -321,7 +348,7 @@ describe("profiles", { concurrency: 4 }, () => {
     // On again: its models stay as they are until they are picked. Models alone turn nothing on or off.
     assert.equal(await change({ connectors: { claude: true } }), "saved")
     assert.deepEqual((await both()).standard, kiro)
-    assert.equal(await change({ tasks: { fix: kiro } }), "saved")
+    assert.equal(await task({ pick: kiro }), "saved")
     assert.deepEqual((await both()).connectors, on("claude", "kiro"))
     assert.equal(await attempt(s, "one", "claude"), null)
   })
@@ -455,19 +482,21 @@ describe("profiles", { concurrency: 4 }, () => {
     assert.deepEqual([(await s.heard("kiro")).filter((m) => / (one|two)$/.test(m)), (await s.heard("claude")).filter((m) => / (one|two)$/.test(m))].flat().filter((m) => m.startsWith("session/")), ["session/new one", "session/new two"])
   })
 
-  test("the permissions are shared, also by subsessions and sessions in the background", async (t) => {
+  test("the permissions are those of the profile, also for subsessions and sessions in the background", async (t) => {
     const s = await setup(t, { state: [WORK, HOME], projects: { one: "home", two: "work" } })
     const c = await s.open()
-    assert.match(await c.change({ type: "update_shared", changes: { autoApprove: { kinds: "all" } } }), /Expected autoApprove/)
+    assert.match(await c.change({ type: "update_profile", id: "home", changes: { autoApprove: { kinds: "all" } } }), /Expected autoApprove/)
     await c.work("one", "claude", "tango spawn claude 'later permission'")
     await c.said(/Started subsession/)
-    assert.equal(await c.change({ type: "update_shared", changes: { autoApprove: { kinds: ["execute"], mcp: {} } } }), "saved")
+    assert.equal(await c.change({ type: "update_profile", id: "home", changes: { autoApprove: { kinds: ["execute"], mcp: {} } } }), "saved")
     c.send({ type: "set_cwd", path: s.at("two") })
     await c.until((m) => m.type === "session" && m.connectorId === "kiro")
     await c.until((m) => m.type === "sessions" && m.sessions.find((e) => e.parent && e.preview?.includes("allow_once")))
+    // A session of the other profile is still asked.
+    c.clear()
     c.prompt("kiro", "permission")
-    await c.said(/outcome: selected allow_once/)
-    assert.equal(c.messages().findLast((m) => m.type === "permission_answered").auto, true)
+    await c.until((m) => m.type === "permission_request")
+    assert.ok(!c.messages().some((m) => m.type === "permission_answered"))
   })
 
   test("subsessions that are off are not told of and refused", async (t) => {
@@ -476,7 +505,7 @@ describe("profiles", { concurrency: 4 }, () => {
     await c.work("one", "claude", "show note")
     await c.said(/Your session key is \S+\./)
     const key = /Your session key is (\S+)\./.exec(c.text())[1]
-    await c.change({ type: "update_shared", changes: { subsessions: false } })
+    await c.change({ type: "update_profile", id: "home", changes: { subsessions: false } })
     c.clear()
     c.prompt("claude", "show note")
     await c.said(/no subsession note/)
@@ -914,30 +943,34 @@ describe("profiles", { concurrency: 4 }, () => {
     assert.deepEqual(await s.heard("claude"), [])
     await writeFile(s.at("settings.json"), JSON.stringify({ autoApprove: { kinds: ["read"], mcp: {} } }))
     await s.restart()
-    assert.deepEqual((await s.stored()).autoApprove.kinds, ["read"])
+    assert.deepEqual((await s.stored()).profiles[0].autoApprove.kinds, ["read"])
   })
 
   test("one entry that cannot be read makes the whole file unreadable, and it stays as it is", async (t) => {
     const state = (profiles, projects, shared) => (at) => file(at, profiles, projects, shared)
-    const find = (pick) => ({ ...WORK, tasks: { ...WORK.tasks, find: pick } })
+    const find = (pick) => ({ ...WORK, tasks: [{ ...TASKS[0], pick }, TASKS[1]] })
     for (const [what, make] of Object.entries({
       "no name": state([{ ...WORK, name: "" }, HOME], { one: "work" }),
       "an id that is no text": state([{ ...WORK, id: 7 }, HOME], { one: "work" }),
       "an unknown colour": state([{ ...WORK, color: "beige" }, HOME], { one: "work" }),
       "a task's model without a connector": state([HOME, find({ model: "big" })]),
       "a task's model that is none": state([HOME, find(null)]),
-      "a model of an unknown task": state([HOME, { ...WORK, tasks: { ...WORK.tasks, other: { connectorId: "claude" } } }]),
+      "two tasks with one id": state([HOME, { ...WORK, tasks: [TASKS[0], TASKS[0]] }]),
+      "tasks that are no list": state([HOME, { ...WORK, tasks: { find: { connectorId: "claude" } } }]),
       "a model for new sessions that is none": state([HOME, { ...WORK, standard: { model: "big" } }]),
       "task models without a model for new sessions": state([HOME, { ...WORK, standard: null }]),
       "something unknown": state([HOME, { ...WORK, more: true }]),
       "no connector switches": state([HOME, { ...WORK, connectors: undefined }]),
       "a list of connectors": state([HOME, { ...WORK, connectors: ["kiro"] }]),
       "a switch that is not on or off": state([HOME, { ...WORK, connectors: { claude: "off", kiro: true } }]),
-      "an unknown approval": state([HOME, WORK], {}, { autoApprove: { kinds: ["everything"], mcp: {} } }),
-      "a task with a level": state([HOME, WORK], {}, { tasks: [{ id: "find", name: "x", level: "x" }, TASKS[1]] }),
-      "levels beside the tasks": state([HOME, WORK], {}, { levels: [{ id: "light", name: "Light" }] }),
-      "a file with levels and no tasks": state([{ ...WORK, tasks: undefined, levels: { light: { connectorId: "kiro" } } }], {}, { tasks: [], levels: [{ id: "light", name: "Light" }] }),
-      "subsessions that are not on or off": state([HOME, WORK], {}, { subsessions: "no" }),
+      "an unknown approval": state([HOME, { ...WORK, autoApprove: { kinds: ["everything"], mcp: {} } }]),
+      "no approval": state([HOME, { ...WORK, autoApprove: undefined }]),
+      "a task with a level": state([HOME, { ...WORK, tasks: [{ id: "find", name: "x", level: "x" }, TASKS[1]] }]),
+      "stars that are no list": state([HOME, { ...WORK, favouriteModels: { kiro: "big" } }]),
+      "stars that are listed empty": state([HOME, { ...WORK, favouriteAgents: { kiro: [] } }]),
+      "tasks beside the profiles": state([HOME, WORK], {}, { tasks: [] }),
+      "levels beside the profiles": state([HOME, WORK], {}, { levels: [{ id: "light", name: "Light" }] }),
+      "subsessions that are not on or off": state([HOME, { ...WORK, subsessions: "no" }]),
       "the step of an earlier version": state([HOME, WORK], {}, { choose: true }),
       "two with one id": state([HOME, { ...WORK, id: "home" }]),
       "a choice that is no text": state([HOME], { one: 7 }),
@@ -1342,45 +1375,52 @@ describe("profiles", { concurrency: 4 }, () => {
 
   // Tasks and the models of the profiles.
 
-  test("tasks are added and deleted in every profile, and an empty cell resolves to the model for new sessions", async (t) => {
+  test("tasks are added and deleted in one profile, and one without a model uses the model for new sessions", async (t) => {
     const s = await setup(t, { state: [{ ...HOME, standard: { connectorId: "claude", model: "small", effort: "low" } }, WORK] })
     const [c, other] = [await s.open(), await s.open()]
-    assert.equal(await c.change({ type: "add_task", id: "new" }), "saved")
-    assert.deepEqual((await s.stored()).tasks.at(-1), { id: "new", name: "" })
-    assert.deepEqual((await s.stored()).profiles.map((p) => Object.keys(p.tasks)), [["find", "fix"], ["find", "fix"]])
+    assert.equal(await c.change({ type: "add_task", profileId: "home", id: "new" }), "saved")
+    assert.deepEqual((await s.stored()).profiles.map((p) => p.tasks.at(-1)), [{ id: "new", name: "" }, WORK.tasks[1]])
+    assert.deepEqual((await s.stored()).profiles.map((p) => p.tasks.map((task) => task.id)), [["find", "fix", "new"], ["find", "fix"]])
     // Other windows see it.
     const told = await other.until((m) => m.type === "profiles")
-    assert.deepEqual(told.tasks.map((task) => task.id), ["find", "fix", "new"])
-    await c.change({ type: "update_task", id: "new", changes: { name: "look" } })
+    assert.deepEqual(told.profiles[0].tasks.map((task) => task.id), ["find", "fix", "new"])
+    assert.match(await c.change({ type: "add_task", profileId: "nobody", id: "x" }), /profile no longer exists/)
+    assert.match(await c.change({ type: "add_task", profileId: "work", id: "new" }), /saved/)
+    assert.match(await c.change({ type: "add_task", profileId: "home", id: "new" }), /task exists already/)
+    await c.change({ type: "update_task", profileId: "home", id: "new", changes: { name: "look" } })
     await s.doc("home", /### look\n\n- connector: `claude`\n- `--model small`\n- `--effort low`/)
-    await s.doc("work", /### look\n\n- connector: `kiro`\n(?!-)/)
-    // It follows the model for new sessions; null clears a cell.
-    await c.change({ type: "update_profile", id: "home", changes: { standard: { connectorId: "claude", model: "big" }, tasks: { fix: null } } })
-    assert.deepEqual(Object.keys((await s.stored()).profiles[0].tasks), ["find"])
+    await s.doc("work", /### find it\n\n- connector: `kiro`/)
+    assert.doesNotMatch(await s.doc("work"), /### look/)
+    // It follows the model for new sessions; null clears the model.
+    await c.change({ type: "update_profile", id: "home", changes: { standard: { connectorId: "claude", model: "big" } } })
+    await c.change({ type: "update_task", profileId: "home", id: "fix", changes: { pick: null } })
+    assert.ok(!("pick" in (await s.stored()).profiles[0].tasks[1]))
     await s.doc("home", /### fix it\n\n- connector: `claude`\n- `--model big`\n\nTest it[\s\S]*### look\n\n- connector: `claude`\n- `--model big`/)
-    assert.equal(await c.change({ type: "remove_task", id: "fix" }), "saved")
-    assert.deepEqual((await s.stored()).profiles.map((p) => Object.keys(p.tasks)), [["find"], ["find"]])
+    assert.equal(await c.change({ type: "remove_task", profileId: "home", id: "fix" }), "saved")
+    assert.deepEqual((await s.stored()).profiles.map((p) => p.tasks.map((task) => task.id)), [["find", "new"], ["find", "fix", "new"]])
     // What is stored can be read again.
     await s.restart()
-    assert.deepEqual((await s.open()).messages()[0].profiles.tasks.map((task) => task.id), ["find", "new"])
+    assert.deepEqual((await s.open()).messages()[0].profiles.profiles[0].tasks.map((task) => task.id), ["find", "new"])
   })
 
   test("the instructions change with a task and a model", async (t) => {
     const s = await setup(t, { state: [{ ...HOME, connectors: on("claude", "kiro") }, WORK] })
     const c = await s.open()
     await s.doc("home", /### find it\n\n- connector: `claude`\n- `--model small`/)
-    // A task's model, in one profile.
-    await c.change({ type: "update_profile", id: "home", changes: { tasks: { find: { connectorId: "kiro", model: "big", effort: "low" } } } })
+    // A task's model.
+    await c.change({ type: "update_task", profileId: "home", id: "find", changes: { pick: { connectorId: "kiro", model: "big", effort: "low" } } })
     assert.match(await s.doc("home", /### find it\n\n- connector: `kiro`\n- `--model big`\n- `--effort low`/), /Connectors: `claude` \(Claude\), `kiro` \(Kiro\)/)
     assert.doesNotMatch(await s.doc("work"), /`--model|laude/)
-    // A task's name and instructions, in all of them.
-    await c.change({ type: "update_task", id: "find", changes: { name: "look", instructions: "Look well" } })
+    // A task's name and instructions, in its profile only.
+    await c.change({ type: "update_task", profileId: "home", id: "find", changes: { name: "look", instructions: "Look well" } })
     await s.doc("home", /### look\n\n- connector: `kiro`\n[\s\S]*Look well/)
-    await s.doc("work", /### look\n\n- connector: `kiro`\n[\s\S]*Look well/)
-    await c.change({ type: "update_task", id: "find", changes: { instructions: "" } })
-    assert.ok(!("instructions" in (await s.stored()).tasks[0]))
-    await c.change({ type: "remove_task", id: "fix" })
-    for (const id of ["home", "work"]) await s.doc(id, /^(?![\s\S]*fix it)[\s\S]*### look/)
+    assert.doesNotMatch(await s.doc("work"), /look/)
+    await c.change({ type: "update_task", profileId: "home", id: "find", changes: { instructions: "" } })
+    assert.ok(!("instructions" in (await s.stored()).profiles[0].tasks[0]))
+    assert.equal((await s.stored()).profiles[0].tasks[0].pick.model, "big")
+    await c.change({ type: "remove_task", profileId: "home", id: "fix" })
+    await s.doc("home", /^(?![\s\S]*fix it)[\s\S]*### look/)
+    await s.doc("work", /### fix it/)
   })
 
   test("a new session has the model and effort of its project's profile", async (t) => {
@@ -1472,7 +1512,7 @@ describe("profiles", { concurrency: 4 }, () => {
     const gone = { connectorId: "claude", model: "gone", effort: "low" }
     const list = { updatedAt: "2026-01-01", choices: ["big", "small"].map((id) => ({ id, name: id })) }
     const s = await setup(t, {
-      state: [profile("home", ["claude"], { standard: gone, tasks: { find: gone, fix: { connectorId: "claude", model: "small" } } }), WORK], projects: { one: "home" },
+      state: [profile("home", ["claude"], { standard: gone, tasks: picks({ find: gone, fix: { connectorId: "claude", model: "small" } }) }), WORK], projects: { one: "home" },
       prepare: (at) => writeFile(at("models.json"), JSON.stringify({ agents: { claude: list } })),
     })
     const c = await s.open()
@@ -1490,5 +1530,108 @@ describe("profiles", { concurrency: 4 }, () => {
     assert.match(doc, /### fix it\n\n- connector: `claude`\n- `--model small`/)
     // The choice stays, to show it as missing.
     assert.deepEqual((await s.stored()).profiles[0].standard, gone)
+  })
+
+  // The shape from before every profile had its own tasks, switch, rules and stars.
+
+  test("a file in the old shape is upgraded once: each profile gets the tasks, the switch, the rules and the stars", async (t) => {
+    const rules = { kinds: ["read"], mcp: { claude: ["jira"] } }
+    const kiroTasks = [TASKS[0], { ...TASKS[1], pick: { connectorId: "kiro", model: "big" } }]
+    const s = await setup(t, {
+      settings: { favouriteModels: { claude: ["big"], kiro: [] }, favouriteAgents: { kiro: ["agent"] } },
+      prepare: (at) =>
+        writeFile(at("profiles.json"), oldFile(at, [HOME, { ...WORK, tasks: kiroTasks }], { one: "work" }, { subsessions: false, autoApprove: rules })),
+    })
+    const stored = await s.stored()
+    const stars = { favouriteModels: { claude: ["big"] }, favouriteAgents: { kiro: ["agent"] } }
+    assert.deepEqual(stored.profiles, [
+      { ...HOME, subsessions: false, autoApprove: rules, ...stars },
+      // The task without a model keeps none: it uses the profile's model for new sessions.
+      { ...WORK, tasks: kiroTasks, subsessions: false, autoApprove: rules, ...stars },
+    ])
+    assert.deepEqual(Object.keys(stored), ["profiles", "projects"])
+    assert.deepEqual(Object.values(stored.projects), ["work"])
+    // The profiles are their own: a change in one is not in the other.
+    const c = await s.open()
+    assert.equal(c.messages()[0].profiles.profiles[0].subsessions, false)
+    assert.equal(await c.change({ type: "update_profile", id: "work", changes: { autoApprove: { kinds: [], mcp: {} }, favouriteModels: { kiro: ["x"] } } }), "saved")
+    const after = (await s.stored()).profiles
+    assert.deepEqual([after[0].autoApprove, after[0].favouriteModels], [rules, { claude: ["big"] }])
+    // It stays as it is after a restart, and its instructions are those of the profile.
+    await s.restart()
+    assert.deepEqual((await s.stored()).profiles, after)
+    await s.doc("home", /### find it\n\n- connector: `claude`\n- `--model small`/)
+  })
+
+  test("a file in the old shape with one entry that cannot be read stays as it is", async (t) => {
+    let text
+    const s = await setup(t, {
+      prepare: (at) => writeFile(at("profiles.json"), (text = oldFile(at, [HOME, { ...WORK, color: "beige" }], {}))),
+    })
+    const c = await s.open()
+    c.prompt("claude", "secret")
+    await c.error(/Could not read the profiles/)
+    assert.equal(await readFile(s.at("profiles.json"), "utf8"), text)
+    assert.deepEqual(await s.heard("claude"), [])
+  })
+
+  // Import.
+
+  test("import_tasks copies tasks as new ones, with the model for new sessions when the model cannot be used, and numbers a name that is taken", async (t) => {
+    const list = { updatedAt: "2026-01-01", choices: ["big", "small"].map((id) => ({ id, name: id })) }
+    const pick = (connectorId, model) => ({ connectorId, ...(model ? { model } : {}) })
+    const task = (id, name, to, more = {}) => ({ id, name, ...(to ? { pick: to } : {}), ...more })
+    const source = profile("source", ["kiro"], {
+      connectors: on("claude", "kiro"), standard: pick("kiro", "small"),
+      tasks: [
+        task("gone", "gone model", pick("kiro", "gone")),
+        task("off", "off connector", pick("claude", "big")),
+        task("good", "good", pick("kiro", "big"), { instructions: "Be brief" }),
+        task("none", "no model"),
+        task("same", "taken"),
+      ],
+    })
+    const target = profile("target", ["kiro"], {
+      connectors: on("kiro"), standard: { connectorId: "kiro", model: "big", effort: "low" }, tasks: [task("t1", "taken"), task("t2", "gone model")],
+    })
+    const s = await setup(t, { state: [source, target], prepare: (at) => writeFile(at("models.json"), JSON.stringify({ agents: { kiro: list } })) })
+    const c = await s.open()
+    const from = (...ids) => ids.map((taskId) => ({ profileId: "source", taskId }))
+    assert.equal(await c.change({ type: "import_tasks", profileId: "target", from: from("gone", "off", "good", "none", "same") }), "saved")
+    const { tasks } = (await s.stored()).profiles[1]
+    const standard = { connectorId: "kiro", model: "big", effort: "low" }
+    assert.deepEqual(
+      tasks.slice(2).map(({ id, ...rest }) => rest),
+      [
+        { name: "gone model (2)", pick: standard },
+        { name: "off connector", pick: standard },
+        { name: "good", instructions: "Be brief", pick: pick("kiro", "big") },
+        // No model of its own in the source: the model for new sessions there.
+        { name: "no model", pick: pick("kiro", "small") },
+        { name: "taken (2)", pick: pick("kiro", "small") },
+      ]
+    )
+    const ids = tasks.map((entry) => entry.id)
+    assert.equal(new Set(ids).size, 7)
+    assert.ok(tasks.slice(2).every((entry) => !["gone", "off", "good", "none", "same"].includes(entry.id)))
+    // The source is as it was, and the copy is its own.
+    assert.deepEqual((await s.stored()).profiles[0], source)
+    await c.change({ type: "update_task", profileId: "target", id: ids[4], changes: { name: "changed" } })
+    assert.equal((await s.stored()).profiles[0].tasks[2].name, "good")
+    // The next free number.
+    assert.equal(await c.change({ type: "import_tasks", profileId: "target", from: from("same", "same") }), "saved")
+    assert.deepEqual((await s.stored()).profiles[1].tasks.slice(-2).map((entry) => entry.name), ["taken (3)", "taken (4)"])
+    await s.doc("target", /### taken \(3\)\n\n- connector: `kiro`\n- `--model small`/)
+  })
+
+  test("import_tasks refuses what it cannot find, and a task that is no list", async (t) => {
+    const s = await setup(t, { state: [HOME, WORK] })
+    const c = await s.open()
+    const change = (message) => c.change({ type: "import_tasks", profileId: "work", ...message })
+    assert.match(await change({ from: [{ profileId: "home", taskId: "nothing" }] }), /task no longer exists/)
+    assert.match(await change({ from: [{ profileId: "nobody", taskId: "find" }] }), /profile no longer exists/)
+    assert.match(await c.change({ type: "import_tasks", profileId: "nobody", from: [{ profileId: "home", taskId: "find" }] }), /profile no longer exists/)
+    for (const from of [[], "find", undefined, [null]]) assert.match(await change({ from }), /Expected from|no longer exists/)
+    assert.deepEqual((await s.stored()).profiles[1], WORK)
   })
 })

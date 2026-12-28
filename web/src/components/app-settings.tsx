@@ -1,12 +1,12 @@
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import {
   BotIcon,
   BoxIcon,
   CpuAiIcon,
   KeyboardIcon,
-  LayersIcon,
   NetworkIcon,
   PaletteIcon,
+  PlugIcon,
   SettingsIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
@@ -19,7 +19,8 @@ import { useFolderPicker } from "@/components/folder-picker"
 import { KeybindSettings } from "@/components/keybind-settings"
 import { ModelProfileSettings } from "@/components/model-profile-settings"
 import { FILLED_FIELD, SettingRow, SettingsGroup, SettingsPage } from "@/components/settings-parts"
-import { ProfilesError } from "@/components/profile-menu"
+import { ProfilePicker } from "@/components/profile-picker"
+import { profileSubtitle, ProfilesError } from "@/components/profile-parts"
 import { SkillSettings } from "@/components/skill-settings"
 import { SubsessionRules } from "@/components/subsession-rules"
 import { useTheme, type Theme } from "@/components/theme-provider"
@@ -28,8 +29,9 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import type { Choice, ChoiceList, ConnectorInfo, ListRefresh, Project, SkillList, SkillRequest } from "@/lib/agent"
+import { NO_RULES } from "@/lib/auto-approve"
 import type { NotificationSetting } from "@/lib/notifications"
-import { changeShared, useProfiles } from "@/lib/profiles"
+import { setAutoApprove, useProfiles } from "@/lib/profiles"
 import { CODE_SIZES, DEFAULT_PROJECTS_FOLDER, setSetting, useSetting } from "@/lib/settings"
 import { findsPage, SettingsSearch } from "@/lib/settings-search"
 import { EXTRA_THEMES } from "@/lib/themes"
@@ -46,19 +48,20 @@ const GROUPS = [
     ],
   },
   {
-    name: "Agents",
-    tabs: [
-      { id: "models", name: "Models", icon: CpuAiIcon },
-      { id: "agents", name: "Agents", icon: BotIcon },
-      { id: "skills", name: "Skills", icon: BoxIcon },
-      { id: "permissions", name: "Permissions", icon: ShieldCheckIcon },
-    ],
+    name: "Shared",
+    note: "Used by all profiles",
+    tabs: [{ id: "skills", name: "Skills", icon: BoxIcon }],
   },
   {
-    name: "Orchestration",
+    name: "Agents",
+    // The profile picker sits above this group: its pages edit the selected profile.
+    forProfile: true,
     tabs: [
-      { id: "model-profiles", name: "Model profiles", icon: LayersIcon, words: "Orchestration" },
-      { id: "subsession-rules", name: "Subsession rules", icon: NetworkIcon, words: "Orchestration" },
+      { id: "connectors", name: "Connectors", icon: PlugIcon, words: "Model profiles Default model" },
+      { id: "models", name: "Models", icon: CpuAiIcon },
+      { id: "agents", name: "Agents", icon: BotIcon },
+      { id: "permissions", name: "Permissions", icon: ShieldCheckIcon },
+      { id: "orchestration", name: "Orchestration", icon: NetworkIcon, words: "Subsession rules Tasks Subsessions" },
     ],
   },
 ] as const
@@ -83,6 +86,8 @@ interface AppSettingsProps {
   projects: Project[]
   /** The profile of the project on screen: the one its page opens with. */
   profileId: string | undefined
+  /** The profile was picked in the settings (null: back to that of the project on screen). */
+  onProfileChange: (id: string | null) => void
   notifications: NotificationSetting
   /** Interactive replies: buttons, fields and the title. */
   choices: boolean
@@ -107,9 +112,11 @@ interface AppSettingsProps {
 export function AppSettings(props: AppSettingsProps) {
   const { open, onOpenChange, tab, onTabChange } = props
   const [search, setSearch] = useState("")
-  const { autoApprove, error: profilesError } = useProfiles()
-  /** The profile picked on its page; null: that of the project on screen. */
-  const [pickedId, setPickedId] = useState<string | null>(null)
+  const profileState = useProfiles()
+  const { error: profilesError } = profileState
+  /** The profile that the pages of the Agents group edit. */
+  const selected = profileState.profiles.find((p) => p.id === props.profileId) ?? profileState.profiles[0]
+  const subtitle = selected ? profileSubtitle(profileState, props.projects, selected) : undefined
   const query = search.trim().toLowerCase()
   const found = TABS.filter((page) => findsPage(page.name, query) || findsPage(page.words, query))
   const setOpen = (next: boolean) => {
@@ -139,6 +146,8 @@ export function AppSettings(props: AppSettingsProps) {
             lists={props.models}
             listRefresh={props.listRefresh}
             onRefresh={props.onRefreshLists}
+            profileId={selected?.id}
+            subtitle={subtitle}
           />
         )
       case "agents":
@@ -150,27 +159,24 @@ export function AppSettings(props: AppSettingsProps) {
             lists={props.agents}
             listRefresh={props.listRefresh}
             onRefresh={props.onRefreshLists}
+            profileId={selected?.id}
+            subtitle={subtitle}
           />
         )
       case "skills":
         return <SkillSettings connectors={props.connectors} list={props.skills} onRequest={props.onSkillRequest} />
-      case "model-profiles":
-        return (
-          <ModelProfileSettings
-            {...props}
-            profileId={pickedId ?? props.profileId}
-            onPick={setPickedId}
-          />
-        )
-      case "subsession-rules":
-        return <SubsessionRules {...props} />
+      case "connectors":
+        return <ModelProfileSettings {...props} profile={selected} subtitle={subtitle} />
+      case "orchestration":
+        return <SubsessionRules {...props} profile={selected} subtitle={subtitle} />
       case "permissions":
         if (profilesError) return <ProfilesError title="Permissions" error={profilesError} />
         return (
           <AutoApproveSettings
-            rules={autoApprove}
+            rules={selected?.autoApprove ?? NO_RULES}
             connectors={props.connectors}
-            onChange={(rules) => void changeShared({ autoApprove: rules })}
+            subtitle={subtitle}
+            onChange={(rules) => selected && void setAutoApprove(selected.id, rules)}
           />
         )
     }
@@ -193,7 +199,7 @@ export function AppSettings(props: AppSettingsProps) {
         open={open}
         onOpenChange={setOpen}
         // It opens with the profile of the project again.
-        onOpenChangeComplete={(isOpen) => !isOpen && setPickedId(null)}
+        onOpenChangeComplete={(isOpen) => !isOpen && props.onProfileChange(null)}
       >
         <DialogContent className="flex h-[min(600px,85vh)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl sm:flex-row">
           <DialogTitle className="sr-only">Settings</DialogTitle>
@@ -213,9 +219,16 @@ export function AppSettings(props: AppSettingsProps) {
             />
             <nav aria-label="Settings" className="flex min-h-0 gap-1 overflow-auto sm:flex-1 sm:flex-col sm:gap-3">
               {GROUPS.map((group) => (
-                <div key={group.name} role="group" aria-label={group.name} className="flex gap-1 sm:flex-col sm:gap-0.5">
+                <Fragment key={group.name}>
+                {"forProfile" in group && (
+                  <div className="shrink-0 sm:w-full">
+                    <ProfilePicker selected={selected} projects={props.projects} onPick={props.onProfileChange} />
+                  </div>
+                )}
+                <div role="group" aria-label={group.name} className="flex gap-1 sm:flex-col sm:gap-0.5">
                   <div aria-hidden className="px-2 py-1 text-xs text-muted-foreground max-sm:hidden">
                     {group.name}
+                    {"note" in group && <span className="block">{group.note}</span>}
                   </div>
                   {group.tabs.map(({ id, name, icon: Icon }) => {
                     const current = !query && tab === id
@@ -240,6 +253,7 @@ export function AppSettings(props: AppSettingsProps) {
                     )
                   })}
                 </div>
+                </Fragment>
               ))}
             </nav>
           </div>

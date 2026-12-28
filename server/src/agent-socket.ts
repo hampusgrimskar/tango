@@ -256,19 +256,26 @@ import {
  *   A model is { connectorId, model?, effort? }; ids of new things are the UI's.
  *   { type: "add_profile", id, name }          a new profile, with the first one's model for new sessions
  *   { type: "update_profile", id, changes }    changes: any of { name, connectors, standard,
- *                                              tasks }: true or false by connector id, the model
- *                                              for new sessions, and those of tasks by their id
- *                                              (null: same as new sessions)
+ *                                              subsessions, autoApprove, favouriteModels,
+ *                                              favouriteAgents }: true or false by connector id,
+ *                                              the model for new sessions, whether agents are told
+ *                                              they can start subsessions, the rules, and the
+ *                                              starred models and agent configs by connector id
  *   { type: "remove_profile", id }             refused while projects use it, and for the first one
- *   { type: "update_shared", changes }         changes: any of { subsessions, autoApprove }.
  *                                              autoApprove: { kinds, mcp }, the permission requests
  *                                              Tango answers itself with the agent's "allow once":
  *                                              kinds = tool kinds ("read", "edit", "execute",
  *                                              "fetch", "other"), mcp = MCP servers by connector id
  *                                              ({ claude: ["jira"] }); an MCP tool follows its
  *                                              server only (auto-approve.ts)
-  *   { type: "add_task", id }                   also update_task (id, changes: any of { name,
- *                                              instructions }) and remove_task (id), in all profiles
+ *   { type: "add_task", profileId, id }        a task of the profile; also update_task (profileId, id,
+ *                                              changes: any of { name, instructions, pick }, pick: its
+ *                                              model, null: same as new sessions) and remove_task
+ *                                              (profileId, id)
+ *   { type: "import_tasks", profileId, from }  copies tasks of other profiles into profileId, as new
+ *                                              tasks; from: [{ profileId, taskId }]. A model that is
+ *                                              off or not offered there becomes its model for new
+ *                                              sessions; a name it has gets " (2)"
  *   { type: "set_project_profile", root, id }  the profile of the project in that folder. What it does
  *                                              not allow is refused from then on: replies of its
  *                                              sessions with other connectors are stopped
@@ -285,9 +292,9 @@ import {
  *                                              not stored yet)
  *                                              Also `profiles`, as in "profiles" (null: unreadable,
  *                                              and `profilesError` says why)
- *   { type: "profiles", profiles, projects, tasks, subsessions, autoApprove }
+ *   { type: "profiles", profiles, projects }
  *                                              all profiles (`connectors`: those that are on), the
- *                                              chosen one's id by project folder and what they share,
+ *                                              chosen one's id by project folder,
  *                                              after any connection changed them
  *   { type: "profile_saved", request?, error?, question? }   the answer to each change of the
  *                                              profiles, after its "profiles" (error: why it was
@@ -2460,7 +2467,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     return new Promise<string | null>((resolve) => {
       const id = `p${nextPermissionId++}`
       // The user's rules may answer it: shown as a request that is answered at once.
-      const approved = ownRequestOption(slot, request, profile.id) ?? autoApproveOption(state.autoApprove, connector.id, request)
+      const approved = ownRequestOption(slot, request, profile.id) ?? autoApproveOption(profile.autoApprove, connector.id, request)
       if (approved !== null) {
         emit(slot, { type: "permission_request", id, ...request })
         const answered = { type: "permission_answered", id, optionId: approved, auto: true }
@@ -2915,10 +2922,10 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     const hub = options.subsessions
     const state = await profiles()
     const profile = profileFor(state, slot.root)
-    if (!hub || slot.child || !profile || !state.subsessions) return ""
+    if (!hub || slot.child || !profile || !profile.subsessions) return ""
     slot.key ??= hub.register({ run: (request) => runSubsession(slot, request) })
     await hub.written()
-    return subsessionNote(hub.doc(profile.id), slot.key, state.tasks.map((t) => t.name))
+    return subsessionNote(hub.doc(profile.id), slot.key, profile.tasks.map((t) => t.name))
   }
 
   /**
@@ -3039,7 +3046,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     if (closed || !own || !alive(parent)) throw new UserError("This session is closed")
     if (parent.child) throw new UserError("A subsession cannot start subsessions")
     const state = await profiles()
-    if (!state.subsessions) throw new UserError("Subsessions are off in the settings")
+    if (!profileFor(state, parent.root)?.subsessions) throw new UserError("Subsessions are off in the settings")
     const running = parent.tasks?.size ?? 0
 
     if (action === "send") {
@@ -4031,7 +4038,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
           return profileStore.choose(root, message.id)
         }
       }
-      return message && profileStore.changes(message) ? () => profileStore.apply(message, () => sessionStore.list()) : null
+      return message && profileStore.changes(message) ? () => profileStore.apply(message, () => sessionStore.list(), () => modelCache.all()) : null
     })()
     if (profileChange) {
       void profileChange().then(

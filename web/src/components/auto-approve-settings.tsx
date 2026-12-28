@@ -10,10 +10,11 @@ interface AutoApproveSettingsProps {
   rules: AutoApproveRules
   connectors: ConnectorInfo[]
   onChange: (rules: AutoApproveRules) => void
+  subtitle?: string
 }
 
 /** The Permissions page: the tool kinds and, per connector, the MCP servers approved without asking. */
-export function AutoApproveSettings({ rules, connectors, onChange }: AutoApproveSettingsProps) {
+export function AutoApproveSettings({ rules, connectors, onChange, subtitle }: AutoApproveSettingsProps) {
   const toggleKind = (id: AutoKindId, checked: boolean) =>
     onChange({
       ...rules,
@@ -31,7 +32,7 @@ export function AutoApproveSettings({ rules, connectors, onChange }: AutoApprove
   )
 
   return (
-    <SettingsPage title="Permissions">
+    <SettingsPage title="Permissions" subtitle={subtitle}>
       <SettingsGroup
         title="Allow without asking"
         info="Tango answers these requests with “allow once”, for all connectors. Requests without that answer still ask you."

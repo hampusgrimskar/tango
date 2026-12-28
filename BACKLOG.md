@@ -3,7 +3,7 @@
 The single source of truth for where this project stands. Read it at the start of every
 session and update it before you finish (see "Start here: BACKLOG.md" in AGENTS.md).
 
-Last updated: 2026-12-27
+Last updated: 2026-12-29
 
 ## Project goal
 
@@ -31,21 +31,25 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-29: Profiles own all agent settings, with Import of tasks and a profile badge in the project list and the header (user; PR #185; Decisions: "Model profiles"). Checked in the browser with a test home in Dark and Light. Not checked: Electron, other themes, the amber note in Import, real agents.
 - 2026-12-28: Model profiles: connectors and models per project (user; PR #184; Decisions: "Model profiles"). Checked in the browser with fake agents and by the user with real Kiro CLI. Not checked: OpenCode with a real agent, Windows, Linux; the second review of the blocking was stopped before it was done.
 - 2026-12-27: The blue "done" dot and the "The reply is done" notification wait for subsessions (user; PR #183). Checked in the browser with the fake agent in Light. Not checked: Electron, real agents, real system notifications.
 - 2026-12-27: Minimal settings pages and subsession rules as a table (user; PR #182; Decisions: "Look of the settings"). Checked in the browser with the fake agent, mostly in Dark. Not checked: Electron, other themes since the outlines went, real model names.
 - 2026-12-27: The subsessions tab shows the count and the spinner (user; PR #181; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent in Dark and Light. Not checked: Electron.
-- 2026-12-27: Black connector logo circles in dark mode, white in light (user; PR #180). Checked in the browser with the fake agent in the dark themes and two light ones. Not checked: Electron.
 
 ## Decisions
 
 Record decisions here so they are not re-discussed. Include the reason.
 
-- **Model profiles** (user, 2026-12-28): a profile belongs to a project, not to a session, so work projects never
-  use a connector that is not allowed there. Only the connector switches block. Tasks are shared by all profiles
-  and each profile picks a model per task, in one table. No shared levels (Fast, Balanced, Strong): profiles may
-  use other model families, and one had to look up what a level meant. Skills, starred models and agents,
-  permissions and the app's look are the same for all profiles.
+- **Model profiles** (user, 2026-12-28, changed 2026-12-29): a profile belongs to a project, not to a session, so
+  work projects never use a connector that is not allowed there. Only the connector switches block. A profile owns
+  everything under Agents in the settings: connectors, default model, starred models and agents, permissions, and
+  its own subsession tasks and switch. Tasks are copied between profiles with Import. A new profile starts empty.
+  Skills stay shared: they are links in each connector's own folder, which one process serves for all sessions.
+  With more than one profile, a profile badge (initial on a tint of its color) replaces the folder icon in the
+  project list and sits before the project name in the header; both open the same menu. The prompt bar shows no
+  profile. No shared levels (Fast, Balanced, Strong): profiles may use other
+  model families, and one had to look up what a level meant.
 - **Look of the settings** (user, 2026-12-27): no outlined boxes; thin lines between rows. A subsession rule is one row, without its own on/off switch and without an "Everything else" row, which would be untrue: without a rule the agent decides. The whole app has `antialiased` (thinner text on macOS); font weights stay.
 - **Model and agent pickers** (user, 2026-12-27): no chevron or separator; the name is bright and the effort grey. They keep the hover backdrop: text lighting up would show nothing on a name that is already bright, and the row's other buttons have one.
 - **Subsessions run over Tango's own HTTP route and `tango` command** (user, 2026-12-26): no MCP

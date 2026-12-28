@@ -13,7 +13,17 @@ things a browser cannot: starting agent processes, file access, streaming output
 
 ## In progress
 
-Nothing.
+**Model profiles and orchestration** (user, 2026-12-28): every project has one profile, picked in the header
+(else the first, named Default), and may only use the connectors that are on in it. In settings, the group
+Orchestration holds Model profiles (the profiles with their connector switches and default model) and Subsession rules: a table with
+a row per task, shared by all profiles, and a column per profile with the model for that task. An empty cell uses
+the profile's default model, which new sessions start with too. There are no levels.
+- Done so far: built in server and web, uncommitted on `tango/b01220`; typecheck, lint and the profile tests
+  pass; both pages checked in the browser with fake agents. In `agent-socket.test.mjs` the Kiro fork test fails as
+  before.
+- Next step: the user tries it (their `~/.tango/profiles.json` with levels has to be set aside first, ask them),
+  then commit, merge `master`, and try it with real agents. The user stopped the second review of the blocking
+  before it was done, and wants no Opus subsessions now, only Sonnet on low.
 
 ## Next up
 

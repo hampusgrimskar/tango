@@ -29,6 +29,8 @@ export interface ChoiceSelectProps {
   onChange: (id: string) => void
   /** Shown before the value, e.g. to tell "high" (effort) apart from a model name. */
   icon?: ReactNode
+  /** Shown before each choice in the list (not with `searchable`). */
+  choiceIcon?: (id: string) => ReactNode
   /** Classes for the trigger, e.g. a width. */
   className?: string
   /** A search field above the list, for long lists (e.g. many agents). */
@@ -36,7 +38,7 @@ export interface ChoiceSelectProps {
 }
 
 // The look of SelectTrigger (size "sm"), for the searchable variant.
-const TRIGGER =
+export const TRIGGER =
   "flex w-fit items-center justify-between gap-1.5 rounded-[min(var(--radius-md),10px)] border border-input bg-background text-foreground h-7 py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 data-readonly:opacity-50 hover:bg-muted [&_svg]:pointer-events-none [&_svg]:shrink-0"
 
 export function ChoiceSelect({
@@ -47,6 +49,7 @@ export function ChoiceSelect({
   readOnly,
   onChange,
   icon,
+  choiceIcon,
   className,
   searchable = false,
 }: ChoiceSelectProps) {
@@ -106,6 +109,7 @@ export function ChoiceSelect({
       <SelectContent className="max-h-80 w-auto max-w-80">
         {choices.map((c) => (
           <SelectItem key={c.id} value={c.id} title={c.description}>
+            {choiceIcon?.(c.id)}
             {c.name}
           </SelectItem>
         ))}

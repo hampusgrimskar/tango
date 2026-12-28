@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS_FILE = path.join(DATA_DIR, "settings.json")
 export interface AppSettings {
   theme?: string
   notifications?: "on" | "off"
+  /** This, `subsessions` and `subsessionRules` are kept with the profiles now: only read to make the first one (profile-store.ts). */
   autoApprove?: AutoApprove
   /** Starred models by connector id. */
   favouriteModels?: Record<string, string[]>
@@ -95,18 +96,30 @@ export class SettingsStore {
   constructor(private readonly file: string = DEFAULT_SETTINGS_FILE) {}
 
   /** The stored settings; none when the file is missing or unreadable. */
-  async get(): Promise<AppSettings> {
+  get(): Promise<AppSettings> {
+    return this.read().catch(() => ({}))
+  }
+
+  /** The stored settings; none when the file is missing. One that cannot be read is an error. */
+  async read(): Promise<AppSettings> {
+    let text: string
     try {
-      return readSettings(JSON.parse(await readFile(this.file, "utf8")))
+      text = await readFile(this.file, "utf8")
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {}
+      throw new Error(`could not read the settings in ${this.file}`)
+    }
+    try {
+      return readSettings(JSON.parse(text))
     } catch {
-      return {}
+      throw new Error(`could not read the settings in ${this.file}`)
     }
   }
 
   /** Stores the settings in `changes` (the others stay); returns all of them. */
   async update(changes: AppSettings): Promise<AppSettings> {
     const write = async () => {
-      const settings = { ...(await this.get()), ...readSettings(changes) }
+      const settings = { ...(await this.read()), ...readSettings(changes) }
       await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 })
       const temp = `${this.file}.${process.pid}.tmp`
       await writeFile(temp, JSON.stringify(settings, null, 2) + "\n", { mode: 0o600 })

@@ -3,7 +3,7 @@
 The single source of truth for where this project stands. Read it at the start of every
 session and update it before you finish (see "Start here: BACKLOG.md" in AGENTS.md).
 
-Last updated: 2026-12-27
+Last updated: 2026-12-29
 
 ## Project goal
 
@@ -31,11 +31,11 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-29: Profiles own all agent settings, with Import of tasks and a profile badge in the project list and the header (user; PR #185; Decisions: "Model profiles"). Checked in the browser with a test home in Dark and Light. Not checked: Electron, other themes, the amber note in Import, real agents.
 - 2026-12-28: Model profiles: connectors and models per project (user; PR #184; Decisions: "Model profiles"). Checked in the browser with fake agents and by the user with real Kiro CLI. Not checked: OpenCode with a real agent, Windows, Linux; the second review of the blocking was stopped before it was done.
 - 2026-12-27: The blue "done" dot and the "The reply is done" notification wait for subsessions (user; PR #183). Checked in the browser with the fake agent in Light. Not checked: Electron, real agents, real system notifications.
 - 2026-12-27: Minimal settings pages and subsession rules as a table (user; PR #182; Decisions: "Look of the settings"). Checked in the browser with the fake agent, mostly in Dark. Not checked: Electron, other themes since the outlines went, real model names.
 - 2026-12-27: The subsessions tab shows the count and the spinner (user; PR #181; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent in Dark and Light. Not checked: Electron.
-- 2026-12-27: Black connector logo circles in dark mode, white in light (user; PR #180). Checked in the browser with the fake agent in the dark themes and two light ones. Not checked: Electron.
 
 ## Decisions
 

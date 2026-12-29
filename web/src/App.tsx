@@ -14,7 +14,7 @@ import { FolderContext } from "@/components/image-thumb"
 import { BookmarksContext, PathLinkContext } from "@/lib/path-links"
 import { AutoApproveContext, NO_RULES } from "@/lib/auto-approve"
 import { ProjectBadge } from "@/components/project-badge"
-import { BlockedNotice } from "@/components/profile-parts"
+import { BlockedNotice, ContinuedNotice } from "@/components/profile-parts"
 import { ProjectPicker } from "@/components/project-picker"
 import { ForkButton } from "@/components/fork-button"
 import { NotificationPrompt } from "@/components/notification-controls"
@@ -1137,6 +1137,11 @@ export function App() {
                 {notifications.undecided && entries.length > 0 && (
                   <div className="pointer-events-auto">
                     <NotificationPrompt setting={notifications} />
+                  </div>
+                )}
+                {!blocked && agent.continuedNote && (
+                  <div className="pointer-events-auto">
+                    <ContinuedNotice text={agent.continuedNote} />
                   </div>
                 )}
                 {blocked && (

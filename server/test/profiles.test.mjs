@@ -27,6 +27,8 @@ const profile = (id, connectors, more = {}) => ({
   autoApprove: { kinds: [], mcp: {} }, favouriteModels: {}, favouriteAgents: {}, ...models(...connectors), ...more,
 })
 const WORK = profile("work", ["kiro"])
+/** Like WORK, but its default model is Claude, which is off: a blocked session has nowhere to go by itself. */
+const STUCK = profile("work", ["kiro"], { standard: { connectorId: "claude" } })
 const HOME = profile("home", ["claude"], {
   tasks: picks({ find: { connectorId: "claude", model: "small" }, fix: { connectorId: "claude", model: "big", effort: "high" } }),
 })
@@ -402,15 +404,45 @@ describe("profiles", { concurrency: 4 }, () => {
     assert.equal(await s.starts("claude"), 0)
   })
 
-  test("a blocked session goes on with another connector that its profile allows, with the conversation", async (t) => {
-    const NONE = profile("none", [], { standard: { connectorId: "kiro" }, tasks: [] })
-    const s = await setup(t, { state: [WORK, HOME, NONE], projects: { one: "home" } })
+  test("a blocked session on screen goes on with the default model of its profile, and the handover comes with the first prompt", async (t) => {
+    const WORK_BIG = profile("work", ["kiro"], { standard: { connectorId: "kiro", model: "small" } })
+    const s = await setup(t, { state: [WORK_BIG, HOME], projects: { one: "home" } })
     const c = await s.open()
     const id = await c.work("one", "claude", "before the block")
     await c.until((m) => m.type === "turn_end")
     await wait(100)
+    c.clear()
     await c.change(assign("work", "one", s.at))
+    const note = await c.until((m) => m.type === "session_continued")
+    const from = await s.mark("claude")
+    assert.equal(note.message, "Claude is off in Work. Continues with Kiro, SMALL.")
+    const changed = await c.until((m) => m.type === "connector_changed")
+    assert.deepEqual([changed.connectorId, changed.sessionId], ["kiro", id])
+    const shown = await c.until((m) => m.type === "session" && m.connectorId === "kiro")
+    assert.equal(shown.options.find((o) => o.category === "model").currentId, "small")
+    // Nothing is sent to the new agent before a prompt, and nothing to the blocked one.
+    assert.deepEqual((await s.heard("kiro")).filter((x) => x.startsWith("session/prompt")), [])
+    c.clear()
+    c.prompt("kiro", "after the block")
+    await c.until((m) => m.type === "turn_end")
+    assert.match(c.text(), /This conversation was held with Claude until now\. You are Kiro/)
+    assert.ok(c.text().includes("User: before the block"))
+    assert.deepEqual(await s.heard("claude", from), [])
+  })
+
+  test("a blocked session whose default does not run stays blocked and goes on with another connector that its profile allows", async (t) => {
+    // Its default is Claude, which is off: the automatic switch has nowhere to go and the session stays blocked.
+    const FALLBACK = profile("fallback", ["kiro"], { standard: { connectorId: "claude" } })
+    const NONE = profile("none", [], { standard: { connectorId: "kiro" }, tasks: [] })
+    const s = await setup(t, { state: [FALLBACK, HOME, NONE], projects: { one: "home" } })
+    const c = await s.open()
+    const id = await c.work("one", "claude", "before the block")
+    await c.until((m) => m.type === "turn_end")
+    await wait(100)
+    await c.change(assign("fallback", "one", s.at))
     await c.until((m) => m.type === "session_blocked")
+    await wait(200)
+    assert.ok(!c.messages().some((m) => m.type === "connector_changed" || m.type === "session_continued"))
     const from = await s.mark("claude")
     // The blocked connector itself is no way out, and neither is one that is off, too.
     c.clear()
@@ -421,7 +453,7 @@ describe("profiles", { concurrency: 4 }, () => {
     c.send({ type: "switch_connector", connectorId: "kiro" })
     await c.error(/does not allow Kiro/)
     assert.equal(await s.starts("kiro"), 0)
-    await c.change(assign("work", "one", s.at))
+    await c.change(assign("fallback", "one", s.at))
     // Allowed: the conversation moves, under the id the page knows it by.
     c.clear()
     c.send({ type: "switch_connector", connectorId: "kiro" })
@@ -441,7 +473,7 @@ describe("profiles", { concurrency: 4 }, () => {
   })
 
   test("a blocked session shows its stored transcript without its connector, and goes on when allowed", async (t) => {
-    const s = await setup(t, { state: [WORK, HOME], projects: { one: "home" } })
+    const s = await setup(t, { state: [STUCK, HOME], projects: { one: "home" } })
     let c = await s.open()
     const id = await c.work("one", "claude", "remember this")
     await c.until((m) => m.type === "turn_end")
@@ -488,7 +520,7 @@ describe("profiles", { concurrency: 4 }, () => {
   })
 
   test("an open session is refused prompts, forks and settings once it is blocked", async (t) => {
-    const s = await setup(t, { state: [WORK, HOME], projects: { one: "home" } })
+    const s = await setup(t, { state: [STUCK, HOME], projects: { one: "home" } })
     const c = await s.open()
     await c.work("one", "claude", "hi")
     const { point } = await c.until((m) => m.type === "fork_point")

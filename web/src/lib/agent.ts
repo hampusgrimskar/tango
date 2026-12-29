@@ -523,6 +523,8 @@ type ServerMessage =
   | { type: "profile_saved"; request: number; error?: string; question?: ProfileQuestion }
   /** The conversation has no agent: its project's profile does not allow the connector, or is not there any more. */
   | { type: "session_blocked"; message: string }
+  /** A blocked conversation went on with the profile's default model; shown until the next prompt. */
+  | { type: "session_continued"; message: string }
   | ({ type: "skills" } & SkillList)
   | ({ type: "session" } & SessionInfo)
   | { type: "sessions"; sessions: SavedSession[] }
@@ -872,6 +874,8 @@ export function useAgent() {
   const [blockedSessionId, setBlockedSessionId] = useState<string | null>(null)
   /** Why the server starts no agent here (also for a new session); null when it does. */
   const [blockedReason, setBlockedReason] = useState<string | null>(null)
+  /** Why a blocked conversation went on with another agent by itself; until the next prompt or session. */
+  const [continuedNote, setContinuedNote] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
   /** Why a connector could not start, by connector id; cleared when it starts. */
   const [startErrors, setStartErrors] = useState<Record<string, string>>({})
@@ -1338,6 +1342,7 @@ export function useAgent() {
           setShownSessionId(message.sessionId ?? null)
           setBlockedSessionId(null)
           setBlockedReason(null)
+          setContinuedNote(null)
           // The folders of the one that follows come with it: it may have other worktrees.
           setProjectFolderList(null)
           // What it starts with follows ("session_settings").
@@ -1586,6 +1591,9 @@ export function useAgent() {
           profileChangeAnswered(message.request, message.question ?? null)
           if (message.error) setServerNotice({ id: ++noticeCount, text: message.error })
           break
+        case "session_continued":
+          setContinuedNote(message.message)
+          break
         case "session_blocked":
           setSession(null)
           setBlockedSessionId(current?.sessionId ?? null)
@@ -1722,6 +1730,7 @@ export function useAgent() {
       { choice = false, input = false }: { choice?: boolean; input?: boolean } = {}
     ) => {
       if (!connector) return false
+      setContinuedNote(null)
       const attached = images.length ? { images } : {}
       const sent = input ? INPUT_ANSWER + text : choice ? CHOICE_ANSWER + text : text
       // While a reply runs the server keeps it, and reports it in "queue".
@@ -2123,6 +2132,7 @@ export function useAgent() {
     requestSkills,
     blockedSessionId,
     blockedReason,
+    continuedNote,
     conversation,
     changesSeen,
     sessions,

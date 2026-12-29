@@ -402,6 +402,44 @@ describe("profiles", { concurrency: 4 }, () => {
     assert.equal(await s.starts("claude"), 0)
   })
 
+  test("a blocked session goes on with another connector that its profile allows, with the conversation", async (t) => {
+    const NONE = profile("none", [], { standard: { connectorId: "kiro" }, tasks: [] })
+    const s = await setup(t, { state: [WORK, HOME, NONE], projects: { one: "home" } })
+    const c = await s.open()
+    const id = await c.work("one", "claude", "before the block")
+    await c.until((m) => m.type === "turn_end")
+    await wait(100)
+    await c.change(assign("work", "one", s.at))
+    await c.until((m) => m.type === "session_blocked")
+    const from = await s.mark("claude")
+    // The blocked connector itself is no way out, and neither is one that is off, too.
+    c.clear()
+    c.send({ type: "switch_connector", connectorId: "claude" })
+    await c.error(/already/)
+    await c.change(assign("none", "one", s.at))
+    c.clear()
+    c.send({ type: "switch_connector", connectorId: "kiro" })
+    await c.error(/does not allow Kiro/)
+    assert.equal(await s.starts("kiro"), 0)
+    await c.change(assign("work", "one", s.at))
+    // Allowed: the conversation moves, under the id the page knows it by.
+    c.clear()
+    c.send({ type: "switch_connector", connectorId: "kiro" })
+    const changed = await c.until((m) => m.type === "connector_changed")
+    assert.deepEqual([changed.connectorId, changed.sessionId], ["kiro", id])
+    await c.until((m) => m.type === "sessions" && m.sessions.some((x) => x.connectorId === "kiro"))
+    const [stored] = JSON.parse(await readFile(s.at("sessions.json"), "utf8")).sessions
+    assert.deepEqual([stored.connectorId, stored.handoverFrom, stored.tangoId], ["kiro", "Claude", id])
+    c.clear()
+    c.prompt("kiro", "after the block")
+    await c.until((m) => m.type === "turn_end")
+    assert.match(c.text(), /This conversation was held with Claude until now\. You are Kiro/)
+    assert.ok(c.text().includes("User: before the block"))
+    // Nothing went to the blocked connector, and its process did not start again.
+    assert.deepEqual(await s.heard("claude", from), [])
+    assert.equal(await s.starts("claude"), 1)
+  })
+
   test("a blocked session shows its stored transcript without its connector, and goes on when allowed", async (t) => {
     const s = await setup(t, { state: [WORK, HOME], projects: { one: "home" } })
     let c = await s.open()

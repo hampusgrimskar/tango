@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react"
-import { BookmarkIcon } from "lucide-react"
+import { BookmarkIcon, CodeIcon, ImageIcon } from "lucide-react"
 
 import { FileEditor } from "@/components/file-editor"
 import { HighlightedCode } from "@/components/highlighted-code"
 import { Button } from "@/components/ui/button"
 import { ViewerHeader, ViewerPath } from "@/components/viewer-header"
+import { FileImage } from "@/components/image-thumb"
 import { Markdown } from "@/components/markdown"
 import type { FileContentInfo, FileSaveResult } from "@/lib/agent"
 import { languageForPath } from "@/lib/highlight"
@@ -36,15 +37,23 @@ export function FileTab({
   /** Bookmarks it (true) or removes its bookmark. */
   onBookmark: (bookmarked: boolean) => void
 }) {
+  const raster = /\.(png|jpe?g|gif|webp)$/i.test(path)
+  const svg = /\.svg$/i.test(path)
+  const [source, setSource] = useState(false)
+  // Raster pictures come from /api/image, not from get_file; a counter reloads them on focus.
+  const [focused, setFocused] = useState(0)
   useEffect(() => {
-    if (!content) onRequest(path)
-  }, [content, path, onRequest])
+    if (!content && !raster) onRequest(path)
+  }, [content, path, onRequest, raster])
   // Back in the window: the file may have been changed meanwhile by the agent or another program.
   useEffect(() => {
-    const ask = () => onRequest(path)
+    const ask = () => {
+      if (raster) setFocused((n) => n + 1)
+      else onRequest(path)
+    }
     window.addEventListener("focus", ask)
     return () => window.removeEventListener("focus", ask)
-  }, [path, onRequest])
+  }, [path, onRequest, raster])
   // The last text received stays on screen while the next one is asked for.
   const [last, setLast] = useState(content)
   if (content && content !== last) setLast(content)
@@ -53,7 +62,7 @@ export function FileTab({
   const markdown = /\.(md|markdown|mdx)$/i.test(path)
   const language = languageForPath(path)
   // The file's own button: on its bar, after Preview, not in the viewer's top row.
-  const bookmark = shown !== undefined && !shown.error && (
+  const bookmark = (raster || (shown !== undefined && !shown.error)) && (
     <Button
       variant="ghost"
       size="icon-xs"
@@ -66,14 +75,38 @@ export function FileTab({
       <BookmarkIcon aria-hidden className={bookmarked ? "size-3.5 fill-tg-star text-tg-star" : "size-3.5"} />
     </Button>
   )
+  const toggle = svg && shown !== undefined && !shown.error && (
+    <Button variant="ghost" size="xs" aria-pressed={source} onClick={() => setSource(!source)}>
+      {source ? <ImageIcon /> : <CodeIcon />}
+      {source ? "Picture" : "Source"}
+    </Button>
+  )
+  const tools = (
+    <>
+      {toggle}
+      {bookmark}
+    </>
+  )
+  if (raster || (svg && !source && shown && !shown.error)) {
+    return (
+      <section aria-label={`File ${path}`} className="flex h-full min-w-0 flex-col">
+        <ViewerHeader tools={tools}>
+          <ViewerPath path={path} />
+        </ViewerHeader>
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <FileImage path={path} version={raster ? focused : Math.max(shown?.mtime ?? 0, saved?.mtime ?? 0)} />
+        </div>
+      </section>
+    )
+  }
   return (
     <section aria-label={`File ${path}`} className="flex h-full min-w-0 flex-col">
-      <ViewerHeader tools={editable ? undefined : bookmark} bar={!editable}>
+      <ViewerHeader tools={editable ? undefined : tools} bar={!editable}>
         <ViewerPath path={path} />
       </ViewerHeader>
       {editable ? (
         <div className="min-h-0 flex-1">
-          <FileEditor path={path} content={shown} saved={saved} onSave={onSave} tools={bookmark} />
+          <FileEditor path={path} content={shown} saved={saved} onSave={onSave} tools={tools} />
         </div>
       ) : (
       <div className="min-h-0 flex-1 overflow-auto">

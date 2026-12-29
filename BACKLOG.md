@@ -31,11 +31,11 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-29: Bookmarked images open as pictures in the viewer; an SVG has a Source toggle to its XML (user; PR #189). Checked in the browser with a PNG and an SVG. Not checked: JPG, GIF, WebP, the missing-file message, the full-size dialog, Electron.
 - 2026-12-29: Profiles own all agent settings, with Import of tasks and a profile badge in the project list and the header (user; PR #185; Decisions: "Model profiles"). Checked in the browser with a test home in Dark and Light. Not checked: Electron, other themes, the amber note in Import, real agents.
 - 2026-12-28: Model profiles: connectors and models per project (user; PR #184; Decisions: "Model profiles"). Checked in the browser with fake agents and by the user with real Kiro CLI. Not checked: OpenCode with a real agent, Windows, Linux; the second review of the blocking was stopped before it was done.
 - 2026-12-27: The blue "done" dot and the "The reply is done" notification wait for subsessions (user; PR #183). Checked in the browser with the fake agent in Light. Not checked: Electron, real agents, real system notifications.
 - 2026-12-27: Minimal settings pages and subsession rules as a table (user; PR #182; Decisions: "Look of the settings"). Checked in the browser with the fake agent, mostly in Dark. Not checked: Electron, other themes since the outlines went, real model names.
-- 2026-12-27: The subsessions tab shows the count and the spinner (user; PR #181; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent in Dark and Light. Not checked: Electron.
 
 ## Decisions
 

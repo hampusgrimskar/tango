@@ -238,6 +238,8 @@ export function App() {
   const notAllowed = usedConnector !== undefined && !allowedConnectors.includes(usedConnector) && !isNew
   // The server knows more reasons: a folder of the project belongs to another one.
   const blocked = notAllowed || agent.blockedReason !== null
+  // A blocked conversation goes on with another agent that the profile allows (not while one starts).
+  const canSwitchBlocked = blocked && !isNew && connected && !pending && !running && allowedConnectors.length > 0
   // Forking opens another session: not while this one replies or a session starts.
   const canFork = connected && !running && !pending && !blocked
   /** The search box (Cmd+K: everything, Cmd+P: files only) and the app settings dialog, which the search opens at a tab too. */
@@ -1142,7 +1144,7 @@ export function App() {
                     <BlockedNotice
                       reason={
                         profile && notAllowed
-                          ? `${profile.name} does not allow ${usedConnector.name}`
+                          ? `${usedConnector.name} is off in ${profile.name}. Pick another agent below to continue.`
                           : (agent.blockedReason ?? profileState.error ?? "The profile of this project no longer exists")
                       }
                     />
@@ -1177,7 +1179,9 @@ export function App() {
                     connectors: allowedConnectors,
                     models: agent.models,
                     onSwitchConnector: agent.switchConnector,
-                    locked: !connected || (blocked && !(isNew && profile)) || running || (pending && !shown),
+                    // A blocked session can only move to another agent, which the picker offers.
+                    locked: !connected || (blocked && !(isNew && profile) && !(canSwitchBlocked)) || running || (pending && !shown),
+                    blocked: canSwitchBlocked,
                   }}
                   disabled={!connected || blocked}
                   running={running}

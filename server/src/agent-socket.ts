@@ -3315,14 +3315,19 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       }
       const connector = connectors.find((c) => c.id === connectorId)
       if (!connector) throw new UserError(`Unknown connector "${connectorId}"`)
-      const previous = requireSession()
-      if (previous.connector.id === connector.id) throw new UserError(`The conversation is with ${connector.name} already`)
+      // A blocked session has no agent: it goes on with its stored entry and transcript.
+      const shown = view?.shown
+      const live = shown ? undefined : requireSession()
+      const from = shown
+        ? { id: shown.connectorId, name: connectors.find((c) => c.id === shown.connectorId)?.name ?? shown.connectorId, sessionId: shown.sessionId }
+        : { id: live!.connector.id, name: live!.connector.name, sessionId: live!.id }
+      if (from.id === connector.id) throw new UserError(`The conversation is with ${connector.name} already`)
       if (view?.busy) throw new UserError("Wait for the reply to finish before switching the agent")
       if (view?.tasks?.size) throw new UserError("Wait for the subsessions to finish before switching the agent")
       await requireAllowed(cwd, connector, view?.worktree)
       const left = view!
       const log = left.log
-      const stored = await sessionStore.get(previous.connector.id, previous.id)
+      const stored = await sessionStore.get(from.id, from.sessionId)
       // The next agent takes its worktrees over: they do not go with this session.
       const tree = left.worktree
       const treeNote = left.worktreeNote
@@ -3334,6 +3339,11 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       } catch (error) {
         if (error instanceof StartCancelled || error instanceof UserError) throw error
         // The new agent did not start: the conversation goes on with the one it had.
+        if (shown && stored) {
+          showWithoutAgent(stored, log, tree, shown.refusal)
+          throw error
+        }
+        const previous = live!
         const again = await ensureSession(previous.connector.id, stored ? previous.id : undefined, stored !== undefined, tree)
         if (view) view.log = log
         await restoreSelection(previous, again)
@@ -3351,22 +3361,22 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       slot.repos = left.repos
       slot.worktreeNote = treeNote
       // The UI keeps the id it knows the session by.
-      uiIds.set(next, uiIdOf(previous))
+      uiIds.set(next, live ? uiIdOf(live) : stored ? uiId(stored) : from.sessionId)
       send({ type: "connector_changed", connectorId: connector.id, sessionId: uiIdOf(next) })
       if (log.length > 0) emit(slot, { type: "agent_switched", connectorId: connector.id, name: connector.name })
       if (stored) {
         // It has a new agent session id; its stored entry and transcript move to it.
-        await sessionStore.replace(previous.connector.id, previous.id, {
+        await sessionStore.replace(from.id, from.sessionId, {
           connectorId: next.connector.id,
           sessionId: next.id,
           cwd: slot.root,
           createdIn: next.cwd,
           createdWith: slot.folders,
-          handoverFrom: previous.connector.name,
+          handoverFrom: from.name,
         })
-        slot.handoverFrom = previous.connector.name
+        slot.handoverFrom = from.name
         await transcriptStore.write(next.connector.id, next.id, slot.log)
-        await transcriptStore.remove(previous.connector.id, previous.id)
+        await transcriptStore.remove(from.id, from.sessionId)
         await sendSessions()
       }
       const model = next.config.options.find((o) => o.category === "model")

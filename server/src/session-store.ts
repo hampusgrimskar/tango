@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { DATA_DIR } from "./data-dir.js"
 
@@ -105,42 +105,18 @@ function isStoredSession(value: unknown): value is StoredSession {
 export class SessionStore {
   private sessions: Promise<Map<string, StoredSession>> | undefined
   private writing = Promise.resolve()
-  /** The file had something that could not be read. */
-  private broken = false
-  /** It could not be copied either: it is not written then. */
-  private locked = false
 
   constructor(private readonly file: string = DEFAULT_SESSIONS_FILE) {}
 
   private load() {
-    this.sessions ??= this.read()
+    this.sessions ??= readFile(this.file, "utf8")
+      .then((text) => {
+        const parsed = JSON.parse(text) as { sessions?: unknown }
+        const list = Array.isArray(parsed?.sessions) ? parsed.sessions.filter(isStoredSession) : []
+        return new Map(list.map((s) => [key(s.connectorId, s.sessionId), s]))
+      })
+      .catch(() => new Map<string, StoredSession>()) // missing or unreadable: none yet
     return this.sessions
-  }
-
-  private async read() {
-    let list: StoredSession[] = []
-    try {
-      const { sessions } = JSON.parse(await readFile(this.file, "utf8")) as { sessions: unknown[] }
-      list = sessions.filter(isStoredSession)
-      this.broken = list.length < sessions.length
-    } catch (error) {
-      this.broken = (error as NodeJS.ErrnoException).code !== "ENOENT"
-    }
-    if (this.broken) {
-      // The next change writes what could be read, so the file as it is stays beside it.
-      const copy = `${this.file}.damaged-${Date.now()}`
-      await copyFile(this.file, copy).then(
-        () => console.error(`Could not read all sessions in ${this.file}. It is kept as ${copy}`),
-        () => (this.locked = true)
-      )
-    }
-    return new Map(list.map((s) => [key(s.connectorId, s.sessionId), s]))
-  }
-
-  /** Whether sessions are missing here because the file could not be read. */
-  async damaged() {
-    await this.load()
-    return this.broken
   }
 
   /** All stored sessions, newest first. */
@@ -217,7 +193,6 @@ export class SessionStore {
   }
 
   private async save(sessions: Map<string, StoredSession>) {
-    if (this.locked) throw new Error(`Could not read ${this.file}, so nothing is stored in it`)
     const write = async () => {
       await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 })
       const temp = `${this.file}.${process.pid}.tmp`

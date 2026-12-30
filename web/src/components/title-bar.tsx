@@ -63,14 +63,11 @@ export function TitleBarStart({ sidebarOpen, onToggleSidebar }: { sidebarOpen: b
   )
 }
 
-/** The project's profile, the terminal drawer's toggle, then the side panel's: none while it has no view to show. */
+/** The terminal drawer's toggle, then the side panel's: none while it has no view to show. */
 export function TitleBarEnd({
-  profile,
   terminal,
   sidePanel,
 }: {
-  /** The profile menu, before a divider. */
-  profile: ReactNode
   /** `at`: where the button is, for a menu under it. */
   terminal: { open: boolean; onToggle: (at: DOMRect) => void }
   sidePanel: { open: boolean; onToggle: () => void; available: boolean }
@@ -94,12 +91,6 @@ export function TitleBarEnd({
       style={{ right: `calc(${WINDOW_BUTTONS} + 6px)` }}
       className="absolute top-0 z-30 flex h-10 items-center [-webkit-app-region:no-drag]"
     >
-      {profile && (
-        <>
-          {profile}
-          <span aria-hidden className="mx-1.5 h-4 w-px bg-tg-line" />
-        </>
-      )}
       <Button
         variant="ghost"
         size="icon-sm"

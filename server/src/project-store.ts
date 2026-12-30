@@ -75,25 +75,11 @@ async function isDirectory(dir: string) {
  */
 export class ProjectStore {
   private writing: Promise<unknown> = Promise.resolve()
-  private readonly listeners = new Set<() => void>()
 
-  /** `keepsApart`: whether profiles keep projects apart, so that a list that is gone is an error. */
   constructor(
     private readonly file: string = DEFAULT_PROJECTS_FILE,
-    private readonly dir: string = DEFAULT_PROJECTS_DIR,
-    private readonly keepsApart: () => Promise<boolean> = async () => false
+    private readonly dir: string = DEFAULT_PROJECTS_DIR
   ) {}
-
-  /** There once was a list. */
-  private get madeFile() {
-    return `${this.file}.made`
-  }
-
-  /** At the start of the server: records that there is a list. */
-  async init() {
-    const there = await stat(this.file).then(() => true, () => false)
-    if (there) await writeFile(this.madeFile, "", { mode: 0o600 })
-  }
 
   /** The projects folder of this store (the app setting may name another). */
   get folder() {
@@ -110,31 +96,6 @@ export class ProjectStore {
     }
   }
 
-  /**
-   * The projects, for what depends on knowing every one, and for changes: a file with anything in it
-   * that cannot be read is an error, so it is never overwritten.
-   */
-  async all(): Promise<Project[]> {
-    let text: string
-    try {
-      text = await readFile(this.file, "utf8")
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new ProjectError(`Could not read the projects in ${this.file}`)
-      const made = await stat(this.madeFile).then(() => true, (e: NodeJS.ErrnoException) => e.code !== "ENOENT")
-      if (!made || !(await this.keepsApart())) return []
-      throw new ProjectError(
-        `The projects in ${this.file} are gone. Put the file back, or delete ${this.madeFile} to begin with an empty list`
-      )
-    }
-    try {
-      const { projects } = JSON.parse(text) as { projects: unknown[] }
-      if (!projects.every(isProject)) throw new Error("Not a project")
-      return projects
-    } catch {
-      throw new ProjectError(`Could not read the projects in ${this.file}`)
-    }
-  }
-
   /** The project whose root is this folder, if any. */
   async forRoot(root: string) {
     return (await this.list()).find((p) => p.root === root)
@@ -143,27 +104,17 @@ export class ProjectStore {
   /** Reads, changes and writes the list in one go (in order with other changes). */
   private change<T>(edit: (projects: Project[]) => Promise<T> | T): Promise<T> {
     const run = async () => {
-      const projects = await this.all()
+      const projects = await this.list()
       const result = await edit(projects)
       await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 })
       const temp = `${this.file}.${randomUUID()}.tmp`
       await writeFile(temp, JSON.stringify({ projects }, null, 2) + "\n", { mode: 0o600 })
       await rename(temp, this.file)
-      await writeFile(this.madeFile, "", { mode: 0o600 })
       return result
     }
     const done = this.writing.then(run, run)
     this.writing = done.catch(() => {})
-    return done.then((result) => {
-      for (const listener of this.listeners) listener()
-      return result
-    })
-  }
-
-  /** Calls `listener` after every change; returns a function that stops it. */
-  subscribe(listener: () => void) {
-    this.listeners.add(listener)
-    return () => this.listeners.delete(listener)
+    return done
   }
 
   /**

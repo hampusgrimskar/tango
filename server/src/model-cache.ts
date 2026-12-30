@@ -29,7 +29,6 @@ function isChoice(value: unknown): value is Choice {
 export class ChoiceCache {
   private lists: Promise<Map<string, ChoiceList>> | undefined
   private writing = Promise.resolve()
-  private readonly listeners = new Set<() => void>()
 
   constructor(private readonly file: string) {}
 
@@ -67,13 +66,7 @@ export class ChoiceCache {
     if (same && !touch) return false
     lists.set(connectorId, { choices: plain, updatedAt: new Date().toISOString() })
     await this.save(lists)
-    if (!same) for (const listener of this.listeners) listener()
     return !same
-  }
-
-  /** Calls `listener` when a list changed. */
-  subscribe(listener: () => void) {
-    this.listeners.add(listener)
   }
 
   private async save(lists: Map<string, ChoiceList>) {

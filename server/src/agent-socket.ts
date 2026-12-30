@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs"
 import { mkdir, open, readdir, realpath, rmdir, stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { isDeepStrictEqual } from "node:util"
 import type { WebSocket, RawData } from "ws"
 import {
   AgentProcesses,
@@ -16,7 +15,7 @@ import {
   type PermissionRequest,
   type Usage,
 } from "./acp-session.js"
-import { autoApproveOption } from "./auto-approve.js"
+import { autoApproveOption, NO_AUTO_APPROVE, parseAutoApprove } from "./auto-approve.js"
 import { publicConnector, type Connector } from "./connectors.js"
 import { DirectoryError, resolveDirectory } from "./dirs.js"
 import { listFiles } from "./file-list.js"
@@ -64,15 +63,13 @@ import {
   subsessionNote,
   type ReportStatus,
   type SubsessionHub,
+  type SubsessionRule,
 } from "./subsessions.js"
 import { uiId, type SessionStore, type StoredSession } from "./session-store.js"
 import type { ChoiceCache } from "./model-cache.js"
 import type { SessionOptionsStore } from "./session-options-store.js"
 import type { AppSettings, SettingsStore } from "./settings-store.js"
 import { compactTranscript, userTurns, type TranscriptStore } from "./transcript-store.js"
-import type { Work } from "./work.js"
-import { folderChains, ownersOf, type ProjectFolder } from "./folder-guard.js"
-import { allowedSomewhere, PROFILE_GONE, ProfileError, profileFor, refusalOf, type ModelPick, type Profile, type ProfileQuestion, type ProfileState, type ProfileStore } from "./profile-store.js"
 import { removeProjectFiles, writeProjectFiles } from "./project-files.js"
 import { SKILLS_DIR, type SkillStore } from "./skills.js"
 import { PROJECT_FILES_DIR, ProjectError, folderNameOf, type Project, type ProjectStore } from "./project-store.js"
@@ -92,9 +89,7 @@ import {
  * Messages on /ws (JSON).
  *
  * UI → server:
- *   { type: "start", connectorId? }            start (or keep) a session, to learn its options: with
- *                                              the model for new sessions of the project's profile,
- *                                              or of this connector when the user picked one
+ *   { type: "start", connectorId }             start (or keep) a session, to learn its options
  *   { type: "prompt", connectorId, text, images? }   starts a session first if needed; images:
  *                                              [{ mimeType, data (base64) }] when "session" says
  *                                              the agent takes them
@@ -103,8 +98,7 @@ import {
  *   { type: "set_cwd", path }                  change the working directory (another project): a
  *                                              new session of the same agent starts there
  *                                              ("conversation"); the open one stays in its folder
- *   { type: "new_session", connectorId? }      start a new conversation, like "start"; the other
- *                                              option values stay (with the same connector)
+ *   { type: "new_session", connectorId }       start a new conversation (keeps the option values)
  *   { type: "switch_connector", connectorId, modelId? }   the conversation goes on with another
  *                                              agent: a new agent session of that connector (with
  *                                              the model, if it offers it), the same conversation on
@@ -177,8 +171,8 @@ import {
  *   { type: "delete_skill", name }              remove it from the library (to the trash) and its links
  *   { type: "set_settings", settings }         store these app settings in settings.json (the
  *                                              others stay); answered with "settings" (at once).
- *                                              Stored only: interactive replies apply through
- *                                              set_choices
+ *                                              Stored only: interactive replies and auto-approve
+ *                                              apply through set_choices and set_auto_approve
  *   { type: "get_log", all? }                  the latest commits, of the current branch or (all)
  *                                              of every branch and tag (answer "log"; at once,
  *                                              also while a reply runs)
@@ -202,8 +196,7 @@ import {
  *   { type: "create_project", name, folder?, location? }   a project with a folder of its own
  *                                              in the projects folder (app setting projectsFolder,
  *                                              else ~/TangoProjects), `folder` linked to it if
- *                                              given; `profileId`: its profile, needed when there
- *                                              are several; with `location` (a blank project) the folder
+ *                                              given; with `location` (a blank project) the folder
  *                                              <location>/<name> is made and linked (refused if it
  *                                              exists);
  *                                              answered with "projects" (project-store.ts); with
@@ -251,27 +244,12 @@ import {
  *                                              whatever this is set to). A reply's ```title block
  *                                              names the session when its
  *                                              turn ends (unless the user renamed it): "sessions"
- *   Changes of the profiles (profile-store.ts), each handled at once and told to every connection
- *   ("profiles"). All may have `request`, for the answer, and `confirmed` (see "profile_saved").
- *   A model is { connectorId, model?, effort? }; ids of new things are the UI's.
- *   { type: "add_profile", id, name }          a new profile, with the first one's model for new sessions
- *   { type: "update_profile", id, changes }    changes: any of { name, connectors, standard,
- *                                              tasks }: true or false by connector id, the model
- *                                              for new sessions, and those of tasks by their id
- *                                              (null: same as new sessions)
- *   { type: "remove_profile", id }             refused while projects use it, and for the first one
- *   { type: "update_shared", changes }         changes: any of { subsessions, autoApprove }.
- *                                              autoApprove: { kinds, mcp }, the permission requests
- *                                              Tango answers itself with the agent's "allow once":
- *                                              kinds = tool kinds ("read", "edit", "execute",
- *                                              "fetch", "other"), mcp = MCP servers by connector id
- *                                              ({ claude: ["jira"] }); an MCP tool follows its
- *                                              server only (auto-approve.ts)
-  *   { type: "add_task", id }                   also update_task (id, changes: any of { name,
- *                                              instructions }) and remove_task (id), in all profiles
- *   { type: "set_project_profile", root, id }  the profile of the project in that folder. What it does
- *                                              not allow is refused from then on: replies of its
- *                                              sessions with other connectors are stopped
+ *   { type: "set_auto_approve", kinds, mcp }   permission requests Tango answers itself with the
+ *                                              agent's "allow once": kinds = tool kinds ("read",
+ *                                              "edit", "execute", "fetch", "other"), mcp = MCP
+ *                                              servers by connector id ({ claude: ["jira"] }); an
+ *                                              MCP tool follows its server only. Applies to later
+ *                                              requests; none until the UI sends it (auto-approve.ts)
  *   { type: "cancel" }                         stop the running prompt (handled at once); it
  *                                              ends with turn_end { stopReason: "cancelled" }
  *   { type: "cancel_subagent", id }            stop one subagent of the session on screen (handled
@@ -283,19 +261,6 @@ import {
  *                                              configs; settings: the app settings of
  *                                              settings.json (settings-store.ts; a missing key is
  *                                              not stored yet)
- *                                              Also `profiles`, as in "profiles" (null: unreadable,
- *                                              and `profilesError` says why)
- *   { type: "profiles", profiles, projects, tasks, subsessions, autoApprove }
- *                                              all profiles (`connectors`: those that are on), the
- *                                              chosen one's id by project folder and what they share,
- *                                              after any connection changed them
- *   { type: "profile_saved", request?, error?, question? }   the answer to each change of the
- *                                              profiles, after its "profiles" (error: why it was
- *                                              refused; question: not made yet, the user has to
- *                                              confirm it, ProfileQuestion)
- *   { type: "session_blocked", message }       the conversation on screen has no agent: its project's
- *                                              profile does not allow the connector, or is not there
- *                                              any more. A saved session's stored transcript came before it
  *   { type: "settings", settings }             all app settings, after any connection changed them
  *   { type: "session", connectorId, sessionId,
  *     options: [{ id, name, description?, category, choices: [{ id, name, description? }],
@@ -476,9 +441,7 @@ import {
  *                                              divider); stored with the conversation
  *   { type: "connector_changed", connectorId, sessionId }   the session on screen is now this
  *                                              session of another connector (after switch_connector);
- *                                              "session" follows. sessionId null: a new session has
- *                                              this connector; "session_settings" with what its
- *                                              pickers show until then may follow
+ *                                              "session" follows
  *   { type: "queue", items: [{ id, text, images }] }   the messages waiting to be sent
  *   { type: "queued_sent", text, images? }     a queued message is sent now; its reply follows
  *   { type: "queue_returned", items }          stopped or failed: the queued messages were not
@@ -489,17 +452,17 @@ import {
  *                                              (after get_efforts, for the subsession rules)
  *   { type: "permission_answered", id, optionId, auto? }   how a permission_request was
  *                                              answered: sent when a session is shown again, and
- *                                              right after the request when the auto-approve
- *                                              rules answered it (auto: true)
+ *                                              right after the request when set_auto_approve
+ *                                              answered it (auto: true)
  *   { type: "error", message, connectorId? }   connectorId: that connector could not start
  *     resetsAt?                                a usage limit of the plan is reached until then
  */
 export type ClientMessage =
-  | { type: "start"; connectorId?: string }
+  | { type: "start"; connectorId: string }
   | { type: "prompt"; connectorId: string; text: string; images?: Image[] }
   | { type: "set_option"; optionId: string; value: string }
   | { type: "set_cwd"; path: string }
-  | { type: "new_session"; connectorId?: string }
+  | { type: "new_session"; connectorId: string }
   | { type: "switch_connector"; connectorId: string; modelId?: string }
   | { type: "open_session"; connectorId: string; sessionId: string }
   | { type: "fork"; point: number }
@@ -540,6 +503,7 @@ export type ClientMessage =
   | { type: "cancel" }
   | { type: "remove_queued"; id: string }
   | { type: "set_choices"; enabled: boolean }
+  | { type: "set_auto_approve"; kinds: unknown; mcp: unknown }
   | { type: "cancel_subagent"; id: string }
   | { type: "get_efforts"; connectorId: string; model: string }
 
@@ -629,8 +593,6 @@ export interface AgentSocketOptions {
   optionsStore: SessionOptionsStore
   /** The agent processes, shared by the server's connections (one per connector where it can be). */
   processes?: AgentProcesses
-  /** What runs on its own, for the server to wait for when it closes. */
-  work: Work
   /** The skill library and the connectors' skill folders. */
   skillStore: SkillStore
   /** Where agents are asked for their global agent configs (refresh_lists). Defaults to ~. */
@@ -641,8 +603,6 @@ export interface AgentSocketOptions {
   transcriptStore: TranscriptStore
   /** The projects: a session's extra folders are its project's. */
   projectStore: ProjectStore
-  /** What each project may use. */
-  profileStore: ProfileStore
   /** Lets the agents start subsessions; without it they are not told about them. */
   subsessions?: SubsessionHub
 }
@@ -810,8 +770,6 @@ interface Slot {
   placing: boolean
   /** Set once the agent has started. */
   session: AgentSession | undefined
-  /** A session without its agent, which the project's profile refuses: only its transcript shows, and what it waits for stays. */
-  shown?: { connectorId: string; sessionId: string; refusal: string }
   /** The messages sent for it (or that would have been, in the background), to show it again. */
   log: Array<Record<string, unknown>>
   /** Its unanswered permission requests by id. */
@@ -856,10 +814,6 @@ interface Slot {
   bookmarksUnsaved?: boolean
   /** What its agent gives the `tango` command to say which session it is (subsessions.ts). */
   key?: string
-  /** The model for new sessions it started with, while neither the user picked another one nor its profile has one. */
-  standard?: ModelPick
-  /** Its settings are being made those it starts with: the UI hears of them once they are. */
-  settling?: boolean
   /** It is a subsession: its agent cannot start any. */
   child?: boolean
   /** A subsession's task whose end its parent is told. */
@@ -872,30 +826,6 @@ interface Slot {
   reports?: string[]
   /** The user stopped it: reports wait for their next message. */
   held?: boolean
-}
-
-/** What a turn sends. `reports`: its text is these reports of subsessions. */
-interface Message {
-  text: string
-  images: Image[]
-  reports?: string[]
-}
-
-/** The slot has the session with the agent's id `sessionId`. */
-const holds = (slot: Slot, connectorId: string, sessionId: string) =>
-  slot.session
-    ? slot.session.connector.id === connectorId && slot.session.id === sessionId
-    : slot.shown?.connectorId === connectorId && slot.shown.sessionId === sessionId
-
-/** A slot without its agent yet, with what is stored of its session. */
-const newSlot = (root: string, stored?: StoredSession): Slot => {
-  const bookmarks = readPathList(stored?.bookmarks, MAX_BOOKMARKS)
-  return {
-    session: undefined, log: [], asks: new Map(), folderNote: null, handoverFrom: stored?.handoverFrom ?? null, handoverNote: null, folders: [], root,
-    foldersNote: null, busy: false, queue: [], state: new Map(), repos: readRepos(stored?.repos), turnStarted: 0, placing: false, bookmarks,
-    unbookmarked: readPathList(stored?.unbookmarked, MAX_UNBOOKMARKED),
-    newBookmarks: readPathList(stored?.newBookmarks, MAX_BOOKMARKS).filter((p) => bookmarks.includes(p)),
-  }
 }
 
 /** Still wanted when the user is elsewhere: it replies, has a task to report, or waits for subsessions. */
@@ -978,7 +908,7 @@ const MAX_QUEUED = 10
 export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions) {
   /** The page's socket; another one after it reconnected (see Detached). */
   let socket = first
-  const { connectors, sessionStore, modelCache, agentCache, optionsStore, settingsStore, transcriptStore, projectStore, profileStore, skillStore, work } = options
+  const { connectors, sessionStore, modelCache, agentCache, optionsStore, settingsStore, transcriptStore, projectStore, skillStore } = options
   const homeDir = options.homeDir ?? os.homedir()
   const processes = options.processes ?? new AgentProcesses()
   let cwd = options.cwd
@@ -1011,14 +941,13 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   /** Git actions, in order among themselves, next to the agent's queue. */
   let gitQueue = Promise.resolve()
   /** The agent start under way, to call it off when the user chooses something else. */
-  /** `byProfile`: with the connector of the profile, not one that was picked. */
-  let starting: { controller: AbortController; connectorId: string; openId?: string; root: string; byProfile: boolean } | null = null
+  let starting: { controller: AbortController; connectorId: string } | null = null
   /** Subsessions being started, to call off when the socket closes. */
-  const childStarts = new Map<AbortController, { slot: Slot; connector: Connector }>()
+  const childStarts = new Set<AbortController>()
   /** The socket closed: no agent may start for it any more. */
   let closed = false
-  /** A start that a folder change called off, or that no profile allowed yet, goes on in the next folder: with the connector picked for it, or the profile's. */
-  let interruptedStart: { connectorId?: string } | null = null
+  /** The connector whose start a folder change called off: it starts again in the new folder. */
+  let interruptedStart: string | null = null
   /** New sessions start in new worktrees of the project's repositories (set_worktree). */
   let worktreeWanted = false
   /** Unanswered permission requests by id; calling one answers it (null = cancel). */
@@ -1029,11 +958,11 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   let pendingCommits: { session: AgentSession; commits: MadeCommit[] } | null = null
   // Whether prompts carry choicesNote ("set_choices").
   let choices = false
+  // Which permission requests Tango answers itself ("set_auto_approve").
+  let autoApprove = NO_AUTO_APPROVE
 
-  /** False while a page that came back waits for its hello (attach). */
-  let greeted = true
   const send = (message: object) => {
-    if (greeted && socket.readyState === socket.OPEN) socket.send(JSON.stringify(message))
+    if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message))
   }
 
   /**
@@ -1165,13 +1094,12 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
 
   /** Saves a slot's bookmarks with its session (once its agent has started, if it has not). */
   async function storeBookmarks(slot: Slot) {
-    const saved = slot.session ? { connectorId: slot.session.connector.id, sessionId: slot.session.id } : slot.shown
-    if (!saved) {
+    if (!slot.session) {
       slot.bookmarksUnsaved = true
       return
     }
     slot.bookmarksUnsaved = false
-    await sessionStore.update(saved.connectorId, saved.sessionId, {
+    await sessionStore.update(slot.session.connector.id, slot.session.id, {
       bookmarks: slot.bookmarks,
       unbookmarked: slot.unbookmarked,
       newBookmarks: slot.newBookmarks,
@@ -1689,345 +1617,15 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     })
     const quota = quotas.get(active.connector.id)
     if (quota) send(quota)
-    work.track(cacheModels(active), "Could not save the model list")
-    work.track(rememberOptions(active), "Could not save the session settings")
+    void cacheModels(active).catch((error) => console.error("Could not save the model list:", error))
+    void rememberOptions(active).catch((error) => console.error("Could not save the session settings:", error))
     // A listed session keeps its own settings too (not one that has had no prompt: it is not stored).
     const { options } = active.config
     if (options.length > 0) {
-      const settings = { options, images: active.canImage }
-      work.track(sessionStore.update(active.connector.id, active.id, { settings }), "Could not save the session's settings")
+      void sessionStore
+        .update(active.connector.id, active.id, { settings: { options, images: active.canImage } })
+        .catch((error) => console.error("Could not save the session's settings:", error))
     }
-  }
-
-  /** The profiles; a change that is refused, or a file that cannot be read, is the user's to know. */
-  async function changingProfiles<T>(work: () => Promise<T>) {
-    try {
-      return await work()
-    } catch (error) {
-      throw error instanceof ProfileError ? new UserError(error.message) : error
-    }
-  }
-  const profiles = () => changingProfiles(() => profileStore.get())
-
-  /**
-   * Why an agent of the connector may not work for the project in `root` with these folders; null when
-   * it may. The UI is not asked. Every session has this as its guard (startAgent): it is asked right
-   * before anything is given to its agent. The other calls only refuse before something else changes.
-   */
-  async function refusal(root: string, connector: { id: string; name: string }, folders: string[], tree?: Worktree) {
-    const state = await profiles()
-    return refusalOf(state, root, connector) ?? (await foreignFolder(state, root, [connector], folders, tree))
-  }
-  const slotRefusal = (slot: Slot, connector: Connector) => refusal(slot.root, connector, slot.folders, slot.worktree)
-
-  /**
-   * Whether the project in `root`, with these linked `folders` and worktrees, works in a folder that
-   * concerns another project (ownersOf in folder-guard.ts) which does not allow one of these
-   * connectors: what to tell the user, else null.
-   */
-  async function foreignFolder(
-    state: ProfileState,
-    root: string,
-    wanted: Array<{ id: string; name: string }>,
-    folders: string[],
-    tree?: Worktree
-  ) {
-    // These are on in every profile: there is nothing to keep apart.
-    if (
-      state.profiles.every((p) => wanted.every((c) => p.connectors.includes(c.id))) &&
-      Object.keys(state.projects).every((other) => profileFor(state, other))
-    ) {
-      return null
-    }
-    try {
-      const names = new Map<string, string>()
-      const all: ProjectFolder[] = []
-      const add = (project: string, folder: string, kind: ProjectFolder["kind"]) => all.push({ project, folder, kind })
-      for (const p of await projectStore.all()) {
-        names.set(p.root, p.name)
-        add(p.root, p.root, "root")
-        for (const folder of p.folders) add(p.root, folder, "linked")
-      }
-      for (const at of [root, ...Object.keys(state.projects)]) if (at && !names.has(at)) add(at, at, "root")
-      // The repositories of its worktrees count as linked: they are around or in its folders.
-      const repos = tree?.repos.map((r) => r.repo) ?? []
-      for (const folder of [...folders, ...repos]) add(root, folder, "linked")
-      const trees = (await sessionStore.list()).flatMap((s) => {
-        const own = readWorktree(s.worktree)
-        return own ? [{ ...own, project: s.cwd }] : []
-      })
-      if (tree) trees.push({ ...tree, project: root })
-      for (const { project, dir } of trees) add(project, dir, "worktrees")
-
-      const chain = folderChains()
-      const own = new Set([root, ...folders, ...repos, ...(tree?.repos ?? []).map((r) => r.path)].filter(Boolean))
-      for (const folder of [...own]) {
-        const chained = await chain(folder)
-        const inTrees = []
-        for (const other of trees) {
-          const dir = (await chain(other.dir))[0]
-          const inside = chained.includes(dir)
-          if (inside) inTrees.push(other)
-          // A worktree has the code of its repository, which may be another project's too.
-          if (inside || (await chain(other.dir)).includes(chained[0])) for (const { repo } of other.repos) own.add(repo)
-        }
-        for (const parent of new Set([await projectsParent(), projectStore.folder])) {
-          const known = await chain(path.join(parent, WORKTREES_DIR))
-          const inside = chained.includes(known[0])
-          // Without the sessions nobody knows whose the worktrees are.
-          if (inside ? inTrees.length === 0 : known.includes(chained[0]) && (await sessionStore.damaged())) {
-            return inside
-              ? `${folder} is in the folder of Tango's worktrees, and no session has it, so its project is not known`
-              : `${folder} contains Tango's worktrees, and their projects are not known because sessions.json could not be read`
-          }
-        }
-        // In a worktree, a project of its own does not hide the one whose worktree it is.
-        for (const { project } of inTrees) {
-          const refused = project !== root && refusedBy(project, wanted)
-          if (refused) return `${folder} belongs to ${refused}`
-        }
-      }
-      for (const folder of own) {
-        const owners = await ownersOf(folder, root, all, chain)
-        for (const { project, around } of owners) {
-          const refused = around && refusedBy(project, wanted)
-          if (refused) return `${folder} belongs to ${refused}`
-        }
-        const inner = [...new Set(owners.filter((o) => !o.around).map((o) => o.project))].filter((p) => refusedBy(p, wanted))
-        if (inner.length > 0) {
-          const more = inner.length > 1 ? `. It contains folders of ${inner.length} such projects` : ""
-          return `${folder} contains a folder of ${refusedBy(inner[0], wanted)}${more}`
-        }
-      }
-      return null
-
-      function refusedBy(project: string, wanted: Array<{ id: string; name: string }>) {
-        const connector = wanted.find((c) => refusalOf(state, project, c))
-        if (!connector) return null
-        const profile = profileFor(state, project)
-        return `the project ${names.get(project) ?? (path.basename(project) || project)}: ${
-          profile ? `the profile ${profile.name} does not allow ${connector.name}` : "its profile no longer exists"
-        }`
-      }
-    } catch (error) {
-      throw new UserError(`Could not check which projects the folders belong to: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-
-  /** The same for a session that has not started yet, in the folders that the project has now. */
-  const projectRefusal = async (root: string, connector: { id: string; name: string }, tree?: Worktree) =>
-    refusal(root, connector, await projectFolders(root), tree)
-
-  async function requireAllowed(root: string, connector: Connector, tree?: Worktree) {
-    const refused = await projectRefusal(root, connector, tree)
-    if (refused) throw new UserError(refused)
-  }
-
-  /** Before `folder` is linked to the project in `root` (none yet: undefined) with this profile. */
-  async function requireLinkable(state: ProfileState, root: string | undefined, profile: Profile | null | undefined, folder: string) {
-    const refused = await foreignFolder(state, root ?? "", connectors.filter((c) => profile?.connectors.includes(c.id)), [folder])
-    if (refused) throw new UserError(refused)
-  }
-
-  /** For what belongs to no project: its lists for the settings. */
-  async function requireAllowedSomewhere(connector: Connector) {
-    if (!allowedSomewhere(await profiles(), connector.id)) throw new UserError(`No profile allows ${connector.name}`)
-  }
-
-  /**
-   * A new session in the project on screen, with the model for new sessions of its profile; `picked`:
-   * the user picked this connector for it, which counts if it is allowed. When its
-   * profile is gone none starts until another one is chosen (followProfiles).
-   * `previous`: the session whose other settings it takes, if it has the same connector.
-   */
-  async function startNew(picked?: string, previous?: AgentSession) {
-    const profile = profileFor(await profiles(), cwd)
-    const allowed = connectors.filter((c) => profile?.connectors.includes(c.id))
-    const connector = allowed.find((c) => c.id === picked) ?? allowed.find((c) => c.id === profile?.standard?.connectorId) ?? allowed[0]
-    const refused = !profile
-      ? PROFILE_GONE
-      : connector
-        ? await projectRefusal(cwd, connector)
-        : `The profile ${profile.name} has no connector that is there`
-    if (refused) {
-      endSession()
-      interruptedStart = picked === undefined ? {} : { connectorId: picked }
-      send({ type: "session_blocked", message: refused })
-      return
-    }
-    if (connector.id !== picked) send({ type: "connector_changed", connectorId: connector.id, sessionId: null })
-    if (!session) await sendExpected(connector, profile!.standard, previous)
-    await ensureSession(connector.id, undefined, false, undefined, { previous, byProfile: connector.id !== picked })
-  }
-
-  /** What the pickers show while a new session starts: its connector's last settings, with the profile's model. */
-  async function sendExpected(connector: Connector, standard: ModelPick | null, previous?: AgentSession) {
-    const last =
-      previous?.connector.id === connector.id
-        ? { options: previous.config.options, images: previous.canImage }
-        : (await optionsStore.all())[connector.id]
-    if (!last) return
-    const wanted: Record<string, string | undefined> =
-      standard?.connectorId === connector.id ? { model: standard.model, thought_level: standard.effort } : {}
-    const options = last.options.map((o) => {
-      const value = wanted[o.category ?? ""]
-      return value && o.choices.some((c) => c.id === value) ? { ...o, currentId: value } : o
-    })
-    send({ type: "session_settings", connectorId: connector.id, sessionId: null, settings: { ...last, options } })
-  }
-
-  /**
-   * Gives a new session the model and effort for new sessions of its project's profile, and the other
-   * settings of `previous`. A model that is not offered any more leaves the connector's default.
-   */
-  async function applyStandard(slot: Slot, active: AgentSession, previous?: AgentSession) {
-    if (previous?.connector.id === active.connector.id) {
-      await select(previous.config.options.filter((o) => o.category !== "model" && o.category !== "thought_level"), active)
-    }
-    const standard = profileFor(await profiles(), slot.root)?.standard
-    if (standard?.connectorId !== active.connector.id) return
-    slot.standard = standard
-    for (const [category, wanted] of [["model", standard.model], ["thought_level", standard.effort]]) {
-      const option = active.config.options.find((o) => o.category === category)
-      if (!wanted || option?.currentId === wanted) continue
-      if (!option?.choices.some((c) => c.id === wanted)) return
-      await active.setOption(option.id, wanted)
-    }
-  }
-
-  /** A saved session whose agent may not run: what is stored of it, to read. */
-  function showWithoutAgent(stored: StoredSession, log: Slot["log"], tree: Worktree | undefined, refused: string) {
-    endSession()
-    view = {
-      ...newSlot(cwd, stored),
-      log: [...log],
-      ...(tree ? { worktree: tree } : {}),
-      shown: { connectorId: stored.connectorId, sessionId: stored.sessionId, refusal: refused },
-    }
-    takeOver(view, stored.connectorId, stored.sessionId)
-    gitBehind = false
-    selectedRepo = null
-    gitTree = tree?.id
-    void sendBookmarks(true)
-    void sendProjectFolders()
-    void sendGit({ first: true })
-    void sendChanges(true)
-    send({ type: "session_blocked", message: refused })
-  }
-
-  /** What a blocked session waits for (its subsessions, their reports) goes to the slot that shows it now. */
-  function takeOver(slot: Slot, connectorId: string, sessionId: string) {
-    const old = [...background].find((s) => !s.session && holds(s, connectorId, sessionId))
-    if (!old) return
-    slot.tasks = old.tasks
-    slot.reports = old.reports
-    slot.held = old.held
-    for (const child of slot.tasks ?? []) if (child.task) child.task.parent = slot
-    old.tasks = old.reports = undefined
-    if (!pending(old)) closeSlot(old)
-  }
-
-  /** A session whose connector is not allowed any more: its agent closes it, with all that runs in it. Its transcript stays. */
-  async function block(slot: Slot, refused: string) {
-    const active = slot.session
-    // Without a prompt yet: another connector takes its place (followProfiles).
-    if (!active || (!slot.busy && !(await sessionStore.get(active.connector.id, active.id)))) return
-    if (slot.session !== active) return
-    // Reports of its subsessions wait for the user.
-    slot.held = true
-    for (const [id, answer] of slot.asks) {
-      answer(null)
-      emit(slot, { type: "permission_closed", id })
-    }
-    slot.shown = { connectorId: active.connector.id, sessionId: active.id, refusal: refused }
-    slot.session = undefined
-    active.close()
-    if (slot === view) {
-      session = undefined
-      send({ type: "session_blocked", message: refused })
-    } else if (!pending(slot)) closeSlot(slot)
-  }
-
-  /**
-   * The profiles or the projects' folders changed: sessions that are not allowed any more are closed,
-   * also in the background and while they start. What waited for a profile, or was blocked and is
-   * allowed now, goes on.
-   */
-  async function followProfiles() {
-    if (closed) return
-    // What is not known is not allowed.
-    const refusedNow = (check: Promise<string | null>) =>
-      check.catch((error: unknown) => (error instanceof Error ? error.message : String(error)))
-    const called = starting
-    const connector = connectors.find((c) => c.id === called?.connectorId)
-    await Promise.all([
-      ...[...childStarts].map(async ([controller, start]) => {
-        if (await refusedNow(slotRefusal(start.slot, start.connector))) controller.abort()
-      }),
-      (async () => {
-        if (called && connector && (await refusedNow(projectRefusal(called.root, connector)))) called.controller.abort()
-      })(),
-    ])
-    const seen = new Set<Slot>()
-    for (;;) {
-      // Again for those whose start ended meanwhile.
-      const next = [...(view ? [view] : []), ...background].filter((s) => s.session && !seen.has(s))
-      if (next.length === 0) break
-      await Promise.all(
-        next.map(async (slot) => {
-          seen.add(slot)
-          const refused = await refusedNow(slotRefusal(slot, slot.session!.connector))
-          if (refused) await block(slot, refused)
-        })
-      )
-    }
-    queue = queue.then(async () => {
-      if (closed || socket.readyState !== socket.OPEN) return
-      try {
-        const { session: active, shown } = view ?? {}
-        // Its start was called off.
-        if (!view && called?.controller.signal.aborted && called.root === cwd) {
-          if (called.openId !== undefined) return await openStored(called.connectorId, called.openId)
-          send({ type: "conversation", sessionId: null })
-          return await startNew(called.byProfile ? undefined : called.connectorId)
-        }
-        if (!view && interruptedStart && profileFor(await profiles(), cwd)) {
-          const wanted = interruptedStart
-          interruptedStart = null
-          return await startNew(wanted.connectorId)
-        }
-        if (view && shown) {
-          const of = connectors.find((c) => c.id === shown.connectorId) ?? { id: "", name: "" }
-          const refused = await projectRefusal(view.root, of, view.worktree)
-          if (!refused) await openStored(shown.connectorId, shown.sessionId)
-          else if (refused !== shown.refusal) {
-            shown.refusal = refused
-            send({ type: "session_blocked", message: refused })
-          }
-          return
-        }
-        // A new session without a prompt yet: with the profile's model now, or another connector.
-        if (!view || !active || (await sessionStore.get(active.connector.id, active.id))) return
-        const standard = profileFor(await profiles(), view.root)?.standard
-        const changed = view.standard !== undefined && !isDeepStrictEqual(view.standard, standard)
-        if (!changed && !(await slotRefusal(view, active.connector))) return
-        endSession()
-        send({ type: "conversation", sessionId: null })
-        deleteEmpty(active)
-        await startNew(undefined, active)
-      } catch (error) {
-        if (!(error instanceof StartCancelled)) send({ type: "error", message: error instanceof Error ? error.message : String(error) })
-      }
-    })
-  }
-
-  /** Deletes a session without a prompt from its agent, which may not have kept it at all; not of one that is not allowed. */
-  const deleteEmpty = (active: AgentSession) => work.track(active.deleteFromAgent().catch(() => {}), "Could not delete an empty session")
-
-  /** Opens a stored session again, by its agent's id. */
-  async function openStored(connectorId: string, sessionId: string) {
-    const stored = await sessionStore.get(connectorId, sessionId)
-    if (stored) await handlers.open_session({ connectorId, sessionId: uiId(stored) })
   }
 
   /** The connectors whose lists are being asked for (refresh_lists). */
@@ -2047,7 +1645,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     refreshing.add(connector.id)
     let timer: NodeJS.Timeout | undefined
     try {
-      await requireAllowedSomewhere(connector)
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error(`${connector.name} did not answer in time`)), LISTS_TIMEOUT_MS)
       })
@@ -2077,19 +1674,13 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     const stored = await sessionStore.list()
     // Every folder with sessions has a project (made named after the folder, e.g. for the sessions
     // from before there were projects, or one moved to another folder).
-    const made = await projectStore.ensure(stored.map((s) => s.cwd)).catch((error: unknown) => {
-      // The file cannot be read, and stays as it is.
-      if (!(error instanceof ProjectError)) throw error
-      console.error(error.message)
-      return 0
-    })
-    if (made > 0) await sendProjects()
-    const slotOf = (s: StoredSession) => live.find((l) => holds(l, s.connectorId, s.sessionId))
+    if ((await projectStore.ensure(stored.map((s) => s.cwd))) > 0) await sendProjects()
+    const slotOf = (s: StoredSession) => live.find((l) => l.session?.connector.id === s.connectorId && l.session.id === s.sessionId)
     // Subsessions whose parent has not got their report yet: they still work, also when their own
     // turn is over (their slot may even be closed). So no list has both idle just before the
     // parent's reply to the report starts.
     const onTask = live.flatMap((l) => [...(l.tasks ?? [])])
-    const taskOf = (s: StoredSession) => onTask.find((l) => holds(l, s.connectorId, s.sessionId))
+    const taskOf = (s: StoredSession) => onTask.find((l) => l.session?.connector.id === s.connectorId && l.session.id === s.sessionId)
     const working = (s: StoredSession) => taskOf(s) ?? (slotOf(s)?.busy ? slotOf(s) : undefined)
     // The parents of the subsessions that work now (also for the user, without a task).
     const waitedFor = new Set(stored.filter(working).map((s) => s.parent))
@@ -2198,7 +1789,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     try {
       await work()
     } catch (error) {
-      if (error instanceof ProjectError || error instanceof ProfileError) throw new UserError(error.message)
+      if (error instanceof ProjectError) throw new UserError(error.message)
       throw error
     }
     await sendProjects()
@@ -2247,7 +1838,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
           if (!(await sessionStore.get(connectorId, previous.id))) {
             endSession()
             send({ type: "conversation", sessionId: null })
-            deleteEmpty(previous)
+            void previous.deleteFromAgent().catch(() => {})
             await restoreSelection(previous, await ensureSession(connectorId))
           } else if (previous.canLoad) await reloadSession(previous)
         } catch (error) {
@@ -2312,9 +1903,9 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       session = undefined
     }
     // Archived while it was open: its worktrees may go now.
-    const own = slot.session ? { connectorId: slot.session.connector.id, sessionId: slot.session.id } : slot.shown
-    if (slot.removeOnClose && own) {
-      work.track(removeArchivedWorktree(own.connectorId, own.sessionId), "Could not remove the worktrees")
+    if (slot.removeOnClose && slot.session) {
+      const { connector, id } = slot.session
+      void removeArchivedWorktree(connector.id, id).catch((error) => console.error("Could not remove the worktrees:", error))
     }
     releaseWorktree(slot.worktree, slot)
   }
@@ -2326,12 +1917,11 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
    */
   function releaseWorktree(tree: Worktree | undefined, leaving?: Slot) {
     if (!tree) return
-    const release = async () => {
+    void (async () => {
       if ((await sessionStore.list()).some((s) => s.worktree?.id === tree.id)) return
       if ([...background, ...(view ? [view] : [])].some((s) => s !== leaving && s.worktree?.id === tree.id)) return
       await removeWorktrees(tree)
-    }
-    work.track(release(), `Could not remove the worktrees in ${tree.dir}`)
+    })().catch((error) => console.error(`Could not remove the worktrees in ${tree.dir}:`, error))
   }
 
   /**
@@ -2433,11 +2023,8 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
 
   /** Stops the running prompt; open permission requests are answered "cancelled", as ACP asks. */
   async function cancel() {
-    if (view) await stopReply(view)
-  }
-
-  async function stopReply(slot: Slot) {
-    if (!slot.session) return
+    const slot = view
+    if (!slot?.session) return
     try {
       if (!(await slot.session.cancel())) return
       slot.held = true
@@ -2452,15 +2039,11 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   }
 
   /** Asks the user for a session's agent; the question waits while the session is not on screen. */
-  async function askPermission(slot: Slot, connector: Connector, request: PermissionRequest, signal: AbortSignal) {
-    const state = await profiles().catch(() => null)
-    // Blocked while it asked (its reply is being stopped), or withdrawn.
-    if (!state || (await slotRefusal(slot, connector).catch(() => true)) || signal.aborted) return null
-    const profile = profileFor(state, slot.root)!
+  function askPermission(slot: Slot, connectorId: string, request: PermissionRequest, signal: AbortSignal) {
     return new Promise<string | null>((resolve) => {
       const id = `p${nextPermissionId++}`
       // The user's rules may answer it: shown as a request that is answered at once.
-      const approved = ownRequestOption(slot, request, profile.id) ?? autoApproveOption(state.autoApprove, connector.id, request)
+      const approved = ownRequestOption(slot, request) ?? autoApproveOption(autoApprove, connectorId, request)
       if (approved !== null) {
         emit(slot, { type: "permission_request", id, ...request })
         const answered = { type: "permission_answered", id, optionId: approved, auto: true }
@@ -2527,7 +2110,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         // Kept, to show again when the session is opened later.
         if (event.type === "usage" && slot.session) {
           const { type: _, ...usage } = event
-          work.track(sessionStore.update(slot.session.connector.id, slot.session.id, { usage }), "Could not save the context use")
+          void sessionStore.update(slot.session.connector.id, slot.session.id, { usage })
         }
         return
       }
@@ -2543,7 +2126,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         return
       }
       if (event.type === "config_changed") {
-        if (started && slot === view && !slot.settling) sendSession(started)
+        if (started && slot === view) sendSession(started)
       } else if (event.type === "subagent") {
         emit(slot, { type: "subagent", ...event.info })
       } else if (event.type === "tool_call") {
@@ -2553,19 +2136,15 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         if (done && slot === view) scheduleChanges()
         // Files in another repository add it to the conversation's.
         // A command that failed may have written files before it did.
-        if (event.call.status === "completed" || (done && event.call.command)) work.track(noteRepos(slot, event.call), "Could not look up the changed repositories")
+        if (event.call.status === "completed" || (done && event.call.command)) void noteRepos(slot, event.call)
       } else emit(slot, event)
     },
-      (request, signal) => askPermission(slot, connector, request, signal),
+      (request, signal) => askPermission(slot, connector.id, request, signal),
       openId,
       signal,
       messageIds,
       slot.folders,
-      processes,
-      async () => {
-        const refused = await slotRefusal(slot, connector)
-        if (refused) throw new UserError(refused)
-      }
+      processes
     )
     return started
   }
@@ -2573,45 +2152,30 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   /**
    * Returns a session for the connector, starting one if needed; with `openId`, always starts
    * the agent with that saved session. `quiet`: its replayed history is not sent (it is already
-   * on screen). A new one gets the model of the profile (applyStandard).
+   * on screen).
    */
-  async function ensureSession(
-    connectorId: unknown,
-    openId?: string,
-    quiet = false,
-    carried?: Worktree,
-    { previous, byProfile = false }: { previous?: AgentSession; byProfile?: boolean } = {}
-  ) {
+  async function ensureSession(connectorId: unknown, openId?: string, quiet = false, carried?: Worktree) {
     const connector = connectors.find((c) => c.id === connectorId)
     if (!connector) throw new UserError(`Unknown connector "${String(connectorId)}"`)
-    // The folder on screen may change while it waits.
-    const root = cwd
-    const current = session
-    if (openId === undefined && current?.connector.id === connector.id) {
-      await requireAllowed(root, connector, view?.worktree)
-      return current
-    }
+    if (openId === undefined && session?.connector.id === connector.id) return session
 
-    const controller = new AbortController()
-    starting = { controller, connectorId: connector.id, openId, root, byProfile }
-    let stored: StoredSession | undefined
-    try {
-      // Before the session on screen ends: a refusal changes nothing.
-      stored = openId === undefined ? undefined : await sessionStore.get(connector.id, openId)
-      await requireAllowed(root, connector, carried ?? readWorktree(stored?.worktree))
-    } catch (error) {
-      if (starting?.controller === controller) starting = null
-      throw error
-    }
     endSession()
     if (closed) throw new StartCancelled()
-    const slot: Slot = { ...newSlot(root, stored), placing: true }
+    const controller = new AbortController()
+    starting = { controller, connectorId: connector.id }
+    const slot: Slot = { session: undefined, log: [], asks: new Map(), folderNote: null, handoverFrom: null, handoverNote: null, folders: [], root: cwd, foldersNote: null, busy: false, queue: [], state: new Map(), repos: [], turnStarted: 0, placing: true, bookmarks: [], unbookmarked: [], newBookmarks: [] }
     view = slot
+    const stored = openId === undefined ? undefined : await sessionStore.get(connector.id, openId)
+    slot.handoverFrom = stored?.handoverFrom ?? null
+    slot.repos = readRepos(stored?.repos)
+    slot.bookmarks = readPathList(stored?.bookmarks, MAX_BOOKMARKS)
+    slot.unbookmarked = readPathList(stored?.unbookmarked, MAX_UNBOOKMARKED)
+    slot.newBookmarks = readPathList(stored?.newBookmarks, MAX_BOOKMARKS).filter((p) => slot.bookmarks.includes(p))
     void sendBookmarks(true)
     // The project's own folder is brought up to date for the agent first (project-files.ts).
-    const linked = await projectFolders(root)
-    slot.ownFolder = (await projectStore.forRoot(root))?.own === true
-    await prepareProjectFolder(root, linked)
+    const linked = await projectFolders(cwd)
+    slot.ownFolder = (await projectStore.forRoot(cwd))?.own === true
+    await prepareProjectFolder(cwd, linked)
     // Its worktrees: those it had, or those it takes over (new ones are made at its first prompt).
     // Those removed when it was archived are made again.
     let tree = carried ?? readWorktree(stored?.worktree)
@@ -2634,7 +2198,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     slot.worktree = tree
     slot.placing = false
     if (view === slot) void sendProjectFolders()
-    const agentCwd = worktreeOf(tree, root)
+    const agentCwd = worktreeOf(tree, cwd)
     slot.folders = linked.map((folder) => worktreeOf(tree, folder))
     // Another conversation: the Git panel shows its default repository again (its worktree's).
     if (gitBehind || selectedRepo !== null || tree || gitTree) {
@@ -2662,10 +2226,9 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       if (starting?.controller === controller) starting = null
     }
     slot.session = session
-    if (openId !== undefined) takeOver(slot, connector.id, openId)
     slot.child = stored?.parent !== undefined
     if (stored?.tangoId) uiIds.set(session, stored.tangoId)
-    if (slot.bookmarksUnsaved) work.track(storeBookmarks(slot), "Could not save the bookmarks")
+    if (slot.bookmarksUnsaved) void storeBookmarks(slot)
     // The socket closed while it started (after the last check of the signal).
     if (closed) {
       closeSlot(slot)
@@ -2677,18 +2240,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       slot.foldersNote = slot.folders
     }
     await session.whenEffortsKnown() // so the first "session" message has them
-    if (openId === undefined) {
-      slot.settling = true
-      try {
-        await applyStandard(slot, session, previous)
-      } catch (error) {
-        // Not allowed any more. Else the agent did not take it, and the session goes on without.
-        if (error instanceof UserError) throw error
-        console.error(`Could not set the model of a new session of ${connector.name}:`, error)
-      } finally {
-        slot.settling = false
-      }
-    }
     sendSession(session)
     // An opened session's replayed history: the copy to show it at once next time.
     if (openId !== undefined) saveTranscript(slot)
@@ -2696,9 +2247,12 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   }
 
   /** Stores the conversation of a session as its transcript (not awaited; a failure is logged). */
-  function saveTranscript(slot: Slot, active = slot.session) {
+  function saveTranscript(slot: Slot) {
+    const active = slot.session
     if (!active) return
-    work.track(transcriptStore.write(active.connector.id, active.id, slot.log), "Could not store the transcript")
+    transcriptStore
+      .write(active.connector.id, active.id, slot.log)
+      .catch((error) => console.error("Could not store the transcript:", error))
   }
 
   /**
@@ -2718,23 +2272,19 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
    * model), then the model, which decides the effort levels, then effort.
    */
   async function restoreSelection(previous: { config: { options: ConfigOption[] } }, next: AgentSession) {
-    const before = JSON.stringify(next.config)
-    await select(previous.config.options, next)
-    if (JSON.stringify(next.config) !== before) sendSession(next)
-  }
-
-  async function select(options: ConfigOption[], next: AgentSession) {
     const rank = (category: string | null) =>
       category === "thought_level" ? 2 : category === "model" ? 1 : 0
-    const wanted = options
+    const wanted = previous.config.options
       .filter((o) => o.currentId !== null)
       .sort((a, b) => rank(a.category) - rank(b.category))
+    const before = JSON.stringify(next.config)
     for (const { id, currentId } of wanted) {
       // Read again after each change: one change may change other options.
       const option = next.config.options.find((o) => o.id === id)
       if (!option || option.currentId === currentId) continue
       if (option.choices.some((c) => c.id === currentId)) await next.setOption(id, currentId!)
     }
+    if (JSON.stringify(next.config) !== before) sendSession(next)
   }
 
   /**
@@ -2762,16 +2312,17 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     slot.state.set("usage", usage)
     if (slot === view) send(usage)
     const { type: _, ...stored } = usage
-    work.track(sessionStore.update(active.connector.id, active.id, { usage: stored }), "Could not save the context use")
+    void sessionStore.update(active.connector.id, active.id, { usage: stored })
   }
 
   /** Sends a message and then the ones queued meanwhile, until none waits. */
-  async function reply(slot: Slot, active: AgentSession, first: Message) {
+  async function reply(slot: Slot, active: AgentSession, first: { text: string; images: Image[] }) {
     /** The opening of the latest reply with prose, for the session list. */
     let preview: string | null = null
     let failed = false
+    const rules = (await settingsStore.get()).subsessionRules ?? []
     try {
-      let next: Message | undefined = first
+      let next: { text: string; images: Image[] } | undefined = first
       while (next) {
         let stopReason: string
         if (active.canCompact && next.text.trim() === "/compact" && next.images.length === 0) {
@@ -2786,8 +2337,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
           const folders = slot.foldersNote
           const logStart = slot.log.length
           // Reports held back since the user stopped it go with this message.
-          const waiting = slot.reports?.splice(0) ?? []
-          const reports = waiting.join("")
+          const reports = slot.reports?.splice(0).join("") ?? ""
           if (reports) emit(slot, { type: "user_text", text: reports })
           // Commits of the user, told to this session only (a new one never saw those changes).
           const commits = pendingCommits?.session === active ? pendingCommits.commits : []
@@ -2795,7 +2345,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
           const stored = await sessionStore.get(active.connector.id, active.id)
           // Not before a slash command, which must start the prompt (and end with its own text).
           const isCommand = next.text.startsWith("/")
-          const text =
+          stopReason = await active.prompt(
             (handover ?? "") +
               (choices ? choicesNote() : "") +
               (note ? folderNote(note) : "") +
@@ -2804,28 +2354,12 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
               (commits.length > 0 ? commitNote(commits) : "") +
               // Not before a slash command, which must start the prompt.
               (isCommand ? "" : behaviourNote + bookmarksNote + (slot.ownFolder ? projectNote : "")) +
-              (isCommand ? "" : await subsessionsNote(slot)) +
+              (isCommand ? "" : await subsessionsNote(slot, rules)) +
               reports +
               next.text +
-              (isCommand ? "" : titleNote(stored?.title))
-          let ended: string | null = null
-          try {
-            ended = await active.prompt(text, next.images)
-          } finally {
-            // Not sent, or refused: the agent has not seen them.
-            if (ended === null) {
-              slot.reports = [...(next.reports ?? []), ...waiting, ...(slot.reports ?? [])]
-              if (commits.length > 0 && !pendingCommits) pendingCommits = { session: active, commits }
-            }
-          }
-          if (ended === null) {
-            emit(slot, { type: "turn_end", stopReason: "cancelled" })
-            saveTranscript(slot, active)
-            returnQueue(slot)
-            slot.outcome = { status: "stopped", text: "" }
-            break
-          }
-          stopReason = ended
+              (isCommand ? "" : titleNote(stored?.title)),
+            next.images
+          )
           if (handover !== null && slot.handoverNote === handover) {
             slot.handoverNote = null
             slot.handoverFrom = null
@@ -2850,7 +2384,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         // The reply is complete: what the agent says about its context window now is right.
         if (stopReason === "end_turn") settleUsage(slot, active)
         emit(slot, { type: "turn_end", stopReason })
-        saveTranscript(slot, active)
+        saveTranscript(slot)
         if (stopReason === "cancelled") returnQueue(slot)
         next = slot.queue.shift()
         if (next) {
@@ -2862,8 +2396,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
           })
         } else if (slot.reports?.length && !slot.held) {
           // Subsessions finished meanwhile: the reports are the next message.
-          const reports = slot.reports.splice(0)
-          next = { text: reports.join(""), images: [], reports }
+          next = { text: slot.reports.splice(0).join(""), images: [] }
           emit(slot, { type: "user_text", text: next.text })
         }
       }
@@ -2877,7 +2410,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       returnQueue(slot)
       slot.busy = false
       slot.outcome = { status: "failed", text: error instanceof Error ? error.message : String(error) }
-      finishTask(slot, "failed", active)
+      finishTask(slot, "failed")
       // The agent may be broken (e.g. its process died): a new one starts next time. A refused
       // prompt (e.g. a usage limit) leaves it as it was.
       if (!(error instanceof UserError)) closeSlot(slot)
@@ -2898,8 +2431,8 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         archived: false,
         failed,
       })
-      saveTranscript(slot, active)
-      finishTask(slot, slot.outcome?.status ?? "done", active)
+      saveTranscript(slot)
+      finishTask(slot, slot.outcome?.status ?? "done")
       // Done in the background: nothing keeps it alive any more.
       if (slot !== view && !pending(slot)) closeSlot(slot)
       await sendSessions()
@@ -2911,28 +2444,26 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   }
 
   /** The note that tells a session's agent about subsessions; none for a subsession. */
-  async function subsessionsNote(slot: Slot) {
+  async function subsessionsNote(slot: Slot, rules: SubsessionRule[]) {
     const hub = options.subsessions
-    const state = await profiles()
-    const profile = profileFor(state, slot.root)
-    if (!hub || slot.child || !profile || !state.subsessions) return ""
+    if (!hub || slot.child || (await settingsStore.get()).subsessions === false) return ""
     slot.key ??= hub.register({ run: (request) => runSubsession(slot, request) })
     await hub.written()
-    return subsessionNote(hub.doc(profile.id), slot.key, state.tasks.map((t) => t.name))
+    return subsessionNote(hub, slot.key, rules)
   }
 
   /**
    * Reading Tango's instructions file and running its command are approved without asking; the
    * command not in a mode that only plans.
    */
-  function ownRequestOption(slot: Slot, request: PermissionRequest, profileId: string) {
+  function ownRequestOption(slot: Slot, request: PermissionRequest) {
     const hub = options.subsessions
     if (!hub || !slot.key || request.mcpServer !== null) return null
     const once = request.options.find((o) => o.kind === "allow_once")?.id ?? null
     if (request.kind === "read") {
       // The request names no file; its tool call does.
       const call = slot.log.findLast((m) => m.type === "tool_call" && m.id === request.toolCallId)
-      return call?.path === hub.doc(profileId) ? once : null
+      return call?.path === hub.doc ? once : null
     }
     if (request.kind !== "execute" || !request.command || !isTangoCommand(request.command, hub.command)) return null
     return slot.session?.config.options.some((o) => o.category === "mode" && o.currentId === "plan") ? null : once
@@ -2941,64 +2472,63 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   const alive = (slot: Slot) => slot === view || background.has(slot)
 
   /** The reply of `slot` to a task has ended: its parent gets it. */
-  function finishTask(slot: Slot, status: ReportStatus, active = slot.session) {
+  function finishTask(slot: Slot, status: ReportStatus) {
     const task = slot.task
     if (!task) return
     slot.task = undefined
-    if (closed || !active || !alive(task.parent)) {
-      task.parent.tasks?.delete(slot)
+    const { parent } = task
+    const active = slot.session
+    if (closed || !active || !alive(parent)) {
+      parent.tasks?.delete(slot)
       return
     }
     const text = status === "closed" ? "" : (slot.outcome?.text ?? "")
-    const report = async () => {
+    void (async () => {
       const stored = await sessionStore.get(active.connector.id, active.id)
-      const ended = {
+      const report = {
         id: uiIdOf(active),
         connectorId: active.connector.id,
         title: stored?.title ?? "Subsession",
         status,
         userJoined: task.userJoined,
       }
-      // Not before: another slot may show the parent by now (takeOver).
-      const { parent } = task
       // Until here the parent counts it as working (pending), so it is not closed meanwhile.
       // Not when `send` has given it a new task.
       if (slot.task === undefined) parent.tasks?.delete(slot)
-      ;(parent.reports ??= []).push(reportNote(ended, text))
+      ;(parent.reports ??= []).push(reportNote(report, text))
       await sendReports(parent)
       // A stopped parent starts no turn: the list must still say its subsession is done.
       await sendSessions()
-    }
-    work.track(report(), "Could not report a subsession")
+    })().catch((error) => console.error("Could not report a subsession:", error))
   }
 
   /** Starts a turn of `slot` with the reports that wait, unless it replies or was stopped. */
   async function sendReports(slot: Slot) {
     if (slot.busy || slot.held || !slot.session || !slot.reports?.length || !alive(slot)) return
-    const reports = slot.reports.splice(0)
-    startTurn(slot, slot.session, reports.join(""), reports)
+    const text = slot.reports.splice(0).join("")
+    startTurn(slot, slot.session, text)
     if (slot === view) send({ type: "turn_start" })
   }
 
   /** A turn that the server starts: a subsession's task, or reports. */
-  function startTurn(slot: Slot, active: AgentSession, text: string, reports?: string[]) {
+  function startTurn(slot: Slot, active: AgentSession, text: string) {
     emit(slot, { type: "user_text", text })
     slot.busy = true
     slot.turnStarted = Date.now()
     updatePolling()
     void sendSessions()
-    work.track(reply(slot, active, { text, images: [], ...(reports ? { reports } : {}) }), "A reply failed")
+    void reply(slot, active, { text, images: [] })
   }
 
   /** A slot for a subsession of `parent`, in the background, with its agent started. */
-  async function startChild(parent: Slot, childCwd: string, connector: Connector, openId?: string) {
+  async function startChild(parent: Slot, connector: Connector, openId?: string) {
     const stored = openId === undefined ? undefined : await sessionStore.get(connector.id, openId)
-    const slot: Slot = { ...newSlot(parent.root, stored), folders: parent.folders, worktree: parent.worktree, ownFolder: parent.ownFolder, child: true }
+    const slot: Slot = { session: undefined, log: [], asks: new Map(), folderNote: null, handoverFrom: stored?.handoverFrom ?? null, handoverNote: null, folders: parent.folders, root: parent.root, foldersNote: null, busy: false, queue: [], state: new Map(), repos: readRepos(stored?.repos), turnStarted: 0, placing: false, bookmarks: readPathList(stored?.bookmarks, MAX_BOOKMARKS), unbookmarked: readPathList(stored?.unbookmarked, MAX_UNBOOKMARKED), newBookmarks: readPathList(stored?.newBookmarks, MAX_BOOKMARKS), worktree: parent.worktree, ownFolder: parent.ownFolder, child: true }
     const controller = new AbortController()
-    childStarts.set(controller, { slot, connector })
+    childStarts.add(controller)
     try {
       // Opened again, its replayed history is kept for its transcript, not sent.
-      slot.session = await startAgent(slot, connector, childCwd, {
+      slot.session = await startAgent(slot, connector, parent.session!.cwd, {
         openId,
         quiet: true,
         signal: controller.signal,
@@ -3038,8 +2568,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     const own = parent.session
     if (closed || !own || !alive(parent)) throw new UserError("This session is closed")
     if (parent.child) throw new UserError("A subsession cannot start subsessions")
-    const state = await profiles()
-    if (!state.subsessions) throw new UserError("Subsessions are off in the settings")
     const running = parent.tasks?.size ?? 0
 
     if (action === "send") {
@@ -3050,7 +2578,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         (s) => s.session?.connector.id === connector.id && s.session.id === stored.sessionId
       )
       if (!slot?.task && running >= MAX_RUNNING_SUBSESSIONS) throw new UserError(`${running} subsessions are working already`)
-      slot ??= await startChild(parent, own.cwd, connector, stored.sessionId)
+      slot ??= await startChild(parent, connector, stored.sessionId)
       slot.task = { parent, userJoined: slot.task?.userJoined ?? false }
       ;(parent.tasks ??= new Set()).add(slot)
       if (slot.busy) {
@@ -3062,8 +2590,8 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
 
     if (running >= MAX_RUNNING_SUBSESSIONS) throw new UserError(`${running} subsessions are working already`)
     const connector = connectors.find((c) => c.id === target || c.name.toLowerCase() === target.toLowerCase())
-    if (!connector) throw new UserError(`Unknown connector "${target}". Use one of: ${profileFor(state, parent.root)?.connectors.join(", ")}`)
-    const slot = await startChild(parent, own.cwd, connector)
+    if (!connector) throw new UserError(`Unknown connector "${target}". Use one of: ${connectors.map((c) => c.id).join(", ")}`)
+    const slot = await startChild(parent, connector)
     const active = slot.session!
     try {
       // The same agent works in the same permission mode.
@@ -3075,7 +2603,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       if (effort) await choose(active, "thought_level", "effort", effort)
     } catch (error) {
       closeSlot(slot)
-      deleteEmpty(active)
+      void active.deleteFromAgent().catch(() => {})
       throw error
     }
     slot.worktreeNote = slot.worktree !== undefined
@@ -3104,7 +2632,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     const connector = connectors.find((c) => c.id === connectorId)
     if (!connector || typeof model !== "string") return
     try {
-      await requireAllowedSomewhere(connector)
       const efforts = await AgentSession.listEfforts(connector, homeDir, model, processes)
       send({ type: "efforts", connectorId: connector.id, model, efforts })
     } catch (error) {
@@ -3113,7 +2640,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   }
 
   /** Removes a stored session, closes it where it is open and deletes it from its agent. */
-  async function removeSession(stored: StoredSession, openSlots: Slot[], blocked: boolean) {
+  async function removeSession(stored: StoredSession, openSlots: Slot[]) {
     await sessionStore.remove(stored.connectorId, stored.sessionId)
     await transcriptStore.remove(stored.connectorId, stored.sessionId)
     // An open one is closed and deleted by its own process (on a shared one, in that order).
@@ -3124,23 +2651,18 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     const connector = connectors.find((c) => c.id === stored.connectorId)
     // Not waited for: an agent can take seconds to start.
     if (live) {
-      work.track(live.deleteFromAgent(), `Could not delete the session from ${live.connector.name}`)
-    } else if (connector && !blocked) {
-      const deleting = resolveDirectory(stored.cwd)
-        .catch(() => homeDir)
+      void live
+        .deleteFromAgent()
+        .catch((error) => console.error(`Could not delete the session from ${live.connector.name}:`, error))
+    } else if (connector) {
+      void resolveDirectory(stored.cwd)
+        .catch(() => cwd)
         .then((folder) => AgentSession.deleteSaved(connector, folder, stored.sessionId, processes))
-      work.track(deleting, `Could not delete the session from ${connector.name}`)
+        .catch((error) => console.error(`Could not delete the session from ${connector.name}:`, error))
     }
   }
 
-  function requireConnector(id: unknown) {
-    const connector = connectors.find((c) => c.id === id)
-    if (!connector) throw new UserError(`Unknown connector "${String(id)}"`)
-    return connector
-  }
-
   function requireSession() {
-    if (view?.shown) throw new UserError(view.shown.refusal)
     if (!session) throw new UserError("No agent session yet: pick a connector first")
     return session
   }
@@ -3148,15 +2670,9 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   const handlers: Record<string, (message: Record<string, unknown>) => Promise<void>> = {
     async start({ connectorId }) {
       const current = session
-      const picked = connectorId === undefined ? undefined : requireConnector(connectorId)
-      if (current && (picked ?? current.connector) === current.connector) {
-        // Already running for this connector: report the current state again.
-        sendSession(await ensureSession(current.connector.id))
-        return
-      }
-      // Without a profile it starts once one is chosen.
-      if (picked && profileFor(await profiles(), cwd)) await requireAllowed(cwd, picked)
-      await startNew(picked?.id)
+      const next = await ensureSession(connectorId)
+      // Already running for this connector: report the current state again.
+      if (next === current) sendSession(next)
     },
 
     async prompt({ connectorId, text, images: attached, queued }) {
@@ -3164,7 +2680,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       if (typeof text !== "string" || (!text.trim() && images.length === 0)) {
         throw new UserError("Expected { type: 'prompt', connectorId, text }")
       }
-      if (view?.shown) throw new UserError(view.shown.refusal)
       let active = await ensureSession(connectorId)
       let slot = view!
       // The user takes part: reports wait no longer, and a task's report says so.
@@ -3183,7 +2698,9 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         const previous = active
         const log = slot.log
         endSession()
-        deleteEmpty(previous)
+        void previous.deleteFromAgent().catch(() => {
+          // The agent may not have kept an empty session at all.
+        })
         active = await ensureSession(previous.connector.id, undefined, false, tree)
         slot = view!
         slot.log = log
@@ -3232,7 +2749,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       updatePolling()
       void sendSessions()
       // The reply runs on its own: other messages (another session, git) do not wait for it.
-      work.track(reply(slot, active, { text, images }), "A reply failed")
+      void reply(slot, active, { text, images })
     },
 
     async set_option({ optionId, value }) {
@@ -3240,8 +2757,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         throw new UserError("Expected { type: 'set_option', optionId, value }")
       }
       const active = requireSession()
-      const { category } = active.config.options.find((o) => o.id === optionId) ?? {}
-      if (view && (category === "model" || category === "thought_level")) view.standard = undefined
       try {
         await active.setOption(optionId, value)
       } finally {
@@ -3262,24 +2777,20 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       void syncProjectWatch()
       selectedRepo = null
       const previous = session
-      const resume = interruptedStart ?? (view?.shown ? {} : null)
+      const resume = interruptedStart
       interruptedStart = null
       send({ type: "cwd", path: cwd })
       void sendProjectFolders()
       void sendGit({ first: true })
       void sendChanges(true)
       if (!previous) {
-        if (view?.shown) {
-          endSession()
-          send({ type: "conversation", sessionId: null })
-        }
         // The agent was still starting when the folder changed: start it in the new one.
-        if (resume) await startNew(resume.connectorId)
+        if (resume) await ensureSession(resume)
         return
       }
       // A session stays in its project (its folders and instructions are that project's): another
-      // folder starts a new session, with the model of that project's profile, and the same agent if
-      // the connector is the same.
+      // folder starts a new session, with the same connector, agent and model, so the pickers do
+      // not reset.
       // One that never got a prompt is not in Tango's list, and the agent would keep it as an empty
       // "New Session": deleted in the background once its process is closed; nothing waits for it.
       const unprompted = !(await sessionStore.get(previous.connector.id, previous.id))
@@ -3287,19 +2798,21 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       send({ type: "conversation", sessionId: null })
       if (unprompted) {
         // On a shared process the delete follows the close there (the agent is told in order).
-        deleteEmpty(previous)
+        void previous.deleteFromAgent().catch(() => {
+          // The agent may not have kept an empty session at all.
+        })
       }
-      await startNew(undefined, previous)
+      await restoreSelection(previous, await ensureSession(previous.connector.id))
     },
 
     async new_session({ connectorId }) {
       const previous = session
-      const picked = connectorId === undefined ? undefined : requireConnector(connectorId)
-      // Not without a profile: the new session shows that one has to be chosen.
-      if (picked && profileFor(await profiles(), cwd)) await requireAllowed(cwd, picked)
       endSession()
       send({ type: "conversation", sessionId: null })
-      await startNew(picked?.id, previous)
+      const next = await ensureSession(connectorId)
+      if (previous && previous.connector.id === next.connector.id) {
+        await restoreSelection(previous, next)
+      }
     },
 
     async switch_connector({ connectorId, modelId }) {
@@ -3312,7 +2825,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       if (previous.connector.id === connector.id) throw new UserError(`The conversation is with ${connector.name} already`)
       if (view?.busy) throw new UserError("Wait for the reply to finish before switching the agent")
       if (view?.tasks?.size) throw new UserError("Wait for the subsessions to finish before switching the agent")
-      await requireAllowed(cwd, connector, view?.worktree)
       const left = view!
       const log = left.log
       const stored = await sessionStore.get(previous.connector.id, previous.id)
@@ -3337,8 +2849,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         return
       }
       const slot = view!
-      // The user picked this model.
-      slot.standard = undefined
       // The same conversation: what was said before comes with it, then the divider.
       slot.log = [...log]
       slot.repos = left.repos
@@ -3380,16 +2890,14 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       }
     },
 
-    async create_project({ name, folder, location, open, profileId }) {
+    async create_project({ name, folder, location, open }) {
       if (
         typeof name !== "string" ||
         (folder !== undefined && typeof folder !== "string") ||
         (location !== undefined && typeof location !== "string")
       ) {
-        throw new UserError("Expected { type: 'create_project', name, folder?, location?, open?, profileId? }")
+        throw new UserError("Expected { type: 'create_project', name, folder?, location?, open? }")
       }
-      // Before anything is made for it.
-      await changingProfiles(() => profileStore.checkChoice(profileId))
       // An empty one goes to the projects folder of the app settings, if one is set.
       const projectsFolder = (await settingsStore.get()).projectsFolder
       const parent =
@@ -3397,9 +2905,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       // A blank project: its work folder is made in `location`, named as the project, and linked.
       const home = (p: string) => (p === "~" || p.startsWith("~/") ? path.join(homeDir, p.slice(1)) : p)
       let linked = folder === undefined ? undefined : home(folder)
-      const state = await profiles()
-      const linkable = (at: string) => requireLinkable(state, undefined, state.profiles.find((p) => profileId === undefined || p.id === profileId), at)
-      if (linked !== undefined && path.isAbsolute(linked)) await linkable(linked)
       let made: string | null = null
       if (location !== undefined) {
         const base = home(location)
@@ -3416,7 +2921,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         made = path.join(base, folderName)
         // Never a folder that is there already (it may hold the user's files).
         if (await stat(made).then(() => true, () => false)) throw new UserError(`${made} exists already`)
-        await linkable(made)
         await mkdir(made)
         linked = made
       }
@@ -3424,7 +2928,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       try {
         await changeProjects(async () => {
           project = await projectStore.create(name, linked, parent)
-          if (profileId !== undefined) await profileStore.choose(project.root, profileId)
         })
       } catch (error) {
         // The work folder made for it stays only with the project (it is still empty).
@@ -3440,7 +2943,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         send({ type: "conversation", sessionId: null })
       }
       await handlers.set_cwd({ path: project.root })
-      if (previous) await startNew(undefined, previous)
+      if (previous) await restoreSelection(previous, await ensureSession(previous.connector.id))
     },
 
     async rename_project({ id, name }) {
@@ -3450,15 +2953,12 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
 
     async delete_project({ id }) {
       if (typeof id !== "string") throw new UserError("Expected { type: 'delete_project', id }")
-      // Its choice goes with it: not half when the profiles cannot be read.
-      await profiles()
       const project = (await projectStore.list()).find((p) => p.id === id)
       if (project && (await sessionStore.list()).some((s) => s.cwd === project.root)) {
         throw new UserError("Delete the project's sessions first")
       }
       await changeProjects(async () => {
         await projectStore.remove(id)
-        if (project) await profileStore.forget(project.root)
         // Tango's own folder of it goes (a file someone else put there keeps it); the linked
         // folders, a blank project's work folder too, stay.
         if (project?.own) {
@@ -3476,9 +2976,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
 
     async add_project_folder({ id, path: folder }) {
       if (typeof id !== "string" || typeof folder !== "string") throw new UserError("Expected { type: 'add_project_folder', id, path }")
-      const project = (await projectStore.list()).find((p) => p.id === id)
-      const state = await profiles()
-      if (project) await requireLinkable(state, project.root, profileFor(state, project.root), folder)
       await changeProjects(() => projectStore.addFolder(id, folder))
       await restartWithFolders(id)
     },
@@ -3525,7 +3022,9 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         return
       }
       if (archived) {
-        work.track(removeArchivedWorktree(stored.connectorId, stored.sessionId), "Could not remove the worktrees")
+        void removeArchivedWorktree(stored.connectorId, stored.sessionId).catch((error) =>
+          console.error("Could not remove the worktrees:", error)
+        )
       }
     },
 
@@ -3546,11 +3045,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       const doomed = [...(await sessionStore.list()).filter((s) => s.parent === uiId(stored)), stored]
       const slots = [...background, ...(view ? [view] : [])]
       const of = (session: StoredSession) =>
-        slots.filter((slot) => holds(slot, session.connectorId, session.sessionId))
-      // A blocked one is not deleted from its agent: that would start it. Asked before anything is
-      // removed: when the profiles cannot be read, nothing is.
-      const blocked: boolean[] = []
-      for (const s of doomed) blocked.push(Boolean(await refusal(s.cwd, { id: s.connectorId, name: s.connectorId }, [])))
+        slots.filter((slot) => slot.session?.connector.id === session.connectorId && slot.session.id === session.sessionId)
       const onScreen = view !== undefined && doomed.some((s) => of(s).includes(view!))
       // No reports from subsessions that go with their parent.
       if (doomed.length > 1) {
@@ -3559,11 +3054,11 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
           slot.task = undefined
         }
       }
-      for (const [i, session] of doomed.entries()) await removeSession(session, of(session), blocked[i])
+      for (const session of doomed) await removeSession(session, of(session))
       await sendSessions()
       if (onScreen) {
         send({ type: "conversation", sessionId: null })
-        await startNew()
+        await ensureSession(stored.connectorId)
       }
     },
 
@@ -3577,18 +3072,15 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       const sessionId = known?.sessionId ?? shownId
       if (session?.connector.id === connectorId && session.id === sessionId) return // already open
       // Still working in the background: show it again as it is, without loading it.
-      // A blocked one that waits for its subsessions too, unless it is allowed now.
-      const live = [...background].find((slot) => holds(slot, connectorId, sessionId))
-      const stays =
-        live?.session !== undefined ||
-        (live?.shown !== undefined &&
-          (await projectRefusal(live.root, connectors.find((c) => c.id === connectorId) ?? { id: "", name: "" }, live.worktree)) !== null)
+      const live = [...background].find(
+        (slot) => slot.session?.connector.id === connectorId && slot.session.id === sessionId
+      )
       // Opened: seen. The list says so at once.
       if ((await sessionStore.get(connectorId, sessionId))?.unread) {
         await sessionStore.update(connectorId, sessionId, { unread: false })
         await sendSessions()
       }
-      if (live && stays) {
+      if (live?.session) {
         endSession()
         show(live)
         selectedRepo = null
@@ -3606,8 +3098,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
         await sendCachedRepos()
         for (const message of live.log) send(message)
         for (const message of live.state.values()) send(message)
-        if (live.session) sendSession(live.session)
-        else if (live.shown) send({ type: "session_blocked", message: live.shown.refusal })
+        sendSession(live.session)
         if (live.busy) send({ type: "turn_start" })
         await sendSessions()
         return
@@ -3656,15 +3147,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       if (cached?.length) {
         send({ type: "history", messages: cached })
         send({ type: "history_shown" })
-      }
-      const connector = connectors.find((c) => c.id === connectorId)
-      const refused = connector && (await projectRefusal(cwd, connector, tree))
-      if (refused) {
-        showWithoutAgent(stored, cached ?? [], placed.every(Boolean) ? tree : undefined, refused)
-        if (usage) view?.state.set("usage", usage)
-        // From before Tango kept copies: only its agent has the conversation.
-        if (!cached?.length) send({ type: "error", message: `${refused}. Tango has no copy of this conversation to show without its agent.` })
-        return
       }
       const loaded = await ensureSession(connectorId, sessionId, Boolean(cached?.length)).finally(() => {
         // It failed before it got there.
@@ -3856,13 +3338,8 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   }
 
   // The settings come with hello: the UI applies them before it chooses an agent.
-  const readProfiles = () =>
-    profiles().then(
-      (profiles) => ({ profiles }),
-      (error: unknown) => ({ profiles: null, profilesError: error instanceof Error ? error.message : String(error) })
-    )
-  const greet = (reattached: boolean) => void Promise.all([settingsStore.get(), readProfiles()]).then(([settings, known]) => {
-    send({ type: "hello", connectors: connectors.map(publicConnector), cwd, settings, ...known, reattached })
+  const greet = (reattached: boolean) => void settingsStore.get().then((settings) => {
+    send({ type: "hello", connectors: connectors.map(publicConnector), cwd, settings, reattached })
     void syncProjectWatch()
     void sendProjectFolders()
     void sendGit({ first: true })
@@ -3876,11 +3353,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   greet(false)
   // Changed by another window (of this server): the same settings everywhere.
   const stopSettings = settingsStore.subscribe((settings) => send({ type: "settings", settings }))
-  const stopProfiles = profileStore.subscribe((state) => {
-    send({ type: "profiles", ...state })
-    work.track(followProfiles(), "Could not follow the profiles")
-  })
-  const stopProjects = projectStore.subscribe(() => work.track(followProfiles(), "Could not follow the profiles"))
 
   const receive = (data: RawData) => {
     let message: Record<string, unknown>
@@ -4022,22 +3494,10 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       choices = message.enabled === true
       return
     }
-    // Not in the agent's queue either: a connector that is turned off stops its replies at once.
-    const profileChange = ((): (() => Promise<ProfileQuestion | null>) | null => {
-      if (message?.type === "set_project_profile") {
-        return async () => {
-          const { root } = message
-          if (typeof root !== "string" || (root !== cwd && !(await projectStore.forRoot(root)))) throw new ProfileError("Unknown project")
-          return profileStore.choose(root, message.id)
-        }
-      }
-      return message && profileStore.changes(message) ? () => profileStore.apply(message, () => sessionStore.list()) : null
-    })()
-    if (profileChange) {
-      void profileChange().then(
-        (question) => send({ type: "profile_saved", request: message.request, ...(question ? { question } : {}) }),
-        (error) => send({ type: "profile_saved", request: message.request, error: error instanceof Error ? error.message : String(error) })
-      )
+    if (message?.type === "set_auto_approve") {
+      const rules = parseAutoApprove(message)
+      if (rules) autoApprove = rules
+      else send({ type: "error", message: "Expected { type: 'set_auto_approve', kinds: [...], mcp: { connectorId: [...] } }" })
       return
     }
     if (message?.type === "cancel") {
@@ -4085,9 +3545,9 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       (type === "new_session" ||
         type === "open_session" ||
         type === "set_cwd" ||
-        (type === "start" && message.connectorId !== undefined && message.connectorId !== starting.connectorId))
+        (type === "start" && message.connectorId !== starting.connectorId))
     ) {
-      if (type === "set_cwd") interruptedStart = starting.byProfile ? {} : { connectorId: starting.connectorId }
+      if (type === "set_cwd") interruptedStart = starting.connectorId
       starting.controller.abort()
     }
 
@@ -4115,10 +3575,8 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     closed = true
     // An agent still starting would outlive the connection.
     starting?.controller.abort()
-    for (const controller of childStarts.keys()) controller.abort()
+    for (const controller of childStarts) controller.abort()
     stopSettings()
-    stopProfiles()
-    stopProjects()
     stopSkills()
     clearInterval(changesPoll)
     clearTimeout(changesDebounce)
@@ -4127,30 +3585,21 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     if (view) closeSlot(view)
     for (const slot of [...background]) closeSlot(slot)
     // Processes of this connection's own (no shared pool given) end with it.
-    if (!options.processes) void processes.closeAll()
-    work.track(queue, "A request failed")
-    work.track(gitQueue, "A git request failed")
+    if (!options.processes) processes.closeAll()
   }
 
   /** The page is back on a new socket: it is told everything, like a new one. */
   const attach = (next: WebSocket) => {
     socket = next
-    // What the old page asked for may still run, with its folder: the new page hears nothing of it.
-    greeted = false
+    cwd = options.cwd
+    worktreeWanted = false
+    selectedRepo = null
+    gitTree = undefined
+    lastRepos = lastBookmarks = lastChanges = ""
+    listedDirs.clear()
+    openFiles.clear()
     listen()
-    queue = queue.then(() => {
-      endSession()
-      cwd = options.cwd
-      interruptedStart = null
-      worktreeWanted = false
-      selectedRepo = null
-      gitTree = undefined
-      lastRepos = lastBookmarks = lastChanges = ""
-      listedDirs.clear()
-      openFiles.clear()
-      greeted = true
-      greet(true)
-    })
+    greet(true)
   }
 
   /**

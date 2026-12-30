@@ -71,14 +71,13 @@ describe("subsessions", () => {
   })
   after(async () => {
     await server.close()
-    await rm(state, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+    await rm(state, { recursive: true, force: true })
   })
 
   const sessions = (c) => c.messages.findLast((m) => m.type === "sessions").sessions
 
   test("the instructions have the user's rules", async () => {
-    const { profiles } = JSON.parse(await readFile(path.join(state, "profiles.json"), "utf8"))
-    const doc = await readFile(path.join(state, "subsessions", `subsessions-${profiles[0].id}.md`), "utf8")
+    const doc = await readFile(path.join(state, "subsessions", "subsessions.md"), "utf8")
     assert.match(doc, /### code review\n\n- connector: `fake`\n- `--model small`/)
   })
 

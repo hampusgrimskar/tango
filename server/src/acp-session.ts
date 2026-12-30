@@ -629,12 +629,6 @@ interface SessionRoute {
 const HELD_LIMIT = 1000
 /** How long a retired process lives on after its last session. */
 const RETIRE_DELAY_MS = 10_000
-/** How long the processes of a connector that is not allowed any more have to close their sessions. */
-const STOP_DELAY_MS = 1000
-
-/** Throws when the connector may not be used (any more) for this session. */
-export type Guard = () => Promise<void>
-const allow: Guard = async () => {}
 
 /**
  * One ACP agent process and its connection. It may serve several sessions (an agent that can
@@ -870,8 +864,8 @@ export class AgentProcesses {
     return proc
   }
 
-  /** The process for a new session of the connector in `cwd`: the shared one, or a new one, if `guard` allows it. */
-  async get(connector: Connector, cwd: string, guard: Guard = allow): Promise<AgentProcess> {
+  /** The process for a new session of the connector in `cwd`: the shared one, or a new one. */
+  async get(connector: Connector, cwd: string): Promise<AgentProcess> {
     const running = this.shared.get(connector.id)
     if (running?.alive && !this.single.has(connector.id)) {
       try {
@@ -881,7 +875,6 @@ export class AgentProcesses {
         // It did not start: a new one below.
       }
     }
-    await guard()
     return this.spawn(connector, cwd)
   }
 
@@ -916,27 +909,16 @@ export class AgentProcesses {
 
   /**
    * Replaces the connector's shared process, if it has one (e.g. its skills changed): new
-   * sessions get a new process, started here (unless `start` is false); open ones stay on the old
-   * one until they close.
+   * sessions get a new process, started here; open ones stay on the old one until they close.
    */
-  restart(connector: Connector, cwd: string, start = true) {
+  restart(connector: Connector, cwd: string) {
     const running = this.shared.get(connector.id)
     if (!running) return this.restarted(connector.id)
     this.shared.delete(connector.id)
     running.retire()
-    if (!start) return Promise.resolve()
     const restart = this.warm(connector, cwd)
     this.restarts.set(connector.id, restart.catch(() => {}))
     return restart
-  }
-
-  /** Stops the connector's processes: no profile allows it any more. A moment later, for their sessions to be closed first. */
-  stop(connectorId: string) {
-    this.shared.delete(connectorId)
-    const running = [...this.all].filter((proc) => proc.connector.id === connectorId)
-    setTimeout(() => {
-      for (const proc of running) proc.kill()
-    }, STOP_DELAY_MS).unref()
   }
 
   /** Resolves once the latest restart of the connector is done (also when it failed). */
@@ -944,13 +926,11 @@ export class AgentProcesses {
     return this.restarts.get(connectorId) ?? Promise.resolve()
   }
 
-  /** Stops every agent process (the server closes); resolves when they have. */
+  /** Stops every agent process (the server closes). */
   closeAll() {
-    const stopped = Promise.allSettled([...this.all].map((proc) => proc.exited))
     for (const proc of this.all) proc.kill()
     this.all.clear()
     this.shared.clear()
-    return stopped
   }
 }
 
@@ -968,12 +948,6 @@ export class AgentSession {
   private sessionId = ""
   private prompting = false
   private cancelledAt = 0
-  /** While a prompt waits to be sent: calls it off. */
-  private callOff: (() => void) | null = null
-  private ended = false
-  /** A prompt under way ends with the session: a closed session gets no answer from every agent. */
-  private endPrompt: (response: acp.PromptResponse) => void = () => {}
-  private readonly closed = new Promise<acp.PromptResponse>((resolve) => (this.endPrompt = resolve))
   /** Kiro CLI V2 state; unused once the agent sends standard config options. */
   private readonly legacy: LegacyConfig = {
     agents: [],
@@ -1018,8 +992,7 @@ export class AgentSession {
     private readonly onEvent: (event: AgentEvent) => void,
     /** The conversation's turns, where it can be forked. */
     private readonly turns: TurnLog,
-    private readonly forkStyle: ForkStyle,
-    private readonly guard: Guard
+    private readonly forkStyle: ForkStyle
   ) {}
 
   /** The ACP session id. */
@@ -1049,9 +1022,7 @@ export class AgentSession {
     messageIds: MessageId[] = [],
     /** More folders the agent may work in besides cwd (a project's; ACP additionalDirectories). */
     additionalDirectories: string[] = [],
-    processes: AgentProcesses = defaultProcesses,
-    /** Asked right before anything is given to the agent, now and later (ask). */
-    guard: Guard = allow
+    processes: AgentProcesses = defaultProcesses
   ): Promise<AgentSession> {
     if (signal?.aborted) throw new StartCancelled()
     // Only when there are some: an agent that does not know the field may refuse it.
@@ -1065,7 +1036,7 @@ export class AgentSession {
     signal?.addEventListener("abort", onAbort, { once: true })
     let proc: AgentProcess
     try {
-      const getting = processes.get(connector, cwd, guard)
+      const getting = processes.get(connector, cwd)
       // Called off while the shared process starts: a process nobody uses then is stopped.
       getting.then((p) => signal?.aborted && p.sessions === 0 && p.ready.then(() => !p.shareable && p.kill(), () => p.kill()), () => {})
       proc = await Promise.race([getting, aborted])
@@ -1417,7 +1388,6 @@ export class AgentSession {
       kiroCompact = Array.isArray(extensions) && extensions.includes(KIRO_COMPACT)
       let response: acp.NewSessionResponse | (acp.LoadSessionResponse & { sessionId: string })
       if (openId === undefined) {
-        await until(guard())
         const request = connection.agent.request(acp.methods.agent.session.new, { cwd, mcpServers: [], ...extra })
         // Called off before it answered: the session it makes is closed again.
         request.then(
@@ -1433,7 +1403,6 @@ export class AgentSession {
         handle.claim(response.sessionId)
       } else {
         handle.claim(openId)
-        await until(guard())
         response = {
           sessionId: openId,
           ...(await until(
@@ -1448,7 +1417,7 @@ export class AgentSession {
         }
       }
 
-      session = new AgentSession(connector, cwd, connection, proc, end, subagents, onEvent, turns, forkStyle, guard)
+      session = new AgentSession(connector, cwd, connection, proc, end, subagents, onEvent, turns, forkStyle)
       session.sessionId = response.sessionId
       rootId = response.sessionId
       session.canLoad = Boolean(init.agentCapabilities?.loadSession)
@@ -1481,8 +1450,6 @@ export class AgentSession {
       } else if (earlyReasoning) {
         session.applyReasoning(earlyReasoning)
       }
-      // Not allowed any more since it was sent.
-      await guard()
       if (signal?.aborted) throw new StartCancelled()
       // The end of a replayed history is the end of its last turn.
       if (openId !== undefined && turns.current >= 0) forkPoint(turns.current)
@@ -1699,10 +1666,6 @@ export class AgentSession {
     if (!option.choices.some((c) => c.id === value)) {
       throw new UserError(`"${value}" is not available for ${option.name}`)
     }
-    return this.ask(() => this.sendOption(optionId, value))
-  }
-
-  private async sendOption(optionId: string, value: string) {
     if (this.standard) {
       // The answer is the new state of all options (one change may change others).
       const response = await this.connection.agent.request(
@@ -1742,43 +1705,32 @@ export class AgentSession {
 
   /** Kiro's `/compact`: the agent goes on from a summary of the conversation. */
   async compact() {
-    const result = await this.ask(() =>
-      this.connection.agent.request<{ success?: boolean }>(KIRO_COMPACT, { sessionId: this.sessionId })
-    )
+    const result = await this.connection.agent.request<{ success?: boolean }>(KIRO_COMPACT, {
+      sessionId: this.sessionId,
+    })
     if (!result?.success) throw new UserError(`${this.connector.name} could not compact the conversation`)
   }
 
-  /** Sends one prompt; resolves when the agent ends its turn, or with null when it was stopped before it was sent. */
-  async prompt(text: string, images: Image[] = []): Promise<acp.StopReason | null> {
+  /** Sends one prompt; resolves when the agent ends its turn. */
+  async prompt(text: string, images: Image[] = []): Promise<acp.StopReason> {
     if (images.length > 0 && !this.canImage) throw new UserError(`${this.connector.name} does not take images`)
+    // Kiro answers a prompt sent right after a cancelled turn with "cancelled" and shifts its
+    // replies by one turn; a short pause after a cancel avoids that (200 ms was enough in tests).
+    const sinceCancel = Date.now() - this.cancelledAt
+    if (sinceCancel < CANCEL_SETTLE_MS) {
+      await new Promise((resolve) => setTimeout(resolve, CANCEL_SETTLE_MS - sinceCancel))
+    }
     const prompt: acp.ContentBlock[] = [
       ...(text ? [{ type: "text" as const, text }] : []),
       ...images.map((image) => ({ type: "image" as const, ...image })),
     ]
     this.prompting = true
-    let callOff = () => {}
-    const calledOff = new Promise<null>((resolve) => (callOff = () => resolve(null)))
-    this.callOff = callOff
+    this.turns.prompt(text)
     try {
-      // Kiro answers a prompt sent right after a cancelled turn with "cancelled" and shifts its
-      // replies by one turn; a short pause after a cancel avoids that (200 ms was enough in tests).
-      const sinceCancel = Date.now() - this.cancelledAt
-      if (sinceCancel < CANCEL_SETTLE_MS) {
-        await Promise.race([new Promise((resolve) => setTimeout(resolve, CANCEL_SETTLE_MS - sinceCancel)), calledOff])
-      }
-      // Stopped before it was sent: also while it is checked.
-      const stopped = () => this.ended || this.callOff !== callOff
-      if (stopped()) return null
-      const response = await this.ask(() => {
-        if (stopped()) return null
-        this.callOff = null
-        this.turns.prompt(text)
-        return Promise.race([
-          this.connection.agent.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt }),
-          this.closed,
-        ])
+      const response = await this.connection.agent.request(acp.methods.agent.session.prompt, {
+        sessionId: this.sessionId,
+        prompt,
       })
-      if (!response) return null
       if (this.turns.forkable(this.forkStyle, this.turns.current)) {
         this.onEvent({ type: "fork_point", point: this.turns.current })
       }
@@ -1795,14 +1747,7 @@ export class AgentSession {
       throw error
     } finally {
       this.prompting = false
-      this.callOff = null
     }
-  }
-
-  /** Everything that gives the agent something passes here: checked right before it is sent. */
-  private async ask<T>(send: () => Promise<T> | T): Promise<T> {
-    await this.guard()
-    return send()
   }
 
   /**
@@ -1822,14 +1767,12 @@ export class AgentSession {
     })
     try {
       const response = await Promise.race([
-        this.ask(() =>
-          this.connection.agent.request(acp.methods.agent.session.fork, {
-            sessionId: this.sessionId,
-            cwd: this.cwd,
-            mcpServers: [],
-            ...where,
-          })
-        ),
+        this.connection.agent.request(acp.methods.agent.session.fork, {
+          sessionId: this.sessionId,
+          cwd: this.cwd,
+          mcpServers: [],
+          ...where,
+        }),
         timeout,
       ])
       return response.sessionId
@@ -1858,13 +1801,6 @@ export class AgentSession {
    */
   async cancel() {
     if (!this.prompting) return false
-    if (this.callOff) {
-      // Not sent yet: it never is.
-      const callOff = this.callOff
-      this.callOff = null
-      callOff()
-      return true
-    }
     this.cancelledAt = Date.now()
     await this.connection.agent.notify(acp.methods.agent.session.cancel, {
       sessionId: this.sessionId,
@@ -1886,8 +1822,6 @@ export class AgentSession {
   /** Ends the session: a reply that runs is stopped, and the agent closes it (or its process stops). */
   close() {
     if (this.prompting) void this.cancel().catch(() => {})
-    this.ended = true
-    this.endPrompt({ stopReason: "cancelled" })
     void this.end()
   }
 
@@ -1899,8 +1833,7 @@ export class AgentSession {
   async deleteFromAgent() {
     this.close()
     await this.end()
-    // A process is started for it: not of a connector that is not allowed.
-    if (!this.proc.shareable) return this.ask(() => AgentSession.deleteSaved(this.connector, this.cwd, this.sessionId))
+    if (!this.proc.shareable) return AgentSession.deleteSaved(this.connector, this.cwd, this.sessionId)
     if (!this.canDelete || !this.proc.alive) return false
     await Promise.race([
       this.connection.agent.request(acp.methods.agent.session.delete, { sessionId: this.sessionId }),

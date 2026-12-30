@@ -1,6 +1,6 @@
 /**
- * The user's rules for answering an agent's permission requests without asking, kept
- * with the profiles (profile-store.ts). They only apply to what the agent asks about:
+ * The user's rules for answering an agent's permission requests without asking (the UI keeps
+ * them and sends them with `set_auto_approve`). They only apply to what the agent asks about:
  * what it allows by itself never reaches Tango, and nothing here can make it ask more.
  */
 

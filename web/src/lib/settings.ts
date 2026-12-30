@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 
+import { readAutoApprove, type AutoApproveRules } from "@/lib/auto-approve"
 import { extraTheme, type ExtraThemeId } from "@/lib/themes"
 
 /**
@@ -15,11 +16,15 @@ export type StoredKeybinds = Record<string, string>
 export interface AppSettings {
   theme?: "system" | "light" | "dark" | "rounded-dark" | "rounded-light" | "darcula" | "rounded-darcula" | ExtraThemeId
   notifications?: "on" | "off"
+  autoApprove?: AutoApproveRules
   /** Starred models by connector id. */
   favouriteModels?: Record<string, string[]>
   /** Starred agent configs by connector id. */
   favouriteAgents?: Record<string, string[]>
   interactiveReplies?: boolean
+  /** Agents are told they can start subsessions; on unless false. */
+  subsessions?: boolean
+  subsessionRules?: SubsessionRule[]
   /** The agent chosen last, for the next conversation. */
   lastConnector?: string
   keybinds?: StoredKeybinds
@@ -27,6 +32,15 @@ export interface AppSettings {
   codeSize?: number
   /** Where new empty projects get their folder (absolute or "~/..."); DEFAULT_PROJECTS_FOLDER if unset. */
   projectsFolder?: string
+}
+
+/** A task and the agent that does it in a subsession (server/src/subsessions.ts). */
+export interface SubsessionRule {
+  task: string
+  connectorId: string
+  model?: string
+  effort?: string
+  instructions?: string
 }
 
 /** Where new empty projects get their folder without the setting (server: DEFAULT_PROJECTS_DIR). */
@@ -56,6 +70,11 @@ const CACHE: { [K in Key]-?: { storageKey: string; read: (text: string) => AppSe
     read: (text) => (text === "on" || text === "off" ? text : undefined),
     write: (value) => value,
   },
+  autoApprove: {
+    storageKey: "tango.auto-approve",
+    read: (text) => readAutoApprove(parseJson(text)),
+    write: (value) => JSON.stringify(value),
+  },
   favouriteModels: {
     storageKey: "tango.favourite-models",
     read: (text) => readFavourites(parseJson(text)),
@@ -70,6 +89,16 @@ const CACHE: { [K in Key]-?: { storageKey: string; read: (text: string) => AppSe
     storageKey: "tango.choices",
     read: (text) => (text === "on" ? true : text === "off" ? false : undefined),
     write: (value) => (value ? "on" : "off"),
+  },
+  subsessions: {
+    storageKey: "tango.subsessions",
+    read: (text) => (text === "on" ? true : text === "off" ? false : undefined),
+    write: (value) => (value ? "on" : "off"),
+  },
+  subsessionRules: {
+    storageKey: "tango.subsession-rules",
+    read: (text) => readRules(parseJson(text)),
+    write: (value) => JSON.stringify(value),
   },
   lastConnector: {
     storageKey: "tango.connector",
@@ -116,6 +145,13 @@ function readFavourites(value: unknown): Record<string, string[]> | undefined {
   return result
 }
 
+function readRules(value: unknown): SubsessionRule[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  return value.filter(
+    (r): r is SubsessionRule => typeof r?.task === "string" && typeof r.connectorId === "string"
+  )
+}
+
 function readStrings(value: unknown): Record<string, string> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
   return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
@@ -124,7 +160,10 @@ function readStrings(value: unknown): Record<string, string> | undefined {
 /** One setting from text in its cache form, or from the server's JSON value. */
 function readValue<K extends Key>(key: K, value: unknown): AppSettings[K] {
   if (value === undefined || value === null) return undefined
+  if (key === "autoApprove") return readAutoApprove(value) as AppSettings[K]
   if (key === "favouriteModels" || key === "favouriteAgents") return readFavourites(value) as AppSettings[K]
+  if (key === "subsessionRules") return readRules(value) as AppSettings[K]
+  if (key === "subsessions") return (typeof value === "boolean" ? value : undefined) as AppSettings[K]
   if (key === "keybinds") return readStrings(value) as AppSettings[K]
   if (key === "interactiveReplies") return (typeof value === "boolean" ? value : undefined) as AppSettings[K]
   if (key === "codeSize") return (typeof value === "number" ? CACHE.codeSize.read(String(value)) : undefined) as AppSettings[K]

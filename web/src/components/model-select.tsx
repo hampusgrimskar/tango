@@ -31,8 +31,6 @@ interface ModelSelectProps {
   models: Record<string, ChoiceList>
   /** A model of another agent was picked: the conversation goes on with that agent. */
   onSwitch: (connectorId: string, modelId: string) => void
-  /** The session's own agent may not run: only the other agents' models can be picked, to go on with one. */
-  blocked?: boolean
 }
 
 // A ghost button, like the prompt bar's icon buttons (Button variant "ghost", size "sm"): no border;
@@ -60,18 +58,15 @@ const STAR = "absolute right-2.5 size-3 fill-tg-star text-tg-star"
  */
 export function ModelSelect({
   connectorId,
-  model: ownModel,
-  effort: ownEffort,
+  model,
+  effort,
   readOnly,
   onChange,
   connectors,
   models,
   onSwitch,
   profileId,
-  blocked = false,
 }: ModelSelectProps) {
-  const model = blocked ? null : ownModel
-  const effort = blocked ? null : ownEffort
   const { favourites } = useFavouriteModels(profileId)
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
@@ -86,11 +81,11 @@ export function ModelSelect({
     .filter((c) => c.id !== connectorId)
     .map((c) => ({
       connector: c,
-      choices: (models[c.id]?.choices ?? []).filter((m) => blocked || (favourites[c.id] ?? []).includes(m.id)),
+      choices: (models[c.id]?.choices ?? []).filter((m) => (favourites[c.id] ?? []).includes(m.id)),
     }))
     .filter((o) => o.choices.length > 0)
   // With models of several agents in the list, each row shows its agent's logo.
-  const logos = others.length > 0 && connectorId !== null && !blocked
+  const logos = others.length > 0 && connectorId !== null
   const effortName = nameOf(effort)
   const label = [model?.name, effort?.name].filter(Boolean).join(" and ")
   /**
@@ -128,10 +123,10 @@ export function ModelSelect({
         className={TRIGGER}
       >
         {/* Which agent the conversation uses: its logo, before its model. */}
-        {connectorId && !blocked && <AgentIcon connectorId={connectorId} className="size-3.5 shrink-0" />}
+        {connectorId && <AgentIcon connectorId={connectorId} className="size-3.5 shrink-0" />}
         {/* The first name is bright, also an effort on its own; the prompt bar's text is grey. */}
         <span className="min-w-0 truncate text-foreground">
-          {blocked ? "Pick an agent" : (nameOf(model) ?? (model ? "Default" : effortName))}
+          {nameOf(model) ?? (model ? "Default" : effortName)}
         </span>
         {model && effortName && <span className="shrink-0 text-muted-foreground">{effortName}</span>}
       </DropdownMenuTrigger>
@@ -166,10 +161,10 @@ export function ModelSelect({
             )}
           </DropdownMenuGroup>
         )}
-        {(model || blocked) &&
-          others.map(({ connector, choices: list }, index) => (
+        {model &&
+          others.map(({ connector, choices: list }) => (
             <DropdownMenuGroup key={connector.id}>
-              {(model || index > 0) && <DropdownMenuSeparator />}
+              <DropdownMenuSeparator />
               <DropdownMenuLabel>{connector.name}</DropdownMenuLabel>
               {list.map((c) => (
                 <DropdownMenuItem
@@ -180,7 +175,7 @@ export function ModelSelect({
                 >
                   <AgentIcon connectorId={connector.id} className="size-3.5 shrink-0" />
                   <span className="min-w-0 truncate">{c.name}</span>
-                  {(favourites[connector.id] ?? []).includes(c.id) && <StarIcon aria-label="Favourite" className={STAR} />}
+                  <StarIcon aria-label="Favourite" className={STAR} />
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>

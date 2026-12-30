@@ -37,6 +37,7 @@ interface Props {
 export function SubsessionSettings(props: Props) {
   const enabled = useSetting("subsessions") ?? true
   const rules = useSetting("subsessionRules") ?? []
+  const instructions = useSetting("subsessionInstructions") ?? ""
   const searching = useSearching()
   const save = (next: SubsessionRule[]) => setSetting("subsessionRules", next)
   // The rule whose instructions are shown, by place.
@@ -75,6 +76,22 @@ export function SubsessionSettings(props: Props) {
           Rules choose who does what. Tasks are added to every prompt, so keep them short.
         </p>
       </div>
+      {enabled && (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="subsession-instructions" className="text-xs text-muted-foreground">
+            Instructions for the main session
+          </label>
+          <Textarea
+            id="subsession-instructions"
+            value={instructions}
+            onChange={(event) => setSetting("subsessionInstructions", event.target.value)}
+            placeholder="How the main session should use subsessions, e.g. estimate the task first, then pick the rule"
+            maxLength={4000}
+            className="min-h-16"
+          />
+          <p className="text-xs text-muted-foreground">Sent with every prompt, so keep them short.</p>
+        </div>
+      )}
       {enabled && (
         <div className="flex flex-col gap-2">
           {rules.length === 0 ? (

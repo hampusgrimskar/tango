@@ -363,6 +363,15 @@ const app = acp
       })
       return { stopReason: "end_turn" }
     }
+    // "subsession-note": replies with the note about subsessions that came with the prompt.
+    if (text === "subsession-note") {
+      const note = /<tango-context>(?:To run another agent|Do these tasks in a subsession)[\s\S]*?<\/tango-context>/.exec(sent)?.[0] ?? "no subsession note"
+      await client.notify(acp.methods.client.session.update, {
+        sessionId: params.sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: note } },
+      })
+      return { stopReason: "end_turn" }
+    }
     // "title-note": replies which note about the title came with the prompt, at its end.
     if (text === "title-note") {
       const which = /<tango-context>This conversation has no name yet[\s\S]*<\/tango-context>$/.test(sent) ? "new" : /<tango-context>This conversation is named "([^"]*)"[\s\S]*<\/tango-context>$/.exec(sent)?.[1] ?? "none"

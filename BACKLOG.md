@@ -3,7 +3,7 @@
 The single source of truth for where this project stands. Read it at the start of every
 session and update it before you finish (see "Start here: BACKLOG.md" in AGENTS.md).
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 ## Project goal
 
@@ -31,16 +31,17 @@ Ordered by priority. Pick from the top unless the user says otherwise.
 
 ## Done
 
+- 2026-12-30: Instructions for the main session on the Subsessions page, in every prompt note; a subsession opened again by `tango send` keeps its own model and effort (user; PR #191; Decisions: "No subsession presets"). Checked in the browser with a test home in Light, Dark and at 420 px. Not checked: Electron.
 - 2026-12-29: Bookmarked images open as pictures in the viewer; an SVG has a Source toggle to its XML (user; PR #189). Checked in the browser with a PNG and an SVG. Not checked: JPG, GIF, WebP, the missing-file message, the full-size dialog, Electron.
 - 2026-12-27: The blue "done" dot and the "The reply is done" notification wait for subsessions (user; PR #183). Checked in the browser with the fake agent in Light. Not checked: Electron, real agents, real system notifications.
 - 2026-12-27: Minimal settings pages and subsession rules as a table (user; PR #182; Decisions: "Look of the settings"). Checked in the browser with the fake agent, mostly in Dark. Not checked: Electron, other themes since the outlines went, real model names.
 - 2026-12-27: The subsessions tab shows the count and the spinner (user; PR #181; Decisions: "What shows around the prompt box"). Checked in the browser with the fake agent in Dark and Light. Not checked: Electron.
-- 2026-12-27: Black connector logo circles in dark mode, white in light (user; PR #180). Checked in the browser with the fake agent in the dark themes and two light ones. Not checked: Electron.
 
 ## Decisions
 
 Record decisions here so they are not re-discussed. Include the reason.
 
+- **No subsession presets** (user, 2026-12-30): a Forward Judgement preset (an Opus overseer that designs and reviews, Haiku workers that explore, build and verify) was built and tried, then removed. It cost more than Opus alone and more than the rules: two Opus sessions, fixed prestudy, build and verify steps, and Haiku making edits that need judgement. Instead the user writes instructions for the main session, and the rules say when to delegate.
 - **Look of the settings** (user, 2026-12-27): no outlined boxes; thin lines between rows. A subsession rule is one row, without its own on/off switch and without an "Everything else" row, which would be untrue: without a rule the agent decides. The whole app has `antialiased` (thinner text on macOS); font weights stay.
 - **Model and agent pickers** (user, 2026-12-27): no chevron or separator; the name is bright and the effort grey. They keep the hover backdrop: text lighting up would show nothing on a name that is already bright, and the row's other buttons have one.
 - **Subsessions run over Tango's own HTTP route and `tango` command** (user, 2026-12-26): no MCP

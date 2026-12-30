@@ -25,6 +25,8 @@ export interface AppSettings {
   /** Agents are told they can start subsessions; on unless false. */
   subsessions?: boolean
   subsessionRules?: SubsessionRule[]
+  /** The user's own instructions for the main session on how to use subsessions (every prompt has them). */
+  subsessionInstructions?: string
   /** The agent chosen last, for the next conversation. */
   lastConnector?: string
   keybinds?: StoredKeybinds
@@ -99,6 +101,11 @@ const CACHE: { [K in Key]-?: { storageKey: string; read: (text: string) => AppSe
     storageKey: "tango.subsession-rules",
     read: (text) => readRules(parseJson(text)),
     write: (value) => JSON.stringify(value),
+  },
+  subsessionInstructions: {
+    storageKey: "tango.subsession-instructions",
+    read: (text) => text,
+    write: (value) => value,
   },
   lastConnector: {
     storageKey: "tango.connector",

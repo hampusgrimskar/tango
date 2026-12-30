@@ -945,8 +945,6 @@ export function App() {
                   label={projectName || headerFolder}
                   sessions={agent.sessions.filter((s) => s.cwd === headerFolder && s.archived !== true)}
                   connectors={agent.connectors}
-                  // The header row moves the window in the desktop app.
-                  className="no-drag"
                   onEdit={(id) => {
                     setSettingsProfileId(id)
                     setAppSettingsTab("connectors")

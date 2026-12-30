@@ -1,4 +1,4 @@
-import { BanIcon, InfoIcon } from "lucide-react"
+import { BanIcon } from "lucide-react"
 
 import { SettingsPage } from "@/components/settings-parts"
 import type { Project } from "@/lib/agent"
@@ -36,16 +36,6 @@ export function BlockedNotice({ reason }: { reason: string }) {
     <div role="status" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border bg-background/80 px-3 py-1.5 text-sm backdrop-blur-sm">
       <BanIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       <span className="min-w-0 flex-1 wrap-anywhere">{reason}</span>
-    </div>
-  )
-}
-
-/** Above the prompt box: a blocked conversation went on with another agent by itself. */
-export function ContinuedNotice({ text }: { text: string }) {
-  return (
-    <div role="status" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border bg-background/80 px-3 py-1.5 text-sm backdrop-blur-sm">
-      <InfoIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-      <span className="min-w-0 flex-1 wrap-anywhere">{text}</span>
     </div>
   )
 }

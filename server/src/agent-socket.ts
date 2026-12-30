@@ -300,8 +300,6 @@ import {
  *                                              profiles, after its "profiles" (error: why it was
  *                                              refused; question: not made yet, the user has to
  *                                              confirm it, ProfileQuestion)
- *   { type: "session_continued", message }    a blocked conversation on screen went on with the profile's
- *                                              default model (message: the note to show until the next prompt)
  *   { type: "session_blocked", message }       the conversation on screen has no agent: its project's
  *                                              profile does not allow the connector, or is not there
  *                                              any more. A saved session's stored transcript came before it
@@ -820,7 +818,7 @@ interface Slot {
   /** Set once the agent has started. */
   session: AgentSession | undefined
   /** A session without its agent, which the project's profile refuses: only its transcript shows, and what it waits for stays. */
-  shown?: { connectorId: string; sessionId: string; refusal: string; /** The switch to the profile's default was tried. */ tried?: boolean }
+  shown?: { connectorId: string; sessionId: string; refusal: string }
   /** The messages sent for it (or that would have been, in the background), to show it again. */
   log: Array<Record<string, unknown>>
   /** Its unanswered permission requests by id. */
@@ -1936,39 +1934,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     if (!pending(old)) closeSlot(old)
   }
 
-  /**
-   * The blocked conversation on screen goes on with the profile's default model (switch_connector's path).
-   * Nothing is sent to the new agent until the next prompt. Without a result the state stays blocked.
-   */
-  async function continueWithDefault() {
-    const shown = view?.shown
-    if (!view || !shown || shown.tried) return
-    shown.tried = true
-    const profile = profileFor(await profiles(), view.root)
-    const standard = profile?.standard
-    const connector = connectors.find((c) => c.id === standard?.connectorId)
-    if (!profile || !standard || !connector || connector.id === shown.connectorId || !profile.connectors.includes(connector.id)) return
-    if (!(await sessionStore.get(shown.connectorId, shown.sessionId))) return
-    const from = connectors.find((c) => c.id === shown.connectorId)?.name ?? shown.connectorId
-    try {
-      await handlers.switch_connector({ type: "switch_connector", connectorId: connector.id, modelId: standard.model })
-    } catch {
-      // The default did not start or is not allowed: the conversation stays blocked.
-      return
-    }
-    const active = view?.session
-    if (!active || active.connector.id !== connector.id) return
-    // The effort of the default, when the model offers it.
-    const effort = active.config.options.find((o) => o.category === "thought_level")
-    if (standard.effort && effort && effort.currentId !== standard.effort && effort.choices.some((c) => c.id === standard.effort)) {
-      await active.setOption(effort.id, standard.effort).catch(() => {})
-      sendSession(active)
-    }
-    const model = active.config.options.find((o) => o.category === "model")
-    const name = model?.choices.find((c) => c.id === model.currentId)?.name
-    send({ type: "session_continued", message: `${from} is off in ${profile.name}. Continues with ${[connector.name, name].filter(Boolean).join(", ")}.` })
-  }
-
   /** A session whose connector is not allowed any more: its agent closes it, with all that runs in it. Its transcript stays. */
   async function block(slot: Slot, refused: string) {
     const active = slot.session
@@ -2044,10 +2009,8 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
           if (!refused) await openStored(shown.connectorId, shown.sessionId)
           else if (refused !== shown.refusal) {
             shown.refusal = refused
-            shown.tried = false
             send({ type: "session_blocked", message: refused })
           }
-          if (refused) await continueWithDefault()
           return
         }
         // A new session without a prompt yet: with the profile's model now, or another connector.
@@ -3716,10 +3679,6 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       if (refused) {
         showWithoutAgent(stored, cached ?? [], placed.every(Boolean) ? tree : undefined, refused)
         if (usage) view?.state.set("usage", usage)
-        if (cached?.length) {
-          await continueWithDefault()
-          return
-        }
         // From before Tango kept copies: only its agent has the conversation.
         if (!cached?.length) send({ type: "error", message: `${refused}. Tango has no copy of this conversation to show without its agent.` })
         return

@@ -102,6 +102,41 @@ describe("subsessions", () => {
     c.socket.close()
   })
 
+  test("the user's instructions for the main session go with every prompt", async () => {
+    const c = await open(server)
+    c.send({ type: "set_settings", settings: { subsessionInstructions: "Estimate the task first. Use <b>Opus</b> for visual work." } })
+    await c.until((m) => m.type === "settings" && m.settings.subsessionInstructions)
+    c.send({ type: "new_session", connectorId: "fake" })
+    c.prompt("subsession-note")
+    await c.said(/How the user wants you to work with subsessions: Estimate the task first\. Use ‹b>Opus‹\/b> for visual work\.<\/tango-context>/)
+    // The rules' tasks are still named.
+    assert.match(c.text(), /Do these tasks in a subsession: code review\./)
+
+    c.messages.length = 0
+    c.send({ type: "set_settings", settings: { subsessionInstructions: "" } })
+    await c.until((m) => m.type === "settings" && m.settings.subsessionInstructions === "")
+    c.prompt("subsession-note")
+    await c.said(/Your session key is \S+\.<\/tango-context>/)
+    assert.doesNotMatch(c.text(), /How the user wants/)
+    c.socket.close()
+  })
+
+  test("a subsession opened again for a follow-up keeps its own model", async () => {
+    const c = await open(server)
+    c.send({ type: "new_session", connectorId: "fake" })
+    c.prompt("tango spawn fake --model small 'first'")
+    await c.said(/got report done from \S+: echo: first .*model small/)
+    const child = sessions(c).find((s) => s.parent && s.title.startsWith("first"))
+    // The agent's process now has another model (the parent's), as Claude Code's does.
+    c.send({ type: "set_option", optionId: "model", value: "big" })
+    await c.until((m) => m.type === "session" && m.options.find((o) => o.category === "model")?.currentId === "big")
+    c.messages.length = 0
+    c.prompt(`tango send ${child.id} 'second'`)
+    await c.said(new RegExp(`got report done from ${child.id}: echo: second`))
+    assert.match(c.text(), new RegExp(`from ${child.id}: echo: second .*model small`))
+    c.socket.close()
+  })
+
   test("an unknown model is refused with the ones offered", async () => {
     const c = await open(server)
     c.send({ type: "new_session", connectorId: "fake" })

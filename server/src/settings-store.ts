@@ -25,6 +25,8 @@ export interface AppSettings {
   /** Agents are told they can start subsessions (subsessions.ts); on unless false. */
   subsessions?: boolean
   subsessionRules?: SubsessionRule[]
+  /** The user's own instructions for the main session on how to use subsessions (in every prompt note). */
+  subsessionInstructions?: string
   /** The agent chosen last, for the next conversation. */
   lastConnector?: string
   /** Keys the user set for actions: an action's id and its key, "" for none (web/src/lib/keybinds.ts). */
@@ -41,6 +43,8 @@ const THEMES = new Set([
   "soft-dark", "petrol-dimmed", "nord", "catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato",
   "catppuccin-mocha", "paper", "rose-pine", "one-dark", "monokai-pro", "ayu-mirage", "github-light", "github-dark", "tango-deep-space", "tango-abyss", "tango-heaven",
 ])
+/** The main session's instructions go with every prompt: kept short. */
+const MAX_INSTRUCTIONS = 4000
 const CODE_SIZES = new Set([8, 9, 10, 11, 12, 13, 14])
 
 /** The known settings of `value` that have the right shape; the rest is dropped. */
@@ -65,6 +69,7 @@ export function readSettings(value: unknown): AppSettings {
   if (typeof v.subsessions === "boolean") settings.subsessions = v.subsessions
   const subsessionRules = readRules(v.subsessionRules)
   if (subsessionRules) settings.subsessionRules = subsessionRules
+  if (typeof v.subsessionInstructions === "string") settings.subsessionInstructions = v.subsessionInstructions.slice(0, MAX_INSTRUCTIONS)
   if (typeof v.lastConnector === "string" && v.lastConnector) settings.lastConnector = v.lastConnector
   if (typeof v.codeSize === "number" && CODE_SIZES.has(v.codeSize)) settings.codeSize = v.codeSize
   if (

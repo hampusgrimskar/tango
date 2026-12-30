@@ -2271,7 +2271,7 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
    * value. Options that may bring their own model or effort go first (an agent brings its
    * model), then the model, which decides the effort levels, then effort.
    */
-  async function restoreSelection(previous: { config: { options: ConfigOption[] } }, next: AgentSession) {
+  async function restoreSelection(previous: { config: { options: ConfigOption[] } }, next: AgentSession, shown = true) {
     const rank = (category: string | null) =>
       category === "thought_level" ? 2 : category === "model" ? 1 : 0
     const wanted = previous.config.options
@@ -2284,7 +2284,9 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
       if (!option || option.currentId === currentId) continue
       if (option.choices.some((c) => c.id === currentId)) await next.setOption(id, currentId!)
     }
-    if (JSON.stringify(next.config) !== before) sendSession(next)
+    if (JSON.stringify(next.config) === before) return
+    if (shown) sendSession(next)
+    else await sessionStore.update(next.connector.id, next.id, { settings: { options: next.config.options, images: next.canImage } })
   }
 
   /**
@@ -2446,10 +2448,11 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
   /** The note that tells a session's agent about subsessions; none for a subsession. */
   async function subsessionsNote(slot: Slot, rules: SubsessionRule[]) {
     const hub = options.subsessions
-    if (!hub || slot.child || (await settingsStore.get()).subsessions === false) return ""
+    const settings = await settingsStore.get()
+    if (!hub || slot.child || settings.subsessions === false) return ""
     slot.key ??= hub.register({ run: (request) => runSubsession(slot, request) })
     await hub.written()
-    return subsessionNote(hub, slot.key, rules)
+    return subsessionNote(hub, slot.key, rules, settings.subsessionInstructions)
   }
 
   /**
@@ -2539,6 +2542,9 @@ export function handleAgentSocket(first: WebSocket, options: AgentSocketOptions)
     }
     if (stored?.tangoId) uiIds.set(slot.session, stored.tangoId)
     background.add(slot)
+    // Opened again for a follow-up: its own model and effort, not what the agent's process has now
+    // (Claude Code loads a session with the model it last used for any session).
+    if (stored?.settings) await restoreSelection({ config: { options: stored.settings.options } }, slot.session, false)
     if (closed) {
       closeSlot(slot)
       throw new StartCancelled()

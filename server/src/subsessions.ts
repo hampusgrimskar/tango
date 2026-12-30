@@ -140,14 +140,18 @@ ${
 
 const plain = (text: string) => text.replaceAll("<", "‹")
 
-/** The note put before a prompt: the session's key, and the tasks the user has rules for. */
-export function subsessionNote(hub: SubsessionHub, key: string, rules: SubsessionRule[]) {
+/**
+ * The note put before a prompt: the session's key, the tasks the user has rules for, and the
+ * user's own instructions on how to use subsessions.
+ */
+export function subsessionNote(hub: SubsessionHub, key: string, rules: SubsessionRule[], instructions = "") {
   const tasks = rules.map((r) => plain(r.task.trim().replace(/\s+/g, " "))).filter(Boolean)
   const when =
     tasks.length === 0
       ? "To run another agent in a subsession,"
       : `Do these tasks in a subsession: ${tasks.join("; ")}. Before you start any subsession,`
-  return `<tango-context>${when} read ${hub.doc} first. Your session key is ${key}.</tango-context>\n\n`
+  const own = instructions.trim() ? ` How the user wants you to work with subsessions: ${plain(instructions.trim())}` : ""
+  return `<tango-context>${when} read ${hub.doc} first. Your session key is ${key}.${own}</tango-context>\n\n`
 }
 
 export type ReportStatus = "done" | "stopped" | "failed" | "closed"

@@ -16,7 +16,7 @@ export const DEFAULT_SETTINGS_FILE = path.join(DATA_DIR, "settings.json")
 export interface AppSettings {
   theme?: string
   notifications?: "on" | "off"
-  /** This, the stars, `subsessions` and `subsessionRules` are kept with the profiles now: only read to make or upgrade them (profile-store.ts). */
+  /** This, `subsessions` and `subsessionRules` are kept with the profiles now: only read to make the first one (profile-store.ts). */
   autoApprove?: AutoApprove
   /** Starred models by connector id. */
   favouriteModels?: Record<string, string[]>

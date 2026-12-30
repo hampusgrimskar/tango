@@ -2,7 +2,8 @@ import { createContext } from "react"
 
 /**
  * The rules for answering an agent's permission requests without asking (the server answers with
- * the agent's "allow once", see server/src/auto-approve.ts). Each profile has its own (lib/profiles.ts).
+ * the agent's "allow once", see server/src/auto-approve.ts). They are kept with the
+ * profiles, once for all of them (lib/profiles.ts).
  */
 
 /** The groups of tool kinds the user can approve. */

@@ -12,9 +12,8 @@ import { DiffTab } from "@/components/diff-tab"
 import { FileTab } from "@/components/file-tab"
 import { FolderContext } from "@/components/image-thumb"
 import { BookmarksContext, PathLinkContext } from "@/lib/path-links"
-import { AutoApproveContext, NO_RULES } from "@/lib/auto-approve"
-import { ProjectBadge } from "@/components/project-badge"
-import { BlockedNotice } from "@/components/profile-parts"
+import { AutoApproveContext } from "@/lib/auto-approve"
+import { BlockedNotice, ProfileMenu } from "@/components/profile-menu"
 import { ProjectPicker } from "@/components/project-picker"
 import { ForkButton } from "@/components/fork-button"
 import { NotificationPrompt } from "@/components/notification-controls"
@@ -56,7 +55,7 @@ import {
 import { useAttention, useNotifications, useNotificationSetting } from "@/lib/notifications"
 import { commitMessagePrompt, extractCommitMessage } from "@/lib/commit-message"
 import { groupToolCalls, type GroupEntry } from "@/lib/tool-groups"
-import { profileOf, setAutoApprove, useProfiles } from "@/lib/profiles"
+import { changeShared, profileOf, useProfiles } from "@/lib/profiles"
 import { useSetting } from "@/lib/settings"
 import { useTabFold } from "@/lib/fold-tabs"
 import { cn, folderName } from "@/lib/utils"
@@ -244,8 +243,6 @@ export function App() {
   const [searchMode, setSearchMode] = useState<"all" | "files" | null>(null)
   const [appSettingsOpen, setAppSettingsOpen] = useState(false)
   const [appSettingsTab, setAppSettingsTab] = useState<SettingsTab>("general")
-  /** The profile the settings pages edit; null: that of the project on screen. */
-  const [settingsProfileId, setSettingsProfileId] = useState<string | null>(null)
   /** The prompt bar's settings dialog (Settings2): its button opens it. */
   const [settingsOpen, setSettingsOpen] = useState(false)
   // While an agent starts (pending) the project, the sessions and git stay usable: the server
@@ -770,8 +767,7 @@ export function App() {
   )
   const quickReply = useCallback((text: string) => void send(text), [send])
   // What a request card needs to approve an MCP server for the agent it asks for.
-  const autoApprove = profile?.autoApprove ?? NO_RULES
-  const autoApproveProfileId = profile?.id ?? null
+  const { autoApprove } = profileState
   const autoApproveConnectorId = agent.connector?.id ?? null
   const autoApproveContext = useMemo(
     () => ({
@@ -779,13 +775,13 @@ export function App() {
       isApproved: (server: string) =>
         autoApproveConnectorId !== null && (autoApprove.mcp[autoApproveConnectorId] ?? []).includes(server),
       approve: (server: string) => {
-        if (autoApproveConnectorId === null || autoApproveProfileId === null) return
+        if (autoApproveConnectorId === null) return
         const servers = autoApprove.mcp[autoApproveConnectorId] ?? []
         if (servers.includes(server)) return
-        void setAutoApprove(autoApproveProfileId, { ...autoApprove, mcp: { ...autoApprove.mcp, [autoApproveConnectorId]: [...servers, server] } })
+        void changeShared({ autoApprove: { ...autoApprove, mcp: { ...autoApprove.mcp, [autoApproveConnectorId]: [...servers, server] } } })
       },
     }),
-    [autoApprove, autoApproveConnectorId, autoApproveProfileId]
+    [autoApprove, autoApproveConnectorId]
   )
 
   // A new session has no context use to report; an opened one's shows before its messages are drawn.
@@ -879,11 +875,6 @@ export function App() {
               disabled={!connected}
               onNew={agent.newSession}
               onOpen={openSession}
-              onEditProfiles={(id) => {
-                setSettingsProfileId(id)
-                setAppSettingsTab("connectors")
-                setAppSettingsOpen(true)
-              }}
               footer={
                 <>
                 <AppSettings
@@ -891,8 +882,7 @@ export function App() {
                   onOpenChange={setAppSettingsOpen}
                   tab={appSettingsTab}
                   projects={agent.projects}
-                  profileId={settingsProfileId ?? profile?.id}
-                  onProfileChange={setSettingsProfileId}
+                  profileId={profile?.id}
                   onTabChange={setAppSettingsTab}
                   connectors={agent.connectors}
                   notifications={notifications}
@@ -938,21 +928,6 @@ export function App() {
             key={sessionKey}
             // Where the session works: a session stays in its project.
             project={isNew ? null : projectName}
-            badge={
-              !isNew && headerFolder && profileState.profiles.length > 1 ? (
-                <ProjectBadge
-                  folder={headerFolder}
-                  label={projectName || headerFolder}
-                  sessions={agent.sessions.filter((s) => s.cwd === headerFolder && s.archived !== true)}
-                  connectors={agent.connectors}
-                  onEdit={(id) => {
-                    setSettingsProfileId(id)
-                    setAppSettingsTab("connectors")
-                    setAppSettingsOpen(true)
-                  }}
-                />
-              ) : undefined
-            }
             onShowProject={() => {
               if (!headerFolder) return
               setSidebarOpen(true)
@@ -1166,7 +1141,6 @@ export function App() {
                   cwd={cwd}
                   takesImages={shown?.images ?? false}
                   pickers={{
-                    profileId: profile?.id,
                     connectorName: pickerConnector?.name ?? null,
                     connectorId: pickerConnector?.id ?? null,
                     agentOptionId: pickerConnector?.agentOption,
@@ -1438,6 +1412,20 @@ export function App() {
         )}
       </div>
       <TitleBarEnd
+        profile={
+          projectName && headerFolder && profileState.profiles.length > 0 && (
+            <ProfileMenu
+              project={projectName}
+              root={headerFolder}
+              sessions={agent.sessions.filter((s) => s.cwd === headerFolder && s.archived !== true)}
+              connectors={agent.connectors}
+              onEdit={() => {
+                setAppSettingsTab("model-profiles")
+                setAppSettingsOpen(true)
+              }}
+            />
+          )
+        }
         terminal={{ open: views.drawer, onToggle: toggleTerminals }}
         sidePanel={{ open: sidePanelOpen, available: sideViews.length > 0, onToggle: () => togglePanel(sideView) }}
       />

@@ -14,8 +14,6 @@ import type { Choice, ConfigOption } from "@/lib/agent"
 import { useFavouriteAgents } from "@/lib/favourite-models"
 
 interface AgentSelectProps {
-  /** The profile whose stars show; without one the first profile. */
-  profileId?: string
   connectorId: string | null
   /** The session's option that picks an agent config (Kiro's Mode, Claude Code's Agent). */
   option: ConfigOption
@@ -34,8 +32,8 @@ const TRIGGER =
  * (with a star) and the current one, and "Show more agents…" for the others. Typing searches all
  * of them, also a project's own agents, which cannot be starred. Without stars all are listed.
  */
-export function AgentSelect({ connectorId, option, readOnly, onChange, profileId }: AgentSelectProps) {
-  const { favourites } = useFavouriteAgents(profileId)
+export function AgentSelect({ connectorId, option, readOnly, onChange }: AgentSelectProps) {
+  const { favourites } = useFavouriteAgents()
   const [query, setQuery] = useState("")
   const [all, setAll] = useState(false)
   const starred = (connectorId && favourites[connectorId]) || []

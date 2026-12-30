@@ -289,9 +289,7 @@ describe("agent socket", () => {
 
   describe("auto-approve", () => {
     async function setRules(c, autoApprove) {
-      // The profile of the project: the first one.
-      const { profiles } = (await c.until((m) => m.type === "hello")).profiles
-      c.socket.send(JSON.stringify({ type: "update_profile", id: profiles[0].id, changes: { autoApprove } }))
+      c.socket.send(JSON.stringify({ type: "update_shared", changes: { autoApprove } }))
       await c.until((m) => m.type === "profile_saved")
     }
     after(async () => {

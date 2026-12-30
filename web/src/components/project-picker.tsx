@@ -16,7 +16,7 @@ import {
 
 import { ChoiceSelect } from "@/components/choice-select"
 import { useFolderPicker } from "@/components/folder-picker"
-import { ProfileBadge } from "@/components/profile-parts"
+import { ProfileDot } from "@/components/profile-menu"
 import { ProjectFoldersDialog } from "@/components/project-folders-dialog"
 import { Button } from "@/components/ui/button"
 import {
@@ -111,7 +111,7 @@ export function ProjectPicker({
   const profileNeeded = profiles.length > 1
   const profileDot = (id: string | null) => {
     const profile = profiles.find((p) => p.id === id)
-    return profile && <ProfileBadge profile={profile} />
+    return profile && <ProfileDot color={profile.color} />
   }
   if (!creating && profileId) setProfileId(null)
   /** The project being renamed (with its new name), or asked to be deleted. */

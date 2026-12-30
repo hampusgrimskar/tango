@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react"
 
 import type { ConnectorInfo, Project } from "@/lib/agent"
-import type { AutoApproveRules } from "@/lib/auto-approve"
+import { NO_RULES, type AutoApproveRules } from "@/lib/auto-approve"
 import { folderName } from "@/lib/utils"
 
 /** A model with its effort; none of them: the connector's or the model's default. */
@@ -11,20 +11,12 @@ export interface ModelPick {
   effort?: string
 }
 
-/** A kind of work for a subsession; each profile has its own. */
+/** A kind of work for a subsession, the same for all profiles. */
 export interface Task {
   id: string
   name: string
   instructions?: string
-  /** Its model in the profile; without one the profile's `standard`. */
-  pick?: ModelPick
 }
-
-/** The starred models or agent configs by connector id. */
-export type Favourites = Record<string, string[]>
-
-/** Which list of stars. */
-export type FavouriteKind = "favouriteModels" | "favouriteAgents"
 
 /** The connectors that its projects may use, and their models. */
 export interface Profile {
@@ -32,24 +24,24 @@ export interface Profile {
   name: string
   /** One of the --tg-profile-* tokens in index.css. */
   color: string
-  /** The default model: for new sessions, and for tasks without a `pick`. */
+  /** The default model: for new sessions, and for tasks without one in `tasks`. */
   standard: ModelPick
-  /** Agents are told they can start subsessions. */
-  subsessions: boolean
-  tasks: Task[]
-  /** The permission requests Tango answers itself. */
-  autoApprove: AutoApproveRules
-  favouriteModels: Favourites
-  favouriteAgents: Favourites
+  /** By task id. A task without one uses `standard`. */
+  tasks: Record<string, ModelPick>
   /** Ids of the connectors that are on. */
   connectors: string[]
 }
 
 /**
- * The profiles. The server keeps and enforces them (server/src/profile-store.ts); this is its
- * copy, with the changes made here that it has not answered yet.
+ * The profiles and what they share. The server keeps and enforces them
+ * (server/src/profile-store.ts); this is its copy, with the changes made here that it has not
+ * answered yet.
  */
 export interface ProfileState {
+  tasks: Task[]
+  /** Agents are told they can start subsessions. */
+  subsessions: boolean
+  autoApprove: AutoApproveRules
   /** The first one is that of every project without a chosen one. */
   profiles: Profile[]
   /** The id of the profile chosen for each project, by the project's root folder. */
@@ -65,7 +57,7 @@ export interface ProfileQuestion {
   connectors: string[]
 }
 
-const NONE: ProfileState = { profiles: [], projects: {} }
+const NONE: ProfileState = { tasks: [], subsessions: false, autoApprove: NO_RULES, profiles: [], projects: {} }
 
 let state = NONE
 /** The server's latest, shown once it has answered every change made here. */
@@ -107,13 +99,13 @@ export function profileChangeAnswered(request: number, question: ProfileQuestion
  * Sends a change, and shows `next` until the server answers (what is typed or switched does not
  * wait). Resolves with the question the server asks instead of making it, else null.
  */
-function change(message: object, next?: ProfileState) {
+function change(message: object, next?: Partial<ProfileState>) {
   return new Promise<ProfileQuestion | null>((resolve) => {
     const request = ++requests
     // Without a connection nothing changes.
     if (!sender?.({ ...message, request })) return resolve(null)
     waiting.set(request, resolve)
-    if (next) show(next)
+    if (next) show({ ...state, ...next })
   })
 }
 
@@ -124,17 +116,9 @@ const subscribe = (listener: () => void) => {
 
 export const useProfiles = () => useSyncExternalStore(subscribe, () => state)
 
-/** The state with `edit` made to the profile; the same state when there is no such profile. */
-const editing = (profileId: string, edit: (profile: Profile) => Profile): ProfileState => ({
-  ...state,
-  profiles: state.profiles.map((p) => (p.id === profileId ? edit(p) : p)),
-})
-
-/** The profile with this id. */
-export const profileById = ({ profiles }: ProfileState, id: string) => profiles.find((p) => p.id === id) ?? null
-
-/** The model of a task in a profile. */
-export const modelOf = (profile: Profile, task: Task): ModelPick => task.pick ?? profile.standard
+/** Changes what all profiles share: the permissions, and whether agents may start subsessions. */
+export const changeShared = (changes: Partial<Pick<ProfileState, "autoApprove" | "subsessions">>) =>
+  change({ type: "update_shared", changes }, changes)
 
 /** The profile of the project in `root`: the chosen one, else the first; null: the chosen one is not there any more. */
 export function profileOf({ profiles, projects }: ProfileState, root: string) {
@@ -142,7 +126,7 @@ export function profileOf({ profiles, projects }: ProfileState, root: string) {
 }
 
 export const setProjectProfile = (root: string, id: string) =>
-  change({ type: "set_project_profile", root, id }, { ...state, projects: { ...state.projects, [root]: id } })
+  change({ type: "set_project_profile", root, id }, { projects: { ...state.projects, [root]: id } })
 
 /** "Used by a, b and 2 more"; null when no project has the profile. */
 export function usedBy(state: ProfileState, projects: Project[], profileId: string) {
@@ -172,66 +156,28 @@ export function addProfile() {
   return id
 }
 
-export const renameProfile = (id: string, name: string) =>
-  change({ type: "update_profile", id, changes: { name } }, editing(id, (p) => ({ ...p, name })))
+export const renameProfile = (id: string, name: string) => change({ type: "update_profile", id, changes: { name } })
 
-/** Whether agents in the projects of the profile are told they can start subsessions. */
-export const setSubsessions = (profileId: string, subsessions: boolean) =>
-  change({ type: "update_profile", id: profileId, changes: { subsessions } }, editing(profileId, (p) => ({ ...p, subsessions })))
-
-/** The permission requests that Tango answers itself in the projects of the profile. */
-export const setAutoApprove = (profileId: string, autoApprove: AutoApproveRules) =>
-  change({ type: "update_profile", id: profileId, changes: { autoApprove } }, editing(profileId, (p) => ({ ...p, autoApprove })))
-
-/** Stars or unstars a model or agent config of a connector in the profile. */
-export function toggleFavourite(profileId: string, kind: FavouriteKind, connectorId: string, id: string) {
-  const profile = profileById(state, profileId)
-  if (!profile) return Promise.resolve(null)
-  const all = profile[kind]
-  const ids = all[connectorId] ?? []
-  const nextIds = ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]
-  const others = Object.fromEntries(Object.entries(all).filter(([c]) => c !== connectorId))
-  const next = nextIds.length > 0 ? { ...others, [connectorId]: nextIds } : others
-  return change({ type: "update_profile", id: profileId, changes: { [kind]: next } }, editing(profileId, (p) => ({ ...p, [kind]: next })))
-}
-
-/** Turns connectors on or off, or changes the model for new sessions. `confirmed`: the server's question was answered. */
-export function changeProfile(id: string, changes: { connectors: Record<string, boolean> } | { standard: ModelPick }, confirmed?: boolean) {
-  return change({ type: "update_profile", id, changes, confirmed })
-}
+/** Turns connectors on or off, or changes the model for new sessions or of tasks (null: same as new sessions). `confirmed`: the server's question was answered. */
+export const changeProfile = (
+  id: string,
+  changes: { connectors: Record<string, boolean> } | { standard: ModelPick } | { tasks: Record<string, ModelPick | null> },
+  confirmed?: boolean
+) => change({ type: "update_profile", id, changes, confirmed })
 
 export const removeProfile = (id: string) => change({ type: "remove_profile", id })
 
-/** Adds a task without a name to the profile; returns its id. */
-export function addProfileTask(profileId: string) {
+/** Adds a task without a name; returns its id. */
+export function addTask() {
   const id = `task-${Date.now()}`
-  void change({ type: "add_task", profileId, id })
+  void change({ type: "add_task", id })
   return id
 }
 
-/** Changes a task of the profile: its name, instructions or model (`pick`; null: same as new sessions). */
-export const changeProfileTask = (profileId: string, id: string, changes: Partial<Omit<Task, "id" | "pick">> & { pick?: ModelPick | null }) =>
+export const changeTask = (id: string, changes: Partial<Omit<Task, "id">>) =>
   change(
-    { type: "update_task", profileId, id, changes },
-    editing(profileId, (p) => ({
-      ...p,
-      tasks: p.tasks.map((t) => {
-        if (t.id !== id) return t
-        const { pick, ...rest } = changes
-        const next: Task = { ...t, ...rest }
-        if (pick === null) delete next.pick
-        else if (pick) next.pick = pick
-        return next
-      }),
-    }))
+    { type: "update_task", id, changes },
+    { tasks: state.tasks.map((t) => (t.id === id ? { ...t, ...changes } : t)) }
   )
 
-export const removeProfileTask = (profileId: string, id: string) =>
-  change({ type: "remove_task", profileId, id }, editing(profileId, (p) => ({ ...p, tasks: p.tasks.filter((t) => t.id !== id) })))
-
-/**
- * Copies tasks of other profiles into the profile as new tasks. A model that is off or not offered there becomes
- * its model for new sessions, and a name it has gets " (2)", or the next free number (the server does it).
- */
-export const importTasks = (profileId: string, from: Array<{ profileId: string; taskId: string }>) =>
-  change({ type: "import_tasks", profileId, from })
+export const removeTask = (id: string) => change({ type: "remove_task", id })

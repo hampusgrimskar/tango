@@ -22,19 +22,14 @@ export interface ModelPick {
   effort?: string
 }
 
-/** A kind of work that agents give to a subsession; each profile has its own. */
+/** A kind of work that agents give to a subsession. */
 export interface Task {
   id: string
   name: string
   instructions?: string
-  /** The model for this task in the profile; without one the profile's `standard`. */
-  pick?: ModelPick
 }
 
-/** The starred models or agent configs by connector id. */
-export type Favourites = Record<string, string[]>
-
-/** Everything the projects that have it use: connectors, models, tasks, permissions and stars. */
+/** The models and connectors of the projects that have it. */
 interface StoredProfile {
   id: string
   name: string
@@ -43,13 +38,8 @@ interface StoredProfile {
   connectors: Record<string, boolean>
   /** For new sessions. */
   standard: ModelPick
-  /** Agents are told they can start subsessions. */
-  subsessions: boolean
-  tasks: Task[]
-  /** Permission requests Tango answers itself (auto-approve.ts). */
-  autoApprove: AutoApprove
-  favouriteModels: Favourites
-  favouriteAgents: Favourites
+  /** By task id. A task without one uses `standard`. */
+  tasks: Record<string, ModelPick>
 }
 
 export interface Profile extends Omit<StoredProfile, "connectors"> {
@@ -59,6 +49,12 @@ export interface Profile extends Omit<StoredProfile, "connectors"> {
 
 /** What profiles.json has. */
 interface Stored<P = StoredProfile> {
+  /** Shared by all profiles, like everything but `profiles` and `projects`. */
+  tasks: Task[]
+  /** Agents are told they can start subsessions. */
+  subsessions: boolean
+  /** Permission requests Tango answers itself (auto-approve.ts). */
+  autoApprove: AutoApprove
   /** The first one is that of every project without a chosen one; it is never deleted. */
   profiles: P[]
   /** The id of the profile chosen for each project, by the project's root folder. */
@@ -108,21 +104,19 @@ export const allowedSomewhere = ({ profiles }: ProfileState, connectorId: string
   profiles.some((p) => p.connectors.includes(connectorId))
 
 /**
- * The profile's tasks with the model it has for each, else its model for new sessions. A model
+ * The tasks with the model that the profile has for each, else its model for new sessions. A model
  * that its connector does not offer any more (`offered`: the lists as last reported) gives the
  * default one of the same connector.
  */
-export function rulesOf(profile: Profile, offered: ModelLists): SubsessionRule[] {
-  return profile.tasks.map(({ name, instructions, pick }) => ({
+export function rulesOf(state: ProfileState, profile: Profile, offered: ModelLists): SubsessionRule[] {
+  return state.tasks.map(({ id, name, instructions }) => ({
     task: name,
-    ...known(pick ?? profile.standard, offered),
+    ...known(Object.hasOwn(profile.tasks, id) ? profile.tasks[id] : profile.standard, offered),
     ...(instructions ? { instructions } : {}),
   }))
 }
 
-export type ModelLists = Record<string, { choices: Array<{ id: string }> } | undefined>
-/** Whether the model of the pick is offered, as far as it is known. */
-const offers = (pick: ModelPick, offered: ModelLists) => known(pick, offered) === pick
+type ModelLists = Record<string, { choices: Array<{ id: string }> } | undefined>
 function known(pick: ModelPick, offered: ModelLists): ModelPick {
   const list = offered[pick.connectorId]?.choices
   return !pick.model || !list?.length || list.some((c) => c.id === pick.model) ? pick : { connectorId: pick.connectorId }
@@ -146,25 +140,10 @@ function readPick(value: unknown): ModelPick | null {
 function readTask(value: unknown): Task | null {
   if (!isRecord(value) || !isId(value.id)) return null
   const instructions = text(value.instructions, 4000)
-  const pick = value.pick === undefined ? undefined : readPick(value.pick)
-  if (pick === null) return null
-  return { id: value.id, name: text(value.name, 200), ...(instructions ? { instructions } : {}), ...(pick ? { pick } : {}) }
+  return { id: value.id, name: text(value.name, 200), ...(instructions ? { instructions } : {}) }
 }
 
-/** Starred ids by connector id, without the empty lists; null: not in that shape. */
-function readFavourites(value: unknown): Favourites | null {
-  if (!isRecord(value)) return null
-  const favourites: Favourites = {}
-  for (const [id, ids] of Object.entries(value)) {
-    if (!Array.isArray(ids)) return null
-    const kept = [...new Set(ids.filter((m): m is string => typeof m === "string"))]
-    if (kept.length > 0) favourites[id] = kept
-  }
-  return favourites
-}
-
-/** The profile as the file has it before there were tasks in each (shared `tasks`, a pick per task id), or null. */
-function readOldProfile(value: unknown): OldProfile | null {
+function readProfile(value: unknown): StoredProfile | null {
   if (!isRecord(value) || !isRecord(value.tasks) || !isRecord(value.connectors)) return null
   const { id, name, color, connectors } = value
   const standard = readPick(value.standard)
@@ -175,79 +154,27 @@ function readOldProfile(value: unknown): OldProfile | null {
   const tasks = Object.fromEntries(picks) as Record<string, ModelPick>
   return { id, name: readName(name), color: color as string, connectors: connectors as Record<string, boolean>, standard, tasks }
 }
-type OldProfile = Omit<StoredProfile, "tasks" | "subsessions" | "autoApprove" | "favouriteModels" | "favouriteAgents"> & { tasks: Record<string, ModelPick> }
-
-function readProfile(value: unknown): StoredProfile | null {
-  if (!isRecord(value) || !Array.isArray(value.tasks) || !isRecord(value.connectors)) return null
-  const { id, name, color, connectors } = value
-  const standard = readPick(value.standard)
-  const autoApprove = parseAutoApprove(value.autoApprove)
-  const [favouriteModels, favouriteAgents] = [readFavourites(value.favouriteModels), readFavourites(value.favouriteAgents)]
-  const tasks = value.tasks.map(readTask)
-  if (!standard || !autoApprove || !favouriteModels || !favouriteAgents || typeof value.subsessions !== "boolean") return null
-  if (!Object.values(connectors).every((on) => typeof on === "boolean") || tasks.some((t) => !t)) return null
-  if (typeof id !== "string" || !id || !readName(name) || !COLORS.some((c) => c === color)) return null
-  return {
-    id, name: readName(name), color: color as string, connectors: connectors as Record<string, boolean>, standard,
-    subsessions: value.subsessions, tasks: tasks as Task[], autoApprove, favouriteModels, favouriteAgents,
-  }
-}
-
-/** Where the file's profiles are from, and the stars of the settings that old profiles get. */
-const isOld = (value: unknown) => isRecord(value) && Array.isArray(value.tasks)
-
-/**
- * A file from before every profile had its own tasks, switch, rules and stars: each profile gets a copy of the
- * shared tasks with its own model for each (none: its standard) and the shared switch and rules, and the
- * settings' stars. Anything in it that is not known throws, like in `readState`.
- */
-function upgrade(value: unknown, { favouriteModels = {}, favouriteAgents = {} }: AppSettings): Stored {
-  const v = value as Record<string, unknown>
-  const array = (list: unknown) => (Array.isArray(list) ? list : [])
-  const old = {
-    tasks: array(v.tasks).map((t) => readOldTask(t)),
-    subsessions: v.subsessions === true,
-    autoApprove: parseAutoApprove(v.autoApprove),
-    profiles: array(v.profiles).map(readOldProfile),
-    projects: v.projects,
-  }
-  // The same check as `readState`: what the readers leave out or mend is not the file.
-  if (!isDeepStrictEqual(old, value) || !old.autoApprove || old.profiles.some((p) => !p)) throw new Error("Not the profiles")
-  const [models, agents] = [readFavourites(favouriteModels) ?? {}, readFavourites(favouriteAgents) ?? {}]
-  const shared = old.tasks as Array<Omit<Task, "pick">>
-  const profiles = (old.profiles as OldProfile[]).map(({ tasks: picks, ...profile }): StoredProfile => ({
-    ...profile,
-    subsessions: old.subsessions,
-    tasks: shared.map((task) => ({ ...task, ...(Object.hasOwn(picks, task.id) ? { pick: picks[task.id] } : {}) })),
-    autoApprove: structuredClone(old.autoApprove!),
-    favouriteModels: structuredClone(models),
-    favouriteAgents: structuredClone(agents),
-  }))
-  // The old reader's checks: its picks name tasks that are there.
-  if (!(old.profiles as OldProfile[]).every((p) => Object.keys(p.tasks).every((id) => shared.some((t) => t.id === id)))) throw new Error("Not the profiles")
-  return checked({ profiles, projects: old.projects as Record<string, string> })
-}
-const readOldTask = (value: unknown) => {
-  if (isRecord(value) && value.pick !== undefined) return null
-  return readTask(value)
-}
 
 /** The file's text as a state. Anything in it that is not known throws: what is dropped here would no longer be forbidden. */
 function readState(value: unknown): Stored {
   const v = value as Record<string, unknown> | null
   const array = (list: unknown) => (Array.isArray(list) ? list : [])
-  const read = { profiles: array(v?.profiles).map(readProfile), projects: v?.projects }
+  const read = {
+    tasks: array(v?.tasks).map(readTask),
+    subsessions: v?.subsessions === true,
+    autoApprove: parseAutoApprove(v?.autoApprove),
+    profiles: array(v?.profiles).map(readProfile),
+    projects: v?.projects,
+  }
   // The readers above leave out or mend what is wrong.
   if (!isDeepStrictEqual(read, value)) throw new Error("Not the profiles")
-  return checked(read as Stored)
-}
-
-function checked(state: Stored): Stored {
+  const state = read as Stored
+  const ids = state.tasks.map((t) => t.id)
   const unique = (list: string[]) => new Set(list).size === list.length
   if (
     state.profiles.length === 0 ||
-    !unique(state.profiles.map((p) => p.id)) ||
-    !state.profiles.every((p) => unique(p.tasks.map((t) => t.id))) ||
+    !unique(state.profiles.map((p) => p.id)) || !unique(ids) ||
+    !state.profiles.every((p) => Object.keys(p.tasks).every((id) => ids.includes(id))) ||
     !isRecord(state.projects) || !Object.values(state.projects).every((id) => typeof id === "string")
   ) {
     throw new Error("Not the profiles")
@@ -258,23 +185,17 @@ function checked(state: Stored): Stored {
 const allOn = (connectors: string[]) => Object.fromEntries(connectors.map((id) => [id, true]))
 
 /** One profile with the user's settings from before there were profiles: each rule is a task, with its model. */
-function firstState(
-  { autoApprove = NO_AUTO_APPROVE, subsessions = true, subsessionRules = [], lastConnector, favouriteModels = {}, favouriteAgents = {} }: AppSettings,
-  connectors: string[]
-): Stored {
+function firstState({ autoApprove = NO_AUTO_APPROVE, subsessions = true, subsessionRules = [], lastConnector }: AppSettings, connectors: string[]): Stored {
   const standard: ModelPick = { connectorId: connectors.includes(lastConnector ?? "") ? lastConnector! : connectors[0] }
-  const tasks = subsessionRules.map(({ task, instructions, ...pick }): Task => ({
-    id: randomUUID(),
-    name: task,
-    ...(instructions ? { instructions } : {}),
+  const picks: Record<string, ModelPick> = {}
+  const tasks = subsessionRules.map(({ task, instructions, ...pick }): Task => {
+    const id = randomUUID()
     // Of a connector that is gone: the model for new sessions.
-    ...(connectors.includes(pick.connectorId) ? { pick } : {}),
-  }))
-  const first: StoredProfile = {
-    id: randomUUID(), name: "Default", color: COLORS[1], connectors: allOn(connectors), standard,
-    subsessions, tasks, autoApprove, favouriteModels: readFavourites(favouriteModels) ?? {}, favouriteAgents: readFavourites(favouriteAgents) ?? {},
-  }
-  return { profiles: [first], projects: {} }
+    if (connectors.includes(pick.connectorId)) picks[id] = pick
+    return { id, name: task, ...(instructions ? { instructions } : {}) }
+  })
+  const first: StoredProfile = { id: randomUUID(), name: "Default", color: COLORS[1], connectors: allOn(connectors), standard, tasks: picks }
+  return { tasks, subsessions, autoApprove, profiles: [first], projects: {} }
 }
 
 /** The entry with this id; throws when it is gone (another window deleted it). */
@@ -290,35 +211,30 @@ function newId(list: Array<{ id: string }>, id: unknown, what: string) {
   return id
 }
 
-/** What a change may need to know. */
-interface Context {
-  /** The ids of all connectors. */
-  connectors: string[]
-  /** The models the connectors offer (only filled for the changes that need it). */
-  offered: ModelLists
-}
-
 /** The changes the UI asks for, by the type of their message. One is a single change of the file, or none. */
-const CHANGES: Record<string, (state: Stored, message: Record<string, unknown>, context: Context) => void> = {
-  /** A profile with the model for new sessions of the first one, every connector on, subsessions off and no tasks, rules or stars, with the id the UI made for it. */
-  add_profile({ profiles }, message, { connectors }) {
+const CHANGES: Record<string, (state: Stored, message: Record<string, unknown>, connectors: string[]) => void> = {
+  /** A profile with the model for new sessions of the first one, every connector on and no task models, with the id the UI made for it. */
+  add_profile({ profiles }, message, connectors) {
     const id = newId(profiles, message.id, "profile")
     if (!readName(message.name)) throw new ProfileError("A profile needs a name")
     const color = COLORS.find((c) => !profiles.some((p) => p.color === c)) ?? COLORS[profiles.length % COLORS.length]
     const standard = structuredClone(profiles[0].standard)
-    profiles.push({
-      id, name: readName(message.name), color, connectors: allOn(connectors), standard,
-      subsessions: false, tasks: [], autoApprove: structuredClone(NO_AUTO_APPROVE), favouriteModels: {}, favouriteAgents: {},
-    })
+    profiles.push({ id, name: readName(message.name), color, connectors: allOn(connectors), standard, tasks: {} })
   },
   /**
-   * `changes`: any of `name`, `connectors`, `standard`, `subsessions`, `autoApprove`, `favouriteModels` and
-   * `favouriteAgents` (of `connectors`, only what changes). When a connector is turned off, the model for new
+   * `changes`: any of `name`, `connectors`, `standard` and `tasks` (of the last three only what
+   * changes; a task's null clears its model). When a connector is turned off, the model for new
    * sessions moves to the first one that is on, and the task models that used it are cleared.
    */
-  update_profile({ profiles }, message, { connectors }) {
+  update_profile({ profiles, tasks }, message, connectors) {
     const profile = find(profiles, message.id, "profile")
     const c = isRecord(message.changes) ? message.changes : {}
+    const pick = (value: unknown) => {
+      const read = readPick(value)
+      if (!read || !connectors.includes(read.connectorId)) throw new ProfileError("Expected a model: { connectorId, model?, effort? }")
+      if (!profile.connectors[read.connectorId]) throw new ProfileError(`The connector of this model is off in ${profile.name}`)
+      return read
+    }
     if (c.name !== undefined) {
       if (!readName(c.name)) throw new ProfileError("A profile needs a name")
       profile.name = readName(c.name)
@@ -335,23 +251,15 @@ const CHANGES: Record<string, (state: Stored, message: Record<string, unknown>, 
       const first = connectors.find((id) => profile.connectors[id])
       if (!first) throw new ProfileError(`${profile.name} needs a connector that is on`)
       if (!profile.connectors[profile.standard.connectorId]) profile.standard = { connectorId: first }
-      for (const task of profile.tasks) if (task.pick && !profile.connectors[task.pick.connectorId]) delete task.pick
+      for (const [id, of] of Object.entries(profile.tasks)) if (!profile.connectors[of.connectorId]) delete profile.tasks[id]
     }
-    if (c.standard !== undefined) profile.standard = pickOf(profile, c.standard, connectors)
-    if (c.autoApprove !== undefined) {
-      const rules = parseAutoApprove(c.autoApprove)
-      if (!rules) throw new ProfileError("Expected autoApprove: { kinds: [...], mcp: { connectorId: [...] } }")
-      profile.autoApprove = rules
-    }
-    if (c.subsessions !== undefined) {
-      if (typeof c.subsessions !== "boolean") throw new ProfileError("Expected subsessions: true or false")
-      profile.subsessions = c.subsessions
-    }
-    for (const key of ["favouriteModels", "favouriteAgents"] as const) {
-      if (c[key] === undefined) continue
-      const stars = readFavourites(c[key])
-      if (!stars) throw new ProfileError(`Expected ${key}: { connectorId: [ids] }`)
-      profile[key] = stars
+    if (c.standard !== undefined) profile.standard = pick(c.standard)
+    if (isRecord(c.tasks)) {
+      for (const [id, value] of Object.entries(c.tasks)) {
+        const task = find(tasks, id, "task")
+        if (value === null) delete profile.tasks[task.id]
+        else profile.tasks[task.id] = pick(value)
+      }
     }
   },
   remove_profile(state, message) {
@@ -360,67 +268,37 @@ const CHANGES: Record<string, (state: Stored, message: Record<string, unknown>, 
     if (Object.values(state.projects).includes(profile.id)) throw new ProfileError(`Projects use the profile ${profile.name}`)
     state.profiles = state.profiles.filter((p) => p !== profile)
   },
-  /** A task without a name, and without a model, in the profile `profileId`. */
-  add_task({ profiles }, message) {
-    const { tasks } = find(profiles, message.profileId, "profile")
+  /** What all profiles share: any of `subsessions` and `autoApprove`. */
+  update_shared(state, message) {
+    const c = isRecord(message.changes) ? message.changes : {}
+    if (c.autoApprove !== undefined) {
+      const rules = parseAutoApprove(c.autoApprove)
+      if (!rules) throw new ProfileError("Expected autoApprove: { kinds: [...], mcp: { connectorId: [...] } }")
+      state.autoApprove = rules
+    }
+    if (typeof c.subsessions === "boolean") state.subsessions = c.subsessions
+  },
+  /** A task without a name, and without a model in any profile. */
+  add_task({ tasks }, message) {
     if (tasks.length >= MAX_TASKS) throw new ProfileError(`At most ${MAX_TASKS} tasks`)
     tasks.push({ id: newId(tasks, message.id, "task"), name: "" })
   },
-  /** `changes`: any of `name`, `instructions` and `pick` (a model; null: same as new sessions). */
-  update_task({ profiles }, message, { connectors }) {
-    const profile = find(profiles, message.profileId, "profile")
-    const task = find(profile.tasks, message.id, "task")
+  /** `changes`: any of `name` and `instructions`. */
+  update_task({ tasks }, message) {
+    const task = find(tasks, message.id, "task")
     const c = isRecord(message.changes) ? message.changes : {}
-    const { pick, ...own } = c
-    Object.assign(task, { ...readTask({ ...task, ...own, id: task.id }), pick: task.pick })
+    Object.assign(task, readTask({ ...task, ...c, id: task.id }))
     if (c.instructions === "") delete task.instructions
-    if (pick === null) delete task.pick
-    else if (pick !== undefined) task.pick = pickOf(profile, pick, connectors)
-    if (!task.pick) delete task.pick
   },
-  remove_task({ profiles }, message) {
-    const profile = find(profiles, message.profileId, "profile")
-    const task = find(profile.tasks, message.id, "task")
-    profile.tasks = profile.tasks.filter((t) => t !== task)
+  remove_task(state, message) {
+    const task = find(state.tasks, message.id, "task")
+    state.tasks = state.tasks.filter((t) => t !== task)
+    for (const profile of state.profiles) delete profile.tasks[task.id]
   },
-  /**
-   * Copies tasks of other profiles (`from`: { profileId, taskId }) into the profile `profileId`, as new tasks.
-   * A task whose connector is off in the profile, or whose model is not offered, gets the profile's model for new
-   * sessions. A name that the profile has gets " (2)", or the next free number.
-   */
-  import_tasks({ profiles }, message, { offered }) {
-    const target = find(profiles, message.profileId, "profile")
-    if (!Array.isArray(message.from) || message.from.length === 0) throw new ProfileError("Expected from: [{ profileId, taskId }]")
-    const copies = message.from.map((entry: unknown) => {
-      const from = isRecord(entry) ? entry : {}
-      const source = find(profiles, from.profileId, "profile")
-      return { source, task: find(source.tasks, from.taskId, "task") }
-    })
-    if (target.tasks.length + copies.length > MAX_TASKS) throw new ProfileError(`At most ${MAX_TASKS} tasks`)
-    for (const { source, task } of copies) {
-      const wanted = task.pick ?? source.standard
-      const usable = target.connectors[wanted.connectorId] === true && offers(wanted, offered)
-      const own = (name: string) => target.tasks.some((t) => t.name === name)
-      let name = task.name
-      for (let n = 2; name !== "" && own(name); n++) name = `${task.name.slice(0, 200 - ` (${n})`.length)} (${n})`
-      target.tasks.push({
-        id: randomUUID(), name, ...(task.instructions ? { instructions: task.instructions } : {}),
-        pick: structuredClone(usable ? wanted : target.standard),
-      })
-    }
-  },
-}
-
-/** A model of the UI for a profile; throws when it is not one, or its connector is off in the profile. */
-function pickOf(profile: StoredProfile, value: unknown, connectors: string[]) {
-  const read = readPick(value)
-  if (!read || !connectors.includes(read.connectorId)) throw new ProfileError("Expected a model: { connectorId, model?, effort? }")
-  if (!profile.connectors[read.connectorId]) throw new ProfileError(`The connector of this model is off in ${profile.name}`)
-  return read
 }
 
 /**
- * The profiles, with all of their settings, and which one each project has, in one JSON file. Like the settings: the file is
+ * The profiles, what they share and which one each project has, in one JSON file. Like the settings: the file is
  * read again for every change, writes are atomic and in order, readable only by the user. Unlike
  * them, a file that is missing, or with anything in it that cannot be read, is an error and not an
  * empty one, and is never overwritten: what it forbids stays forbidden. Only the first start of the
@@ -459,8 +337,6 @@ export class ProfileStore {
         await rm(temp, { force: true })
       }
       await writeFile(this.madeFile, "", { mode: 0o600 })
-      // A file in the old shape is written in the new one now; one that cannot be read stays as it is.
-      await this.get().catch(() => {})
     } catch (error) {
       this.failed = `The profiles could not be made: ${error instanceof Error ? error.message : String(error)}`
       console.error(this.failed)
@@ -470,10 +346,7 @@ export class ProfileStore {
   /** Everything, after the changes that are being made; throws a ProfileError when it is not known: then nothing is allowed. */
   async get(): Promise<ProfileState> {
     await this.writing
-    const { state, old } = await this.readFile()
-    // Written once in the new shape; the change reads it again.
-    if (old) await this.change(() => {})
-    return this.withConnectors(old ? await this.read() : state)
+    return this.withConnectors(await this.read())
   }
 
   /** What each profile allows. This is the only place that works it out. */
@@ -483,11 +356,6 @@ export class ProfileStore {
   }
 
   private async read(): Promise<Stored> {
-    return (await this.readFile()).state
-  }
-
-  /** The file as a state; `old`: it has the shape from before every profile had its own tasks, switch, rules and stars. */
-  private async readFile(): Promise<{ state: Stored; old: boolean }> {
     let text: string
     try {
       text = await readFile(this.file, "utf8")
@@ -499,9 +367,7 @@ export class ProfileStore {
       )
     }
     try {
-      const json: unknown = JSON.parse(text)
-      if (!isOld(json)) return { state: readState(json), old: false }
-      return { state: upgrade(json, await this.settings.get()), old: true }
+      return readState(JSON.parse(text))
     } catch {
       throw new ProfileError(`Could not read the profiles in ${this.file}`)
     }
@@ -541,15 +407,9 @@ export class ProfileStore {
    * blocks sessions is not made until the message says `confirmed`: the answer
    * is then what to ask the user.
    */
-  apply(
-    message: Record<string, unknown>,
-    sessions: () => Promise<StoredSession[]>,
-    /** The models the connectors offer, for the changes that need it. */
-    offered?: () => Promise<ModelLists>
-  ): Promise<ProfileQuestion | null> {
+  apply(message: Record<string, unknown>, sessions: () => Promise<StoredSession[]>): Promise<ProfileQuestion | null> {
     return this.change(async (state, before) => {
-      const lists = message.type === "import_tasks" && offered ? await offered() : {}
-      CHANGES[String(message.type)](state, message, { connectors: this.connectors.map((c) => c.id), offered: lists })
+      CHANGES[String(message.type)](state, message, this.connectors.map((c) => c.id))
       if (message.confirmed === true) return
       const allows = (of: ProfileState, s: StoredSession) => refusalOf(of, s.cwd, { id: s.connectorId, name: "" }) === null
       const [was, will] = [this.withConnectors(before), this.withConnectors(state)]

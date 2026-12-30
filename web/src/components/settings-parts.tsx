@@ -39,7 +39,7 @@ export function Info({ about, children }: { about: string; children: ReactNode }
 const HIDE_EMPTY = "hidden has-data-setting:block"
 
 /** A page, or a page's part of the search results: its title and settings. */
-export function SettingsPage({ title, info, subtitle, children }: { title: string; info?: string; subtitle?: string; children: ReactNode }) {
+export function SettingsPage({ title, info, children }: { title: string; info?: string; children: ReactNode }) {
   const searching = useSearching()
   return (
     <section aria-label={title} className={cn(searching && HIDE_EMPTY)}>
@@ -48,7 +48,6 @@ export function SettingsPage({ title, info, subtitle, children }: { title: strin
         <h2 className="text-base font-medium">{title}</h2>
         {info && <Info about={title}>{info}</Info>}
       </div>
-      {subtitle && <p className="mb-3 text-muted-foreground">{subtitle}</p>}
       {children}
     </section>
   )

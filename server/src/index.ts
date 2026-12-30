@@ -368,7 +368,7 @@ export async function startServer(
     profiles = state
     const written = hub.write(connectors, async () => {
       const offered = await modelCache.all()
-      return state.profiles.map((p) => ({ ...p, rules: rulesOf(p, offered) }))
+      return state.profiles.map((p) => ({ ...p, rules: rulesOf(state, p, offered) }))
     })
     // Tracked, since a list of models may still change while the server closes.
     work.track(written, "Could not write the subsession files")

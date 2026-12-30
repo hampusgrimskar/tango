@@ -12,9 +12,7 @@ import { DiffTab } from "@/components/diff-tab"
 import { FileTab } from "@/components/file-tab"
 import { FolderContext } from "@/components/image-thumb"
 import { BookmarksContext, PathLinkContext } from "@/lib/path-links"
-import { AutoApproveContext, NO_RULES } from "@/lib/auto-approve"
-import { ProjectBadge } from "@/components/project-badge"
-import { BlockedNotice, ContinuedNotice } from "@/components/profile-parts"
+import { AutoApproveContext } from "@/lib/auto-approve"
 import { ProjectPicker } from "@/components/project-picker"
 import { ForkButton } from "@/components/fork-button"
 import { NotificationPrompt } from "@/components/notification-controls"
@@ -56,7 +54,6 @@ import {
 import { useAttention, useNotifications, useNotificationSetting } from "@/lib/notifications"
 import { commitMessagePrompt, extractCommitMessage } from "@/lib/commit-message"
 import { groupToolCalls, type GroupEntry } from "@/lib/tool-groups"
-import { profileOf, setAutoApprove, useProfiles } from "@/lib/profiles"
 import { useSetting } from "@/lib/settings"
 import { useTabFold } from "@/lib/fold-tabs"
 import { cn, folderName } from "@/lib/utils"
@@ -89,9 +86,9 @@ function readSidePanel(): { open: boolean; view: SideView } {
   return { open: false, view: "git" }
 }
 
-/** The side panel is 340 px wide at least (room for the view icons beside TitleBarEnd with a profile), and at most 60 % of the window. */
+/** The side panel is 260 px wide at least, and at most 60 % of the window. */
 // Windows and Linux draw their window buttons over the panel's top row, beside its view icons.
-const MIN_SIDE_WIDTH = window.tangoDesktop && window.tangoDesktop.platform !== "darwin" ? 480 : 340
+const MIN_SIDE_WIDTH = window.tangoDesktop && window.tangoDesktop.platform !== "darwin" ? 400 : 260
 const clampSideWidth = (width: number) => Math.round(Math.min(Math.max(width, MIN_SIDE_WIDTH), window.innerWidth * 0.6))
 
 /** A conversation renders its last this many items first (see renderFrom in App). */
@@ -159,24 +156,25 @@ export function App() {
     document.documentElement.style.setProperty("--code-size", `${codeSize}px`)
   }, [codeSize])
   /** The open session, once it is saved (on its first prompt). */
-  const openId = session?.sessionId ?? agent.blockedSessionId
-  const saved = openId ? agent.sessions.find((s) => s.id === openId) : undefined
+  const saved = session
+    ? agent.sessions.find((s) => s.id === session.sessionId)
+    : undefined
   // A message with Undo after archiving.
   const [toast, setToast] = useState<ToastInfo | null>(null)
   const toastCount = useRef(0)
   // An archived session kept its worktrees: why, in place of the archive toast. Its ids are
   // negative, so they never equal an archive toast's.
   const [shownNotice, setShownNotice] = useState(0)
-  const notice = agent.serverNotice
+  const notice = agent.worktreeNotice
   if (notice && notice.id !== shownNotice) {
     setShownNotice(notice.id)
-    setToast({ id: -notice.id, text: notice.text, icon: notice.branch ? <GitBranchIcon aria-hidden /> : undefined })
+    setToast({ id: -notice.id, text: notice.text, icon: <GitBranchIcon aria-hidden /> })
   }
   /** Archives sessions (the user is done with them) or brings them back; archiving can be undone. */
   // The session asked to open, shown in the title and the list at once: the server confirms it only
   // once the agent has loaded it. Dropped once it has.
   const [target, setTarget] = useState<{ connectorId: string; sessionId: string } | null>(null)
-  if (target && openId === target.sessionId) setTarget(null)
+  if (target && session?.sessionId === target.sessionId) setTarget(null)
   const openSession = (connectorId: string, sessionId: string) => {
     setTarget({ connectorId, sessionId })
     agent.openSession(connectorId, sessionId)
@@ -228,26 +226,12 @@ export function App() {
   const headerSession = target ? agent.sessions.find((s) => s.id === target.sessionId) : saved
   const parentSession = headerSession?.parent ? agent.sessions.find((s) => s.id === headerSession.parent) : undefined
   const headerFolder = headerSession?.cwd ?? cwd
-  // The profile of the project on screen and what it allows; null: the chosen one is gone, or they cannot be read.
-  const projectName = headerFolder && (agent.projects.find((p) => p.root === headerFolder)?.name ?? folderName(headerFolder))
-  const profileState = useProfiles()
-  const profile = profileOf(profileState, headerFolder ?? "")
-  const allowedConnectors = agent.connectors.filter((c) => profile?.connectors.includes(c.id))
-  const usedConnector = agent.connectors.find((c) => c.id === (headerSession?.connectorId ?? agent.connector?.id))
-  // The server refuses its prompts. A new session gets a connector that is allowed instead.
-  const notAllowed = usedConnector !== undefined && !allowedConnectors.includes(usedConnector) && !isNew
-  // The server knows more reasons: a folder of the project belongs to another one.
-  const blocked = notAllowed || agent.blockedReason !== null
-  // A blocked conversation goes on with another agent that the profile allows (not while one starts).
-  const canSwitchBlocked = blocked && !isNew && connected && !pending && !running && allowedConnectors.length > 0
   // Forking opens another session: not while this one replies or a session starts.
-  const canFork = connected && !running && !pending && !blocked
+  const canFork = connected && !running && !pending
   /** The search box (Cmd+K: everything, Cmd+P: files only) and the app settings dialog, which the search opens at a tab too. */
   const [searchMode, setSearchMode] = useState<"all" | "files" | null>(null)
   const [appSettingsOpen, setAppSettingsOpen] = useState(false)
   const [appSettingsTab, setAppSettingsTab] = useState<SettingsTab>("general")
-  /** The profile the settings pages edit; null: that of the project on screen. */
-  const [settingsProfileId, setSettingsProfileId] = useState<string | null>(null)
   /** The prompt bar's settings dialog (Settings2): its button opens it. */
   const [settingsOpen, setSettingsOpen] = useState(false)
   // While an agent starts (pending) the project, the sessions and git stay usable: the server
@@ -761,7 +745,7 @@ export function App() {
   // and nothing was sent after it.
   const lastReply = entries.findLastIndex((entry) => entry.role === "agent")
   const choosable =
-    !running && !blocked && lastReply !== -1 && !entries.slice(lastReply + 1).some((entry) => entry.role === "user")
+    !running && lastReply !== -1 && !entries.slice(lastReply + 1).some((entry) => entry.role === "user")
       ? lastReply
       : -1
   const send = agent.send
@@ -772,8 +756,7 @@ export function App() {
   )
   const quickReply = useCallback((text: string) => void send(text), [send])
   // What a request card needs to approve an MCP server for the agent it asks for.
-  const autoApprove = profile?.autoApprove ?? NO_RULES
-  const autoApproveProfileId = profile?.id ?? null
+  const { autoApprove, setAutoApprove } = agent
   const autoApproveConnectorId = agent.connector?.id ?? null
   const autoApproveContext = useMemo(
     () => ({
@@ -781,13 +764,13 @@ export function App() {
       isApproved: (server: string) =>
         autoApproveConnectorId !== null && (autoApprove.mcp[autoApproveConnectorId] ?? []).includes(server),
       approve: (server: string) => {
-        if (autoApproveConnectorId === null || autoApproveProfileId === null) return
+        if (autoApproveConnectorId === null) return
         const servers = autoApprove.mcp[autoApproveConnectorId] ?? []
         if (servers.includes(server)) return
-        void setAutoApprove(autoApproveProfileId, { ...autoApprove, mcp: { ...autoApprove.mcp, [autoApproveConnectorId]: [...servers, server] } })
+        setAutoApprove({ ...autoApprove, mcp: { ...autoApprove.mcp, [autoApproveConnectorId]: [...servers, server] } })
       },
     }),
-    [autoApprove, autoApproveConnectorId, autoApproveProfileId]
+    [autoApprove, autoApproveConnectorId, setAutoApprove]
   )
 
   // A new session has no context use to report; an opened one's shows before its messages are drawn.
@@ -881,25 +864,19 @@ export function App() {
               disabled={!connected}
               onNew={agent.newSession}
               onOpen={openSession}
-              onEditProfiles={(id) => {
-                setSettingsProfileId(id)
-                setAppSettingsTab("connectors")
-                setAppSettingsOpen(true)
-              }}
               footer={
                 <>
                 <AppSettings
                   open={appSettingsOpen}
                   onOpenChange={setAppSettingsOpen}
                   tab={appSettingsTab}
-                  projects={agent.projects}
-                  profileId={settingsProfileId ?? profile?.id}
-                  onProfileChange={setSettingsProfileId}
                   onTabChange={setAppSettingsTab}
                   connectors={agent.connectors}
                   notifications={notifications}
                   choices={agent.choices}
                   onChoicesChange={agent.setChoices}
+                  autoApprove={agent.autoApprove}
+                  onAutoApproveChange={agent.setAutoApprove}
                   models={agent.models}
                   agents={agent.agentLists}
                   listRefresh={agent.listRefresh}
@@ -939,24 +916,7 @@ export function App() {
             // Another session: a name being typed is not for it.
             key={sessionKey}
             // Where the session works: a session stays in its project.
-            project={isNew ? null : projectName}
-            badge={
-              !isNew && headerFolder && profileState.profiles.length > 1 ? (
-                <ProjectBadge
-                  folder={headerFolder}
-                  label={projectName || headerFolder}
-                  sessions={agent.sessions.filter((s) => s.cwd === headerFolder && s.archived !== true)}
-                  connectors={agent.connectors}
-                  // The header row moves the window in the desktop app.
-                  className="no-drag"
-                  onEdit={(id) => {
-                    setSettingsProfileId(id)
-                    setAppSettingsTab("connectors")
-                    setAppSettingsOpen(true)
-                  }}
-                />
-              ) : undefined
-            }
+            project={isNew || !headerFolder ? null : (agent.projects.find((p) => p.root === headerFolder)?.name ?? folderName(headerFolder))}
             onShowProject={() => {
               if (!headerFolder) return
               setSidebarOpen(true)
@@ -1037,7 +997,7 @@ export function App() {
               {isNew && (
                 <div className="mx-auto flex w-full max-w-3xl items-end justify-center">
                   <NewSession
-                    connectors={allowedConnectors}
+                    connectors={agent.connectors}
                     selectedId={agent.connector?.id ?? null}
                     startErrors={agent.startErrors}
                     disabled={!connected}
@@ -1139,22 +1099,6 @@ export function App() {
                     <NotificationPrompt setting={notifications} />
                   </div>
                 )}
-                {!blocked && agent.continuedNote && (
-                  <div className="pointer-events-auto">
-                    <ContinuedNotice text={agent.continuedNote} />
-                  </div>
-                )}
-                {blocked && (
-                  <div className="pointer-events-auto">
-                    <BlockedNotice
-                      reason={
-                        profile && notAllowed
-                          ? `${usedConnector.name} is off in ${profile.name}. Pick another agent below to continue.`
-                          : (agent.blockedReason ?? profileState.error ?? "The profile of this project no longer exists")
-                      }
-                    />
-                  </div>
-                )}
                 {/* What the current reply is doing; the workspace and the limits are in the status tab and the sessions panel. */}
                 {agent.plan.length > 0 && (
                   <div className="flex min-w-0 items-center pb-1 *:pointer-events-auto">
@@ -1168,27 +1112,24 @@ export function App() {
                   quota={agent.quota}
                   settingsOpen={settingsOpen}
                   onSettingsOpenChange={setSettingsOpen}
-                  onCompact={canCompact && !blocked ? () => agent.send("/compact") : undefined}
+                  onCompact={canCompact ? () => agent.send("/compact") : undefined}
                   queue={agent.queue}
                   onRemoveQueued={agent.removeQueued}
                   returned={agent.returned}
                   cwd={cwd}
                   takesImages={shown?.images ?? false}
                   pickers={{
-                    profileId: profile?.id,
                     connectorName: pickerConnector?.name ?? null,
                     connectorId: pickerConnector?.id ?? null,
                     agentOptionId: pickerConnector?.agentOption,
                     options: shown?.options ?? null,
                     onOptionChange: agent.setOption,
-                    connectors: allowedConnectors,
+                    connectors: agent.connectors,
                     models: agent.models,
                     onSwitchConnector: agent.switchConnector,
-                    // A blocked session can only move to another agent, which the picker offers.
-                    locked: !connected || (blocked && !(isNew && profile) && !(canSwitchBlocked)) || running || (pending && !shown),
-                    blocked: canSwitchBlocked,
+                    locked: !connected || running || (pending && !shown),
                   }}
-                  disabled={!connected || blocked}
+                  disabled={!connected}
                   running={running}
                   stopping={agent.stopping}
                   onStop={agent.stop}

@@ -39,7 +39,7 @@ export function Info({ about, children }: { about: string; children: ReactNode }
 const HIDE_EMPTY = "hidden has-data-setting:block"
 
 /** A page, or a page's part of the search results: its title and settings. */
-export function SettingsPage({ title, info, subtitle, children }: { title: string; info?: string; subtitle?: string; children: ReactNode }) {
+export function SettingsPage({ title, info, children }: { title: string; info?: string; children: ReactNode }) {
   const searching = useSearching()
   return (
     <section aria-label={title} className={cn(searching && HIDE_EMPTY)}>
@@ -48,7 +48,6 @@ export function SettingsPage({ title, info, subtitle, children }: { title: strin
         <h2 className="text-base font-medium">{title}</h2>
         {info && <Info about={title}>{info}</Info>}
       </div>
-      {subtitle && <p className="mb-3 text-muted-foreground">{subtitle}</p>}
       {children}
     </section>
   )
@@ -73,15 +72,12 @@ export function SettingsGroup({ title, info, children }: { title?: string; info?
 /** One setting: its name and explanation on the left, its control on the right. */
 export function SettingRow({
   name,
-  icon,
   info,
   keywords = "",
   note,
   children,
 }: {
   name: string
-  /** Before the name. */
-  icon?: ReactNode
   info?: string
   /** More words the search finds it by. */
   keywords?: string
@@ -93,7 +89,6 @@ export function SettingRow({
   if (!matches(`${name} ${keywords}`, info)) return null
   return (
     <div data-setting className="flex min-h-11 items-center gap-3 py-1.5">
-      {icon}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1">
           <span className="truncate" title={name}>

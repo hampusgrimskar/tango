@@ -48,8 +48,6 @@ interface Item {
   group: string
   icon: ReactNode
   title: string
-  /** Found by these too. */
-  words?: string
   /** A second line, e.g. the folder or a snippet of the message. */
   detail?: string
   /** The text of `detail` to mark. */
@@ -248,7 +246,6 @@ function PaletteBody(props: SearchPaletteProps) {
           group: "Settings",
           icon: <SettingsIcon className="size-4" />,
           title: `Settings: ${tab.name}`,
-          words: tab.words,
           run: () => {
             close()
             props.onOpenSettings(tab.id)
@@ -279,7 +276,7 @@ function PaletteBody(props: SearchPaletteProps) {
         })
       ),
     ]
-    if (text) list.push(...settings.filter((item) => matches(item.title, item.words)).slice(0, GROUP_LIMIT))
+    if (text) list.push(...settings.filter((item) => matches(item.title)).slice(0, GROUP_LIMIT))
     else list.push(...settings.filter((item) => item.id === "settings-general"))
     return list
     // matches() depends on `words` only.

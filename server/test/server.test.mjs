@@ -23,16 +23,10 @@ function connect(url, origin) {
 
 describe("auth", () => {
   let server
-  let dir
   before(async () => {
-    // Files of its own: the defaults are the user's.
-    dir = await mkdtemp(path.join(os.tmpdir(), "tango-server-"))
-    server = await startServer({ port: 0, token: TOKEN, sessionsFile: path.join(dir, "sessions.json"), settingsFile: path.join(dir, "settings.json") })
+    server = await startServer({ port: 0, token: TOKEN })
   })
-  after(async () => {
-    await server.close()
-    await rm(dir, { recursive: true, force: true })
-  })
+  after(() => server.close())
 
   test("/api/health is public", async () => {
     const res = await fetch(`${server.url}/api/health`)

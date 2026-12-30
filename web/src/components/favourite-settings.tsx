@@ -36,9 +36,6 @@ interface FavouriteSettingsProps {
   lists: Record<string, ChoiceList>
   listRefresh: Record<string, ListRefresh>
   onRefresh: (connectorId: string) => void
-  /** The profile whose stars the page edits. */
-  profileId: string | undefined
-  subtitle?: string
 }
 
 /**
@@ -46,7 +43,7 @@ interface FavouriteSettingsProps {
  * only from a refresh (in the home folder), so the page asks for a missing one once by itself. The
  * search looks through the lists of all connectors, and starts none.
  */
-export function FavouriteSettings({ kind, connectors, lists, listRefresh, onRefresh, profileId, subtitle }: FavouriteSettingsProps) {
+export function FavouriteSettings({ kind, connectors, lists, listRefresh, onRefresh }: FavouriteSettingsProps) {
   const text = TEXT[kind]
   const searching = useSearching()
   const [chosen, setChosen] = useState(() => getSetting("lastConnector"))
@@ -65,16 +62,16 @@ export function FavouriteSettings({ kind, connectors, lists, listRefresh, onRefr
 
   if (searching) {
     return (
-      <SettingsPage title={text.title} subtitle={subtitle}>
+      <SettingsPage title={text.title}>
         {connectors.map((c) => (
           <SettingsGroup key={c.id} title={c.name}>
-            <FavouriteList profileId={profileId} kind={kind} connectorId={c.id} list={lists[c.id]} filter="" />
+            <FavouriteList kind={kind} connectorId={c.id} list={lists[c.id]} filter="" />
           </SettingsGroup>
         ))}
       </SettingsPage>
     )
   }
-  if (!connector) return <SettingsPage title={text.title} subtitle={subtitle}>{null}</SettingsPage>
+  if (!connector) return <SettingsPage title={text.title}>{null}</SettingsPage>
 
   const working = refresh?.status === "working"
   const updated =
@@ -82,7 +79,7 @@ export function FavouriteSettings({ kind, connectors, lists, listRefresh, onRefr
     new Date(list.updatedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
   const shown = list?.choices.some((c) => includes(c, filter))
   return (
-    <SettingsPage title={text.title} info={text.info} subtitle={subtitle}>
+    <SettingsPage title={text.title} info={text.info}>
       <div role="group" aria-label="Connector" className="mb-3 flex w-fit max-w-full flex-wrap gap-0.5">
         {connectors.map((c) => (
           <button
@@ -125,7 +122,7 @@ export function FavouriteSettings({ kind, connectors, lists, listRefresh, onRefr
       )}
       {shown ? (
         <SettingsGroup>
-          <FavouriteList key={connector.id} profileId={profileId} kind={kind} connectorId={connector.id} list={list} filter={filter} />
+          <FavouriteList key={connector.id} kind={kind} connectorId={connector.id} list={list} filter={filter} />
         </SettingsGroup>
       ) : (
         <p className="text-muted-foreground">
@@ -147,19 +144,17 @@ const includes = (item: { id: string; name: string }, filter: string) =>
 
 /** The rows of one connector's list, the starred first. */
 function FavouriteList({
-  profileId,
   kind,
   connectorId,
   list,
   filter,
 }: {
-  profileId: string | undefined
   kind: FavouriteKind
   connectorId: string
   list: ChoiceList | undefined
   filter: string
 }) {
-  const { favourites, toggle } = useFavourites(kind, profileId)
+  const { favourites, toggle } = useFavourites(kind)
   const matches = useSettingMatch()
   const starred = favourites[connectorId] ?? []
   // The order is that of the stars when the list opened: a row must not move away when clicked.

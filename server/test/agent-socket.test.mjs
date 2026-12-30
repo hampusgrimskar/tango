@@ -288,22 +288,10 @@ describe("agent socket", () => {
   })
 
   describe("auto-approve", () => {
-    async function setRules(c, autoApprove) {
-      // The profile of the project: the first one.
-      const { profiles } = (await c.until((m) => m.type === "hello")).profiles
-      c.socket.send(JSON.stringify({ type: "update_profile", id: profiles[0].id, changes: { autoApprove } }))
-      await c.until((m) => m.type === "profile_saved")
-    }
-    after(async () => {
-      const c = await open(server)
-      await setRules(c, { kinds: [], mcp: {} })
-      c.socket.close()
-    })
-
     /** Sends the rules, prompts "permission" or "permission-mcp" and returns what the connection saw. */
     async function withRules(rules, prompt = "permission") {
       const c = await open(server)
-      await setRules(c, rules)
+      c.socket.send(JSON.stringify({ type: "set_auto_approve", ...rules }))
       c.prompt(prompt)
       await c.until((m) => m.type === "turn_end")
       c.socket.close()
@@ -326,7 +314,7 @@ describe("agent socket", () => {
 
     test("a kind that is not approved still asks the user", async () => {
       const c = await open(server)
-      await setRules(c, { kinds: ["read", "edit"], mcp: {} })
+      c.socket.send(JSON.stringify({ type: "set_auto_approve", kinds: ["read", "edit"], mcp: {} }))
       c.prompt("permission")
       const request = await c.until((m) => m.type === "permission_request")
       c.socket.send(JSON.stringify({ type: "permission_response", id: request.id, optionId: "reject_once" }))
@@ -339,7 +327,7 @@ describe("agent socket", () => {
     test("an MCP tool follows its server, not the kind rules", async () => {
       // "other" is approved, but the tool belongs to the server "jira": it still asks.
       const c = await open(server)
-      await setRules(c, { kinds: ["other"], mcp: {} })
+      c.socket.send(JSON.stringify({ type: "set_auto_approve", kinds: ["other"], mcp: {} }))
       c.prompt("permission-mcp")
       const request = await c.until((m) => m.type === "permission_request")
       assert.equal(request.mcpServer, "jira")
@@ -350,7 +338,7 @@ describe("agent socket", () => {
 
     test("an MCP server approved for another agent does not count", async () => {
       const c = await open(server)
-      await setRules(c, { kinds: [], mcp: { other_agent: ["jira"] } })
+      c.socket.send(JSON.stringify({ type: "set_auto_approve", kinds: [], mcp: { other_agent: ["jira"] } }))
       c.prompt("permission-mcp")
       const request = await c.until((m) => m.type === "permission_request")
       c.socket.send(JSON.stringify({ type: "permission_response", id: request.id, optionId: "allow_once" }))
@@ -363,7 +351,7 @@ describe("agent socket", () => {
       const c = await open(server)
       const hello = await c.until((m) => m.type === "hello")
       const connectorId = hello.connectors[0].id
-      await setRules(c, { kinds: [], mcp: { [connectorId]: ["jira"] } })
+      c.socket.send(JSON.stringify({ type: "set_auto_approve", kinds: [], mcp: { [connectorId]: ["jira"] } }))
       c.prompt("permission-mcp")
       await c.until((m) => m.type === "turn_end")
       assert.equal(textOf(c.messages), "outcome: selected allow_once")
@@ -372,8 +360,8 @@ describe("agent socket", () => {
 
     test("rules in the wrong shape are rejected and change nothing", async () => {
       const c = await open(server)
-      await setRules(c, { kinds: "execute", mcp: {} })
-      await c.until((m) => m.type === "profile_saved" && /autoApprove/.test(m.error))
+      c.socket.send(JSON.stringify({ type: "set_auto_approve", kinds: "execute", mcp: {} }))
+      await c.until((m) => m.type === "error" && /set_auto_approve/.test(m.message))
       c.socket.close()
     })
   })
@@ -1199,8 +1187,10 @@ describe("agent socket", () => {
     c.messages.length = 0
     send(c, { type: "new_session", connectorId: "v3" })
     assert.equal((await c.until((m) => m.type === "conversation")).sessionId, null)
-    // New session; not listed while it is empty. Its effort is the profile's (profiles.test.mjs).
-    const second = await c.until((m) => m.type === "session" && m.sessionId !== first.sessionId)
+    // New session, same effort; not listed while it is empty.
+    const second = await c.until(
+      (m) => m.type === "session" && m.sessionId !== first.sessionId && cur(m, "effort") === "high"
+    )
 
     c.messages.length = 0
     send(c, { type: "open_session", connectorId: "v3", sessionId: first.sessionId })
@@ -1504,9 +1494,9 @@ describe("agent socket", () => {
     send(c, { type: "set_cwd", path: two })
     assert.equal((await c.until((m) => m.type === "cwd")).path, two)
     await c.until((m) => m.type === "conversation" && m.sessionId === null)
-    // Another session, with the connector of the profile.
-    const next = await c.until((m) => m.type === "session" && m.sessionId !== sessionId)
-    c.prompt("in two", next.connectorId)
+    // Another session, with the same effort.
+    const next = await c.until((m) => m.type === "session" && m.sessionId !== sessionId && cur(m, "effort") === "high")
+    c.prompt("in two", "v3")
     await c.until((m) => m.type === "turn_end")
     assert.match(textOf(c.messages), new RegExp(`in two \\(session ${next.sessionId}, cwd ${two},`))
     assert.doesNotMatch(textOf(c.messages), /The working directory is now/)
@@ -2570,7 +2560,7 @@ describe("agent socket", () => {
     c.socket.close()
   })
 
-  test("set_cwd starts the new session with the same agent", async () => {
+  test("set_cwd starts the new session with the same connector, agent and model", async () => {
     const c = await open(server)
     send(c, { type: "start", connectorId: "fake" })
     await c.until((m) => m.type === "session")
@@ -2588,14 +2578,14 @@ describe("agent socket", () => {
       (m) =>
         m.type === "session" &&
         cur(m, "agent") === "fast" &&
-        // The profile has no model, so it is the agent's own.
-        cur(m, "model") === "small"
+        cur(m, "model") === "big" &&
+        cur(m, "effort") === "high"
     )
     assert.equal(session.connectorId, "fake")
     c.prompt("hi")
     await c.until((m) => m.type === "turn_end")
     assert.ok(textOf(c.messages).includes(`cwd ${path.join(cwd, "b")},`), textOf(c.messages))
-    assert.match(textOf(c.messages), /agent fast, model small, effort none\)$/)
+    assert.match(textOf(c.messages), /agent fast, model big, effort high\)$/)
     c.socket.close()
   })
 

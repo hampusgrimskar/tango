@@ -28,8 +28,6 @@ import { cn } from "@/lib/utils"
 import { IMAGE_TYPES, matchFiles, MAX_IMAGE_BYTES, MAX_IMAGES, readImage, useFiles } from "@/lib/attachments"
 
 export interface Pickers {
-  /** The profile of the project, for its starred models and agents. */
-  profileId?: string
   /** The conversation's agent (chosen in the empty conversation); null if there is none. */
   connectorName: string | null
   /** Its connector id, for its favourite models and agents. */
@@ -46,8 +44,6 @@ export interface Pickers {
   onSwitchConnector: (connectorId: string, modelId: string) => void
   /** Pickers cannot be changed (session starting, reply running, ...). */
   locked: boolean
-  /** The session's agent may not run: the model picker only offers the other agents, to go on with one. */
-  blocked?: boolean
 }
 
 interface PromptInputProps {
@@ -374,16 +370,14 @@ export function PromptInput({
           {/* The agent config, then model and effort in one picker; the rest behind Settings2. */}
           {agentOption && (
             <AgentSelect
-              profileId={pickers.profileId}
               connectorId={pickers.connectorId}
               option={agentOption}
               readOnly={locked}
               onChange={(value) => pickers.onOptionChange(agentOption.id, value)}
             />
           )}
-          {(modelOption || effortOption || pickers.blocked) && (
+          {(modelOption || effortOption) && (
             <ModelSelect
-              profileId={pickers.profileId}
               connectorId={pickers.connectorId}
               model={modelOption}
               effort={effortOption}
@@ -392,7 +386,6 @@ export function PromptInput({
               connectors={pickers.connectors}
               models={pickers.models}
               onSwitch={pickers.onSwitchConnector}
-              blocked={pickers.blocked}
             />
           )}
           <SessionSettings
